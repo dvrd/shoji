@@ -2,7 +2,7 @@ package windowserver_payload
 
 // Static op map for each build's transaction dispatch table, generated from
 // artifacts/macos_versions/<build>/model/transaction-dispatch-table.txt, which
-// `spelunker-port build` writes (separate spelunker project). Op 0x58 is an
+// `spelunker port build` writes (separate spelunker project). Op 0x58 is an
 // empty slot on both builds. Every gated op must be verified against this map
 // before its table entry is swapped.
 gate_expected_26B123 := [?]Gate_Expected_Op {

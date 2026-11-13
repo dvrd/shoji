@@ -13,7 +13,7 @@ Placement_Helper :: struct {
 }
 
 // Exact SkyLight identity of one supported build. Values come from
-// artifacts/macos_versions/<build>/model (`spelunker-port build`) and are
+// artifacts/macos_versions/<build>/model (`spelunker port build`) and are
 // exact-build gates: the payload refuses when UUID or entry bytes differ.
 Build_Target :: struct {
 	build:                 string,
@@ -31,7 +31,7 @@ Build_Target :: struct {
 
 // Every build one release supports; selected at runtime by OS build (daemon,
 // --ws-attach) or by the loaded SkyLight UUID (payload). Port a new build with
-// spelunker-port (spelunker project) and add it here and in gate_expected.odin.
+// spelunker port (spelunker project) and add it here and in gate_expected.odin.
 BUILD_TARGETS :: [?]Build_Target {
 	{
 		build = "26B123", // macOS 27.2

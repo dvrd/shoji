@@ -53,7 +53,7 @@ Build all tools with `task build:tools`:
 `shoji service` for service control; no development CLI runs in the daemon.
 WindowServer live acceptance is `harness live windowserver`; its ABI and hook
 self-tests are `tools/harness/fixtures/ws-*-selftest`. Per-build porting lives
-in the separate spelunker project (`spelunker-port`).
+in the separate spelunker project (`spelunker port`).
 
 ```sh
 task check            # strict checks: src, payloads, loader, tools
