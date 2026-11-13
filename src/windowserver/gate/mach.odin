@@ -43,10 +43,25 @@ Gate_Command :: enum u32 {
 	// of PRESENT_OPS bits. Claim forwards the original op; the transaction
 	// already carries the arguments.
 	PresentApply = 18,
+	// The window table the payload reads from every app's transactions.
+	// arg1 0: data0 window count, data1 ops read<<32 | ops not read.
+	// arg1 1: window arg0's id | flags<<32 in data0, packed x/y in data1.
+	// arg1 2: the same data0, packed width/height in data1.
+	// arg1 3: the same data0, the window it is placed against in data1 (0: none).
+	// Status 1: no window at that index, or an unknown arg1.
+	Windows = 19,
 }
 
 GATE_FEATURE_LAYOUT_SUBMIT :: u64(1)
 GATE_FEATURE_PRESENT :: u64(2)
+GATE_FEATURE_WINDOWS :: u64(4)
+// Windows flags, above the 32-bit window id in data0.
+GATE_WINDOW_PLACED :: u32(1)
+GATE_WINDOW_SHAPED :: u32(2)
+GATE_WINDOW_VISIBLE :: u32(4)
+GATE_WINDOW_ORDERED :: u32(8) // the stack index, bottom first, is in bits 8 and up
+GATE_WINDOW_MINIATURIZED :: u32(16)
+GATE_WINDOW_STACK_SHIFT :: 8
 // Item limit of payloads that predate Capabilities.
 GATE_LEGACY_LAYOUT_LIMIT :: 8
 // Ops the transaction-table gate swaps. The Capabilities trailer reports this
@@ -57,6 +72,11 @@ GATED_OPS :: [19]u16{0x01, 0x03, 0x05, 0x06, 0x0b, 0x0e, 0x0f, 0x18, 0x19, 0x21,
 PRESENT_OPS :: [7]u16{0x03, 0x05, 0x0b, 0x0e, 0x0f, 0x2f, 0x45}
 #assert(len(PRESENT_OPS) == 7)
 PRESENT_MASK :: u32(0x7f)
+// Ops the payload reads on their way to the original handler and never
+// holds. With 0x01, 0x0b and 0x41 from GATED_OPS they are every op the window
+// table is built from. The Capabilities trailer does not report them.
+WATCH_OPS :: [4]u16{0x02, 0x42, 0x5d, 0x76}
+GATE_STUB_SIZE :: 32
 GATE_OP_REPORT_MAX :: 32
 #assert(len(GATED_OPS) <= GATE_OP_REPORT_MAX)
 
@@ -479,7 +499,7 @@ gate_should_reclaim :: proc "contextless" (owner_pid, owner_pidversion, hello_pi
 // pidversion does not inherit it.
 gate_decide :: proc "contextless" (owner_pid, owner_pidversion: ^u32, audit_ok: bool, pid, pidversion, version, command: u32) -> i32 {
 	if !audit_ok || pid == 0 {return 4}
-	if version != GATE_VERSION || command < 1 || command > u32(Gate_Command.PresentApply) {return 1}
+	if version != GATE_VERSION || command < 1 || command > u32(Gate_Command.Windows) {return 1}
 	if command == u32(Gate_Command.Hello) {
 		if owner_pid^ == 0 {
 			owner_pid^ = pid

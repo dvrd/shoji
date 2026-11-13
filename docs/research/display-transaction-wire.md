@@ -271,7 +271,7 @@ The two listings are the same line for line below `0x8c`. 26B123 adds
 `0x8c SetWindowTrustedForObscuring` (`ib`) and
 `0x8e SetWindowTouchCornerResizeRegion` (`iik`). The listings are each build's
 `model/transaction-shapes.txt`, written by `spelunker port build`, and Shoji's
-copy is `src/display/transaction_shapes.odin`.
+copy is `src/txn/shapes.odin`.
 
 The ops that loop or read a fixed block:
 
@@ -372,7 +372,7 @@ on the handler reading and the unit tests.
 
 ## Shoji reads it
 
-`src/display/transaction.odin` finds the `SLSTxn` key record in the build's
+`src/txn/transaction.odin` finds the `SLSTxn` key record in the build's
 message id, walks the ops, and keeps a table of windows by WindowServer id:
 origin from `0x42`, size from the bounds of `0x0b`, visibility from tag bit 13
 of `0x76`, and stack order from `0x02` and `0x5d`. 30005 `TerminateWindow`

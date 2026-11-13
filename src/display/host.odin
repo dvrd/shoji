@@ -1,5 +1,6 @@
 package display
 
+import txn "../txn"
 import "base:intrinsics"
 import "core:fmt"
 import "core:os"
@@ -68,7 +69,6 @@ foreign cg {
 @(default_calling_convention = "c")
 foreign cf {
 	CFRunLoopRunInMode :: proc(mode: rawptr, seconds: f64, return_after_source: bool) -> i32 ---
-	kCFRunLoopDefaultMode: rawptr
 }
 
 // Shoji's own paint. The guest mark is a green field with a black square,
@@ -83,7 +83,7 @@ HOST_BLUE :: 0.45
 HOST_VIEW_W :: 960.0
 
 Host_Slot :: struct {
-	place: Wire_Layer,
+	place: txn.Wire_Layer,
 	layer: ^objc.Object,
 }
 
@@ -188,9 +188,9 @@ new_layer_host :: proc() -> ^objc.Object {
 // changed is false when the table shows what the host already has.
 host_sync :: proc(endpoint: ^Endpoint) -> (changed: bool) {
 	if host_scene_obj == nil {return}
-	layers: [CAP]Wire_Layer
+	layers: [CAP]txn.Wire_Layer
 	sync.mutex_lock(&endpoint.wire_mu)
-	count := wire_layers(
+	count := txn.wire_layers(
 		&endpoint.wire, i32(host_display.x), i32(host_display.y), i32(host_display.h), layers[:],
 	)
 	sync.mutex_unlock(&endpoint.wire_mu)
@@ -248,19 +248,30 @@ host_sync :: proc(endpoint: ^Endpoint) -> (changed: bool) {
 	return true
 }
 
+// kCFRunLoopDefaultMode. The main package declares that symbol too, and a
+// second foreign declaration of one symbol does not link, so it is looked up.
+host_run_loop_mode :: proc() -> rawptr {
+	RTLD_DEFAULT :: ~uintptr(1)
+	symbol := mach_dlsym(rawptr(RTLD_DEFAULT), "kCFRunLoopDefaultMode")
+	if symbol == nil {return nil}
+	return (^rawptr)(symbol)^
+}
+
 host_until_quit :: proc(endpoint: ^Endpoint) {
+	mode := host_run_loop_mode()
+	if mode == nil {return}
 	described := false
 	for !endpoint.quit {
 		// The loop never returns to AppKit, so nothing else drains its objects.
 		pool := intrinsics.objc_send(^Host_Pool, Host_Pool, "new")
 		defer intrinsics.objc_send(nil, pool, "drain")
-		CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, true)
+		CFRunLoopRunInMode(mode, 0.05, true)
 		if host_window_obj == nil {continue}
 		intrinsics.objc_send(nil, host_window_obj, "setFrame:display:", host_frame_rect, bool(true))
 		if !host_sync(endpoint) || host_slot_count == 0 {continue}
 		intrinsics.objc_send(nil, host_window_obj, "orderFrontRegardless")
 		if described {continue}
-		CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, true)
+		CFRunLoopRunInMode(mode, 0.05, true)
 		number := u32(intrinsics.objc_send(int, host_window_obj, "windowNumber"))
 		display := CGMainDisplayID()
 		bounds := host_display

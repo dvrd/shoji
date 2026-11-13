@@ -1560,6 +1560,12 @@ motion_trace_record :: proc(trace: ^Motion_Trace, event: Motion_Event, now: time
 	append(&trace.events, event)
 }
 motion_debug :: proc(m: ^Manager, args: []string) -> Response {
+	if len(args) == 2 && args[0] == "ws" && args[1] == "windows" {
+		if m.ws_windows == nil {
+			return failure("WindowServer adapter not available in this process")
+		}
+		return success(m.ws_windows(m.backend_user))
+	}
 	if len(args) == 2 && args[0] == "ws" && (args[1] == "status" || args[1] == "dump") {
 		if m.ws_debug == nil {
 			return failure("WindowServer adapter not available in this process")
@@ -1628,7 +1634,7 @@ motion_trace_join :: proc(m: ^Manager, s: ^Space, id: u32, kind: string) {
 	motion_trace_record(&m.motion_trace, event)
 }
 
-DEBUG_USAGE :: "debug expects motion start|stop|dump|clear, ws status|dump or conceal WID on|off"
+DEBUG_USAGE :: "debug expects motion start|stop|dump|clear, ws status|dump|windows or conceal WID on|off"
 
 debug_conceal :: proc(m: ^Manager, window: string, conceal: bool) -> Response {
 	wid, ok := strconv.parse_u64(window)

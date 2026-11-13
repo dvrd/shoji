@@ -1,10 +1,12 @@
 package display
 
+import txn "../txn"
+
 // The control connections. Mutated only on the server thread. What the
 // windows are and where comes from the app's own messages (Wire), not from a
 // control message.
 
-CAP :: 32
+CAP :: txn.CAP
 
 Connection :: struct {
 	id:   u32,

@@ -1,5 +1,6 @@
 package display
 
+import txn "../txn"
 import "core:fmt"
 import "core:mem"
 import "core:os"
@@ -23,10 +24,10 @@ Endpoint :: struct {
 	screen_lock_window: u32,
 	scene:              Scene,
 	wire_mu:            sync.Mutex,
-	wire:               Wire,
+	wire:               txn.Wire,
 	interests_mu:       sync.Mutex,
 	interests:          Interests,
-	profile:            Txn_Profile, // zero on a build with no profile: no transaction is read
+	profile:            txn.Txn_Profile, // zero on a build with no profile: no transaction is read
 }
 
 listen :: proc(endpoint: ^Endpoint, name: cstring) -> bool {
@@ -98,7 +99,7 @@ dispatch :: proc(endpoint: ^Endpoint, buf: []u8, command, pid: u32) {
 		}
 		x, y := unpack_pair(a1)
 		sync.mutex_lock(&endpoint.wire_mu)
-		window := wire_hit(&endpoint.wire, x, y)
+		window := txn.wire_hit(&endpoint.wire, x, y)
 		sync.mutex_unlock(&endpoint.wire_mu)
 		send_reply(buf, command, STATUS_OK, u64(window), 0, 0, 0)
 	case u32(Command.Status):
@@ -107,7 +108,7 @@ dispatch :: proc(endpoint: ^Endpoint, buf: []u8, command, pid: u32) {
 			return
 		}
 		sync.mutex_lock(&endpoint.wire_mu)
-		transactions, shown := endpoint.wire.transactions, wire_shown_count(&endpoint.wire)
+		transactions, shown := endpoint.wire.transactions, txn.wire_shown_count(&endpoint.wire)
 		sync.mutex_unlock(&endpoint.wire_mu)
 		send_reply(buf, command, STATUS_OK, endpoint.fed, transactions, u64(shown), 0)
 	case u32(Command.Wire):
@@ -138,17 +139,18 @@ WIRE_ORDERED :: u64(8)
 
 // One window as the app's transactions left it. The stack index, bottom
 // first, is in the bits above the flags when the window is ordered in.
-wire_window :: proc(endpoint: ^Endpoint, id: u32) -> (window: Wire_Window, flags, transactions: u64, found: bool) {
+wire_window :: proc(endpoint: ^Endpoint, id: u32) -> (window: txn.Wire_Window, flags, transactions: u64, found: bool) {
 	sync.mutex_lock(&endpoint.wire_mu)
 	defer sync.mutex_unlock(&endpoint.wire_mu)
 	transactions = endpoint.wire.transactions
-	index := wire_find(&endpoint.wire, id)
+	index := txn.wire_find(&endpoint.wire, id)
 	if index < 0 {return}
 	window = endpoint.wire.windows[index]
+	window.x, window.y = txn.wire_origin(&endpoint.wire, window)
 	if window.placed {flags |= WIRE_PLACED}
 	if window.shaped {flags |= WIRE_SHAPED}
 	if window.visible {flags |= WIRE_VISIBLE}
-	if depth := wire_stack_index(&endpoint.wire, id); depth >= 0 {
+	if depth := txn.wire_stack_index(&endpoint.wire, id); depth >= 0 {
 		flags |= WIRE_ORDERED | u64(depth) << 8
 	}
 	return window, flags, transactions, true
@@ -160,7 +162,7 @@ note_transaction :: proc(endpoint: ^Endpoint, buf: []u8, size: u32, pid: u32) {
 	if int(size) > len(buf) {return}
 	msg := buf[:size]
 	sync.mutex_lock(&endpoint.wire_mu)
-	parsed, complete, found := wire_note(&endpoint.wire, endpoint.profile, msg, pid)
+	parsed, complete, found := txn.wire_note(&endpoint.wire, endpoint.profile, msg, pid)
 	total, incomplete, windows := endpoint.wire.transactions, endpoint.wire.incomplete, endpoint.wire.count
 	sync.mutex_unlock(&endpoint.wire_mu)
 	if !found {return}
@@ -172,7 +174,7 @@ note_transaction :: proc(endpoint: ^Endpoint, buf: []u8, size: u32, pid: u32) {
 	}
 	if complete || transaction_notes >= 8 {return}
 	transaction_notes += 1
-	ops, _ := transaction_ops(msg)
+	ops, _ := txn.transaction_ops(msg)
 	rest := ops[parsed:]
 	if len(rest) > 48 {rest = rest[:48]}
 	line: [256]u8
@@ -196,7 +198,7 @@ note_terminate_window :: proc(endpoint: ^Endpoint, buf: []u8, size: u32) {
 	if !bits_ok || !id_ok || !window_ok || id != TERMINATE_WINDOW {return}
 	if bits & MACH_MSGH_BITS_COMPLEX != 0 {return}
 	sync.mutex_lock(&endpoint.wire_mu)
-	wire_remove(&endpoint.wire, window)
+	txn.wire_remove(&endpoint.wire, window)
 	sync.mutex_unlock(&endpoint.wire_mu)
 }
 
@@ -505,7 +507,7 @@ close_if_unused :: proc(link: ^Upstream) -> (closed: bool) {
 	sync.mutex_unlock(&proxy_mu)
 	if gone {
 		sync.mutex_lock(&link.endpoint.wire_mu)
-		wire_remove_owner(&link.endpoint.wire, link.pid)
+		txn.wire_remove_owner(&link.endpoint.wire, link.pid)
 		sync.mutex_unlock(&link.endpoint.wire_mu)
 		sync.mutex_lock(&link.endpoint.interests_mu)
 		interests_drop(&link.endpoint.interests, link.pid)
@@ -800,7 +802,7 @@ serve_cli :: proc() -> int {
 	endpoint.task = task_self()
 	build_buf: [32]u8
 	build := os_build(build_buf[:])
-	if profile, known := txn_profile(build); known {
+	if profile, known := txn.txn_profile(build); known {
 		endpoint.profile = profile
 	} else {
 		fmt.eprintln("display: no transaction profile for build", build)

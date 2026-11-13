@@ -1,4 +1,4 @@
-package display
+package txn
 
 // AppKit window geometry and order. They do not arrive as SkyLight window
 // routines. They arrive as an SLSTxn op stream inside one QuartzCore message,
@@ -37,6 +37,7 @@ TXN_ORDER_GROUP :: u8(0x02)
 TXN_SET_PROPERTY :: u8(0x08)
 TXN_SET_SHAPE :: u8(0x0b)
 TXN_SET_WARP :: u8(0x11)
+TXN_MOVE_RELATIVE :: u8(0x41)
 TXN_MOVE_WINDOW :: u8(0x42)
 TXN_SET_CORNER_MASK :: u8(0x4a)
 TXN_ORDER_FRONT :: u8(0x5d)
@@ -52,6 +53,7 @@ TAG_HIGH_MINIATURIZED :: u32(0x1000_0000)
 
 Txn_Kind :: enum u8 {
 	Move, // x, y: top-left global
+	Attach, // x, y: top-left measured from the top-left of window `relative`
 	Shape, // x, y, w, h: region bounds, window-relative
 	Order, // order: 1 above relative, -1 below, 0 out. relative 0 is the whole stack
 	Front,
@@ -401,6 +403,16 @@ txn_event :: proc "contextless" (op: u8, args: Txn_Args) -> (event: Txn_Event, e
 		if !fits_i32(ints[1]) || !fits_i32(ints[2]) {return}
 		event.kind = .Move
 		event.x, event.y = i32(ints[1]), i32(ints[2])
+	case TXN_MOVE_RELATIVE:
+		// The window it is measured from comes first, then the window placed.
+		// Live, Chess 26A434: read the other way round, the board's parent
+		// landed 32 points too low.
+		if !fits_u32(ints[0]) || !fits_u32(ints[1]) || !fits_i32(ints[2]) || !fits_i32(ints[3]) {return}
+		event.kind = .Attach
+		event.relative = u32(ints[0])
+		event.window = u32(ints[1])
+		event.x, event.y = i32(ints[2]), i32(ints[3])
+		return event, true, true
 	case TXN_SET_SHAPE:
 		event.kind = .Shape
 		event.x, event.y, event.w, event.h = region_bounds(args.region) or_return
@@ -461,6 +473,7 @@ Wire_Window :: struct {
 	shaped:       bool,
 	visible:      bool,
 	miniaturized: bool,
+	parent:       u32, // when set, x and y are measured from this window's top-left
 	ctx:          u32, // the CA context that draws it, from SetWindowLayerContext
 	owner:        u32, // pid of the app whose message first named it; 0 when unknown
 }
@@ -564,6 +577,27 @@ wire_on_screen :: proc "contextless" (window: Wire_Window) -> bool {
 	return window.placed && window.shaped && window.visible && !window.miniaturized
 }
 
+WIRE_PARENT_DEPTH :: 8
+
+// A window's global top-left. A window placed against another one follows
+// it: the server moves the pair and sends no op for the follower. A parent
+// that is not in the table, or a chain longer than any real one, leaves the
+// offsets as they are.
+wire_origin :: proc "contextless" (wire: ^Wire, window: Wire_Window) -> (x, y: i32) {
+	left, top := i64(window.x), i64(window.y)
+	parent := window.parent
+	for _ in 0 ..< WIRE_PARENT_DEPTH {
+		if parent == 0 {break}
+		index := wire_find(wire, parent)
+		if index < 0 {break}
+		left += i64(wire.windows[index].x)
+		top += i64(wire.windows[index].y)
+		parent = wire.windows[index].parent
+	}
+	if !fits_i32(left) || !fits_i32(top) {return window.x, window.y}
+	return i32(left), i32(top)
+}
+
 // The topmost window under a global top-left point, 0 for none. A window is
 // its shape's bounding box, half-open, once it is on screen and ordered in.
 wire_hit :: proc "contextless" (wire: ^Wire, px, py: i32) -> u32 {
@@ -572,7 +606,8 @@ wire_hit :: proc "contextless" (wire: ^Wire, px, py: i32) -> u32 {
 		if index < 0 {continue}
 		window := wire.windows[index]
 		if !wire_on_screen(window) {continue}
-		dx, dy := i64(px) - i64(window.x), i64(py) - i64(window.y)
+		x, y := wire_origin(wire, window)
+		dx, dy := i64(px) - i64(x), i64(py) - i64(y)
 		if dx >= 0 && dx < i64(window.w) && dy >= 0 && dy < i64(window.h) {return window.id}
 	}
 	return 0
@@ -593,8 +628,9 @@ wire_layers :: proc "contextless" (wire: ^Wire, origin_x, origin_y, height: i32,
 	for id in wire.stack[:wire.stack_count] {
 		if count >= len(out) {break}
 		window := wire_shown(wire, id) or_continue
-		x := i64(window.x) - i64(origin_x)
-		y := i64(height) - (i64(window.y) - i64(origin_y)) - i64(window.h)
+		left, top := wire_origin(wire, window)
+		x := i64(left) - i64(origin_x)
+		y := i64(height) - (i64(top) - i64(origin_y)) - i64(window.h)
 		if !fits_i32(x) || !fits_i32(y) {continue}
 		out[count] = {window.id, window.ctx, i32(x), i32(y), window.w, window.h}
 		count += 1
@@ -624,6 +660,11 @@ wire_apply :: proc "contextless" (wire: ^Wire, event: Txn_Event, owner: u32 = 0)
 	switch event.kind {
 	case .Move:
 		window.x, window.y = event.x, event.y
+		window.parent = 0
+		window.placed = true
+	case .Attach:
+		window.x, window.y = event.x, event.y
+		window.parent = event.relative == window.id ? 0 : event.relative
 		window.placed = true
 	case .Shape:
 		window.w, window.h = event.w, event.h

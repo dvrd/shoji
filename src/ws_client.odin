@@ -812,6 +812,56 @@ ws_debug :: proc(user: rawptr, dump: bool) -> string {
 	return fmt.tprintf("%s; ring unavailable", text)
 }
 
+Ws_Window :: struct {
+	id:         u32,
+	x, y, w, h: i32,
+	flags:      u32,
+	parent:     u32,
+}
+
+// One window of the payload's table. ok is false past the last window, on a
+// transport failure, and when the table changed between the two calls.
+ws_window_at :: proc(a: ^Ws_Adapter, index: int) -> (window: Ws_Window, ok: bool) {
+	place, place_ok := ws_adapter_call(a, .Windows, u64(index), 1)
+	if !place_ok || place.status != WS_STATUS_OK {return}
+	size, size_ok := ws_adapter_call(a, .Windows, u64(index), 2)
+	if !size_ok || size.status != WS_STATUS_OK || size.data0 != place.data0 {return}
+	window.id, window.flags = u32(place.data0), u32(place.data0 >> 32)
+	window.x, window.y = gate.placement_unpack(place.data1)
+	window.w, window.h = gate.placement_unpack(size.data1)
+	// A payload from before part 3 answers status 1: no parent is reported.
+	if parent, parent_ok := ws_adapter_call(a, .Windows, u64(index), 3);
+	   parent_ok && parent.status == WS_STATUS_OK && parent.data0 == place.data0 {
+		window.parent = u32(parent.data1)
+	}
+	return window, true
+}
+
+// Daemon side of `debug ws windows`: the table the payload reads from every
+// app's transactions, one window per line.
+ws_windows :: proc(user: rawptr) -> string {
+	a := &(^State)(user).ws
+	if a.state != .Serving || a.features & gate.GATE_FEATURE_WINDOWS == 0 {
+		return "window table not available from this payload"
+	}
+	total, ok := ws_adapter_call(a, .Windows, 0, 0)
+	if !ok || total.status != WS_STATUS_OK {return "window table unavailable"}
+	b := strings.builder_make(context.temp_allocator)
+	fmt.sbprintf(&b, "windows=%d read=%d unread=%d", total.data0, total.data1 >> 32, u32(total.data1))
+	for index in 0 ..< int(total.data0) {
+		window, found := ws_window_at(a, index)
+		if !found {continue}
+		fmt.sbprintf(&b, "\n%d frame %d %d %d %d", window.id, window.x, window.y, window.w, window.h)
+		if window.flags & gate.GATE_WINDOW_VISIBLE != 0 {strings.write_string(&b, " visible")}
+		if window.flags & gate.GATE_WINDOW_MINIATURIZED != 0 {strings.write_string(&b, " miniaturized")}
+		if window.parent != 0 {fmt.sbprintf(&b, " on %d", window.parent)}
+		if window.flags & gate.GATE_WINDOW_ORDERED != 0 {
+			fmt.sbprintf(&b, " z %d", window.flags >> gate.GATE_WINDOW_STACK_SHIFT)
+		}
+	}
+	return strings.to_string(b)
+}
+
 // Daemon side of the WindowServer gate. `config windowserver_gate on`
 // (normally from shojirc) only records the request; the main loop then runs
 // `sudo -n shoji --ws-attach` in the background and receives the gate's send
@@ -1016,6 +1066,7 @@ ws_attach_receive :: proc(r: ^Ws_Attach_Runtime) -> bool {
 	}
 	r.manager.layout_batch = ws_layout_batch
 	r.manager.ws_debug = ws_debug
+	r.manager.ws_windows = ws_windows
 	r.state = .Serving
 	health.bounded_set(&r.cause, "")
 	return true

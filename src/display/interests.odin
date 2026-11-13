@@ -20,7 +20,8 @@ INTERESTS_COUNT_OFFSET :: 0x24
 INTERESTS_TYPES_OFFSET :: 0x28
 INTERESTS_MODE_SET :: u32(0)
 INTERESTS_WIRE_LIMIT :: 0x400 // the handler rejects a longer list
-INTERESTS_APP_LIMIT :: 256
+INTERESTS_APP_LIMIT :: 256 // types one app may ask for
+INTERESTS_APPS :: 32
 
 Interest_App :: struct {
 	pid:   u32,
@@ -29,7 +30,7 @@ Interest_App :: struct {
 }
 
 Interests :: struct {
-	apps:  [CAP]Interest_App,
+	apps:  [INTERESTS_APPS]Interest_App,
 	count: int,
 }
 

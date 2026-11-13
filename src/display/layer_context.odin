@@ -1,5 +1,6 @@
 package display
 
+import txn "../txn"
 import "core:sync"
 
 // __XSetWindowLayerContext (26B123 0x182b437f4). Simple request, msgh_size
@@ -31,7 +32,7 @@ note_window_layer_context :: proc(endpoint: ^Endpoint, buf: []u8, size: u32, pid
 	window, ctx, ok := window_layer_context(buf, size)
 	if !ok || endpoint == nil {return false}
 	sync.mutex_lock(&endpoint.wire_mu)
-	bound := wire_bind(&endpoint.wire, window, ctx, pid)
+	bound := txn.wire_bind(&endpoint.wire, window, ctx, pid)
 	sync.mutex_unlock(&endpoint.wire_mu)
 	return bound
 }

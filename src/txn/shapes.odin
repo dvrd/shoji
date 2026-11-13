@@ -1,4 +1,4 @@
-package display
+package txn
 
 // Argument shape of every transaction op, by PKGTransaction dispatch index.
 // Copied from each build's model/transaction-shapes.txt, which

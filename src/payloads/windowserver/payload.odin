@@ -13,6 +13,7 @@ import "core:sys/posix"
 import mach "core:sys/darwin"
 import gate "../../windowserver/gate"
 import inject "../../inject"
+import txn "../../txn"
 
 foreign import system "system:System"
 
@@ -177,7 +178,7 @@ gate_reply_capabilities :: proc(buffer: ^Gate_Buffer, command: u32) {
 	ops := gate.GATED_OPS
 	n, ok := gate.gate_pack_capabilities(
 		buffer[:], reply_right, command, 0,
-		gate.GATE_FEATURE_LAYOUT_SUBMIT | gate.GATE_FEATURE_PRESENT, gate.LAYOUT_LIMIT,
+		gate.GATE_FEATURE_LAYOUT_SUBMIT | gate.GATE_FEATURE_PRESENT | gate.GATE_FEATURE_WINDOWS, gate.LAYOUT_LIMIT,
 		gate_target.ordering_image_uuid, ops[:],
 	)
 	if !ok {return}
@@ -371,6 +372,9 @@ gate_handle_message :: proc(buffer: ^Gate_Buffer) {
 		calls := intrinsics.atomic_load_explicit(&observer_calls, .Acquire)
 		state := u64(gate_owner_pid)
 		gate_reply(buffer, command, 0, calls, state)
+	case .Windows:
+		status, data0, data1 := windows_answer(arg0, arg1)
+		gate_reply(buffer, command, status, data0, data1)
 	case .Dump:
 		write_dump()
 		gate_reply(buffer, command, 0, intrinsics.atomic_load_explicit(&observer_calls, .Acquire), 0)
@@ -508,6 +512,7 @@ gate_deadline :: proc "contextless" (before: u64) -> u64 {
 gate_shim_impl :: proc "c" (ctx: rawptr, op: u64) -> u64 {
 	before := mach_absolute_time()
 	held := u32(0)
+	observed := windows_observe(ctx, op)
 	wid, wid_ok := tlv_peek(ctx)
 	space_armed := intrinsics.atomic_load_explicit(&placement_complete, .Acquire) == 0 &&
 		intrinsics.atomic_load_explicit(&placement_space_only, .Acquire) != 0
@@ -555,6 +560,7 @@ gate_shim_impl :: proc "c" (ctx: rawptr, op: u64) -> u64 {
 	if op <= TABLE_OP_MAX && gate_originals[op] != 0 {
 		result = gate_call_handler(gate_originals[op], ctx)
 	}
+	windows_settle(observed)
 	if held != 0 {gate.hold_finish(&hold)}
 	after := mach_absolute_time()
 	sequence := intrinsics.atomic_add_explicit(&observer_calls, 1, .Relaxed)
@@ -633,8 +639,13 @@ install_transaction_gate :: proc(task: u32, slide: u64, allocate: proc "c" (_: u
 		return
 	}
 	for op, index in gate.GATED_OPS {
-		gate_write_stub(stub_page + u64(index) * 32, u64(op), impl)
+		gate_write_stub(stub_page + u64(index) * gate.GATE_STUB_SIZE, u64(op), impl)
 	}
+	watch_impl := u64(uintptr(rawptr(windows_shim_impl)))
+	for op, index in gate.WATCH_OPS {
+		gate_write_stub(stub_page + u64(len(gate.GATED_OPS) + index) * gate.GATE_STUB_SIZE, u64(op), watch_impl)
+	}
+	windows_profile, _ = txn.txn_profile(gate_target.build)
 	gate.hook_sys_icache_invalidate(rawptr(uintptr(stub_page)), uint(page_size))
 	if code := protect(task, stub_page, page_size, 0, 1 | 4); code != 0 {
 		result.status = 4
@@ -694,7 +705,11 @@ prepare_table_copy :: proc(
 	for index in 0 ..< table_bytes / 8 {target[index] = source[index]}
 	for op, index in gate.GATED_OPS {
 		gate_originals[op] = source[op * 2]
-		target[op * 2] = inject.sign_function(stub_page + u64(index) * 32)
+		target[op * 2] = inject.sign_function(stub_page + u64(index) * gate.GATE_STUB_SIZE)
+	}
+	for op, index in gate.WATCH_OPS {
+		gate_originals[op] = source[op * 2]
+		target[op * 2] = inject.sign_function(stub_page + u64(len(gate.GATED_OPS) + index) * gate.GATE_STUB_SIZE)
 	}
 	encoded, in_range := gate.encode_adrp_add(result.dispatch_site, copy_page, 24)
 	if !in_range {
@@ -817,6 +832,7 @@ running_in_windowserver :: proc() -> bool {
 ordering_observer :: proc "c" (connection: rawptr, ids: [^]u32, operations: [^]i32, relative: [^]u32, count: u32, flag: u32) -> i32 {
 	before := mach_absolute_time()
 	held := u32(0)
+	windows_order(ids, operations, relative, count)
 	// Claim exactly once: a concurrent matching call must not double-hold.
 	if count > 0 && ids != nil && operations != nil && operations[0] == 1 &&
 	   gate.hold_try_claim(&hold, u64(ids[0]), true) {
@@ -846,6 +862,7 @@ ordering_observer :: proc "c" (connection: rawptr, ids: [^]u32, operations: [^]i
 		}
 	}
 	result := observer_original(connection, ids, operations, relative, count, flag)
+	windows_settle(count > 0 && ids != nil ? ids[0] : 0)
 	if held != 0 {gate.hold_finish(&hold)}
 	after := mach_absolute_time()
 	// The receipt fires on the forwarded order-in, never delaying it.

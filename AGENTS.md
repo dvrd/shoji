@@ -19,7 +19,7 @@ Shoji keeps only what it consumes:
 - Build constants in `src/windowserver/gate/target.odin` and
   `src/payloads/windowserver/gate_expected.odin`, copied from a model only
   after the diff and live checks below.
-- Transaction op shapes in `src/display/transaction_shapes.odin`, copied from
+- Transaction op shapes in `src/txn/shapes.odin`, copied from
   a build's `model/transaction-shapes.txt` (`spelunker port decode-shapes`).
 - Its own verification: the gate self-tests
   (`task build:windowserver-abi-selftest`, `build:windowserver-hook-selftest`)

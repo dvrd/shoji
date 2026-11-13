@@ -1,6 +1,7 @@
 package tests
 
 import display "../src/display"
+import txn "../src/txn"
 import "core:testing"
 import "core:thread"
 import "core:sys/posix"
@@ -13,39 +14,39 @@ display_pack_keeps_negative_coordinates :: proc(t: ^testing.T) {
 	testing.expect_value(t, y, i32(-20))
 }
 
-display_show :: proc(wire: ^display.Wire, id: u32, x, y, w, h: i32) {
-	display.wire_apply(wire, {kind = .Move, window = id, x = x, y = y})
-	display.wire_apply(wire, {kind = .Shape, window = id, w = w, h = h})
-	display.wire_apply(wire, {kind = .Tags, window = id, low = display.TAG_VISIBLE})
-	display.wire_apply(wire, {kind = .Front, window = id})
+display_show :: proc(wire: ^txn.Wire, id: u32, x, y, w, h: i32) {
+	txn.wire_apply(wire, {kind = .Move, window = id, x = x, y = y})
+	txn.wire_apply(wire, {kind = .Shape, window = id, w = w, h = h})
+	txn.wire_apply(wire, {kind = .Tags, window = id, low = txn.TAG_VISIBLE})
+	txn.wire_apply(wire, {kind = .Front, window = id})
 }
 
 @(test)
 display_hit_returns_the_top_window_the_app_placed :: proc(t: ^testing.T) {
-	wire: display.Wire
+	wire: txn.Wire
 	display_show(&wire, 11, 0, 0, 100, 100)
 	display_show(&wire, 12, 50, 50, 100, 100)
-	testing.expect_value(t, display.wire_hit(&wire, 60, 60), u32(12))
-	testing.expect_value(t, display.wire_hit(&wire, 10, 10), u32(11))
-	testing.expect_value(t, display.wire_hit(&wire, 200, 200), u32(0))
+	testing.expect_value(t, txn.wire_hit(&wire, 60, 60), u32(12))
+	testing.expect_value(t, txn.wire_hit(&wire, 10, 10), u32(11))
+	testing.expect_value(t, txn.wire_hit(&wire, 200, 200), u32(0))
 	// Half-open, and negative origins work.
 	display_show(&wire, 13, -20, -20, 10, 10)
-	testing.expect_value(t, display.wire_hit(&wire, -15, -15), u32(13))
-	testing.expect_value(t, display.wire_hit(&wire, -10, -10), u32(0))
+	testing.expect_value(t, txn.wire_hit(&wire, -15, -15), u32(13))
+	testing.expect_value(t, txn.wire_hit(&wire, -10, -10), u32(0))
 	// Hidden and ordered-out windows are not hit; the one below is.
-	display.wire_apply(&wire, {kind = .Tags, window = 12, low = display.TAG_VISIBLE, clear = true})
-	testing.expect_value(t, display.wire_hit(&wire, 60, 60), u32(11))
-	display.wire_apply(&wire, {kind = .Order, window = 11, order = 0})
-	testing.expect_value(t, display.wire_hit(&wire, 60, 60), u32(0))
+	txn.wire_apply(&wire, {kind = .Tags, window = 12, low = txn.TAG_VISIBLE, clear = true})
+	testing.expect_value(t, txn.wire_hit(&wire, 60, 60), u32(11))
+	txn.wire_apply(&wire, {kind = .Order, window = 11, order = 0})
+	testing.expect_value(t, txn.wire_hit(&wire, 60, 60), u32(0))
 	// A miniaturized window is neither hit nor shown until it comes back.
-	display.wire_apply(&wire, {kind = .Tags, window = 13, high = display.TAG_HIGH_MINIATURIZED})
-	testing.expect_value(t, display.wire_hit(&wire, -15, -15), u32(0))
-	display.wire_apply(&wire, {kind = .Tags, window = 13, high = display.TAG_HIGH_MINIATURIZED, clear = true})
-	testing.expect_value(t, display.wire_hit(&wire, -15, -15), u32(13))
+	txn.wire_apply(&wire, {kind = .Tags, window = 13, high = txn.TAG_HIGH_MINIATURIZED})
+	testing.expect_value(t, txn.wire_hit(&wire, -15, -15), u32(0))
+	txn.wire_apply(&wire, {kind = .Tags, window = 13, high = txn.TAG_HIGH_MINIATURIZED, clear = true})
+	testing.expect_value(t, txn.wire_hit(&wire, -15, -15), u32(13))
 	// Shown needs a context as well.
-	testing.expect_value(t, display.wire_shown_count(&wire), 0)
-	testing.expect(t, display.wire_bind(&wire, 13, 130))
-	testing.expect_value(t, display.wire_shown_count(&wire), 1)
+	testing.expect_value(t, txn.wire_shown_count(&wire), 0)
+	testing.expect(t, txn.wire_bind(&wire, 13, 130))
+	testing.expect_value(t, txn.wire_shown_count(&wire), 1)
 }
 
 @(test)
@@ -142,7 +143,7 @@ display_layer_context_from_the_app_message_binds_the_window :: proc(t: ^testing.
 	testing.expect(t, display.store_u32(buf[:], display.LAYER_CONTEXT_WINDOW_OFFSET, 0x1e4c))
 	testing.expect(t, display.store_u32(buf[:], display.LAYER_CONTEXT_ID_OFFSET, 0x2d3011d1))
 	testing.expect(t, display.note_window_layer_context(&endpoint, buf[:], display.LAYER_CONTEXT_REQUEST_SIZE))
-	index := display.wire_find(&endpoint.wire, 0x1e4c)
+	index := txn.wire_find(&endpoint.wire, 0x1e4c)
 	testing.expect(t, index >= 0)
 	if index < 0 {return}
 	testing.expect_value(t, endpoint.wire.windows[index].ctx, u32(0x2d3011d1))
@@ -163,30 +164,30 @@ display_layer_context_from_the_app_message_binds_the_window :: proc(t: ^testing.
 
 @(test)
 display_wire_layers_place_each_shown_window_in_the_host_view :: proc(t: ^testing.T) {
-	wire: display.Wire
+	wire: txn.Wire
 	display_show(&wire, 7, 300, 200, 400, 300)
 	display_show(&wire, 8, 250, 260, 200, 100)
 	display_show(&wire, 9, 0, 0, 50, 50)
-	layers: [4]display.Wire_Layer
+	layers: [4]txn.Wire_Layer
 	// No context yet: nothing to host.
-	testing.expect_value(t, display.wire_layers(&wire, 0, 0, 640, layers[:]), 0)
+	testing.expect_value(t, txn.wire_layers(&wire, 0, 0, 640, layers[:]), 0)
 
-	testing.expect(t, display.wire_bind(&wire, 8, 80))
-	testing.expect(t, display.wire_bind(&wire, 7, 70))
+	testing.expect(t, txn.wire_bind(&wire, 8, 80))
+	testing.expect(t, txn.wire_bind(&wire, 7, 70))
 
 	// Bottom of the stack first. y is measured up from the view's bottom edge.
-	count := display.wire_layers(&wire, 234, 184, 640, layers[:])
+	count := txn.wire_layers(&wire, 234, 184, 640, layers[:])
 	testing.expect_value(t, count, 2)
-	testing.expect_value(t, layers[0], display.Wire_Layer{7, 70, 66, 324, 400, 300})
-	testing.expect_value(t, layers[1], display.Wire_Layer{8, 80, 16, 464, 200, 100})
+	testing.expect_value(t, layers[0], txn.Wire_Layer{7, 70, 66, 324, 400, 300})
+	testing.expect_value(t, layers[1], txn.Wire_Layer{8, 80, 16, 464, 200, 100})
 
 	// Hidden, ordered out, and destroyed windows leave the view.
-	display.wire_apply(&wire, {kind = .Tags, window = 8, low = display.TAG_VISIBLE, clear = true})
-	testing.expect_value(t, display.wire_layers(&wire, 234, 184, 640, layers[:]), 1)
-	display.wire_apply(&wire, {kind = .Order, window = 7, order = 0})
-	testing.expect_value(t, display.wire_layers(&wire, 234, 184, 640, layers[:]), 0)
-	display.wire_remove(&wire, 8)
-	testing.expect(t, display.wire_find(&wire, 8) < 0)
+	txn.wire_apply(&wire, {kind = .Tags, window = 8, low = txn.TAG_VISIBLE, clear = true})
+	testing.expect_value(t, txn.wire_layers(&wire, 234, 184, 640, layers[:]), 1)
+	txn.wire_apply(&wire, {kind = .Order, window = 7, order = 0})
+	testing.expect_value(t, txn.wire_layers(&wire, 234, 184, 640, layers[:]), 0)
+	txn.wire_remove(&wire, 8)
+	testing.expect(t, txn.wire_find(&wire, 8) < 0)
 }
 
 @(test)
@@ -247,7 +248,7 @@ display_forwards_non_control_and_serves_one_window :: proc(t: ^testing.T) {
 
 	// One window as an app would have placed it, before the server runs.
 	display_show(&endpoint.wire, 5, 10, 20, 30, 40)
-	testing.expect(t, display.wire_bind(&endpoint.wire, 5, 50))
+	testing.expect(t, txn.wire_bind(&endpoint.wire, 5, 50))
 	worker := thread.create(display.server_thread)
 	testing.expect(t, worker != nil)
 	if worker == nil {
@@ -415,20 +416,20 @@ TXN_ABOVE_V := [?]u8{0x76, 0x20, 0x1e, 0x97, 0x20, 0x20, 0x00, 0x00, 0x00, 0x02,
 TXN_BELOW_V := [?]u8{0x76, 0x20, 0x1e, 0x97, 0x20, 0x20, 0x00, 0x00, 0x00, 0x02, 0x20, 0x1e, 0x97, 0xff, 0x20, 0x1e, 0x98}
 
 // 26B123 is where the borderless streams were captured, 26A434 the titled one.
-display_profile :: proc(build: string) -> display.Txn_Profile {
-	profile, _ := display.txn_profile(build)
+display_profile :: proc(build: string) -> txn.Txn_Profile {
+	profile, _ := txn.txn_profile(build)
 	return profile
 }
 
-display_apply_ops :: proc(t: ^testing.T, wire: ^display.Wire, ops: []u8, build := "26B123") {
+display_apply_ops :: proc(t: ^testing.T, wire: ^txn.Wire, ops: []u8, build := "26B123") {
 	profile := display_profile(build)
 	testing.expect(t, profile.message != 0)
-	events: [64]display.Txn_Event
-	count, parsed, complete := display.transaction_events(profile, ops, events[:])
+	events: [64]txn.Txn_Event
+	count, parsed, complete := txn.transaction_events(profile, ops, events[:])
 	testing.expect(t, complete)
 	testing.expect_value(t, parsed, len(ops))
 	for event in events[:count] {
-		display.wire_apply(wire, event)
+		txn.wire_apply(wire, event)
 	}
 }
 
@@ -449,23 +450,23 @@ display_packed_int_sign_is_the_low_nibble :: proc(t: ^testing.T) {
 		{{0x10, 0x80}, 128},
 	}
 	for c in cases {
-		value, next, ok := display.packed_int(c.bytes, 0)
+		value, next, ok := txn.packed_int(c.bytes, 0)
 		testing.expect(t, ok)
 		testing.expect_value(t, value, c.value)
 		testing.expect_value(t, next, len(c.bytes))
 	}
-	_, _, short := display.packed_int([]u8{0x20, 0x01}, 0)
+	_, _, short := txn.packed_int([]u8{0x20, 0x01}, 0)
 	testing.expect(t, !short)
-	_, _, tag := display.packed_int([]u8{0x48, 0, 0, 0, 0}, 0)
+	_, _, tag := txn.packed_int([]u8{0x48, 0, 0, 0, 0}, 0)
 	testing.expect(t, !tag)
 }
 
 @(test)
 display_transaction_creation_gives_the_frame :: proc(t: ^testing.T) {
-	wire: display.Wire
+	wire: txn.Wire
 	ops := TXN_CREATE
 	display_apply_ops(t, &wire, ops[:])
-	index := display.wire_find(&wire, 7831)
+	index := txn.wire_find(&wire, 7831)
 	testing.expect(t, index >= 0)
 	if index < 0 {return}
 	window := wire.windows[index]
@@ -481,57 +482,57 @@ display_transaction_creation_gives_the_frame :: proc(t: ^testing.T) {
 
 @(test)
 display_transaction_orders_follow_appkit :: proc(t: ^testing.T) {
-	wire: display.Wire
+	wire: txn.Wire
 	front, move, back, out := TXN_ORDER_FRONT, TXN_MOVE, TXN_ORDER_BACK, TXN_ORDER_OUT
 	front_v, above, below := TXN_FRONT_V, TXN_ABOVE_V, TXN_BELOW_V
 
 	display_apply_ops(t, &wire, front[:])
-	w := display.wire_find(&wire, 7831)
+	w := txn.wire_find(&wire, 7831)
 	testing.expect(t, w >= 0)
 	if w < 0 {return}
 	testing.expect(t, wire.windows[w].visible)
-	testing.expect_value(t, display.wire_stack_index(&wire, 7831), 0)
+	testing.expect_value(t, txn.wire_stack_index(&wire, 7831), 0)
 
 	display_apply_ops(t, &wire, move[:])
 	testing.expect_value(t, wire.windows[w].x, i32(151))
 	testing.expect_value(t, wire.windows[w].y, i32(455))
 
 	display_apply_ops(t, &wire, front_v[:])
-	testing.expect_value(t, display.wire_stack_index(&wire, 7832), 1)
+	testing.expect_value(t, txn.wire_stack_index(&wire, 7832), 1)
 	display_apply_ops(t, &wire, above[:])
-	testing.expect_value(t, display.wire_stack_index(&wire, 7831), 1)
-	testing.expect_value(t, display.wire_stack_index(&wire, 7832), 0)
+	testing.expect_value(t, txn.wire_stack_index(&wire, 7831), 1)
+	testing.expect_value(t, txn.wire_stack_index(&wire, 7832), 0)
 	display_apply_ops(t, &wire, below[:])
-	testing.expect_value(t, display.wire_stack_index(&wire, 7831), 0)
+	testing.expect_value(t, txn.wire_stack_index(&wire, 7831), 0)
 	display_apply_ops(t, &wire, above[:])
 	display_apply_ops(t, &wire, back[:])
-	testing.expect_value(t, display.wire_stack_index(&wire, 7831), 0)
+	testing.expect_value(t, txn.wire_stack_index(&wire, 7831), 0)
 
 	display_apply_ops(t, &wire, out[:])
 	testing.expect(t, !wire.windows[w].visible)
-	testing.expect_value(t, display.wire_stack_index(&wire, 7831), -1)
+	testing.expect_value(t, txn.wire_stack_index(&wire, 7831), -1)
 	testing.expect_value(t, wire.stack_count, 1)
 
-	display.wire_remove(&wire, 7832)
+	txn.wire_remove(&wire, 7832)
 	testing.expect_value(t, wire.stack_count, 0)
-	testing.expect_value(t, display.wire_find(&wire, 7832), -1)
-	testing.expect(t, display.wire_find(&wire, 7831) >= 0)
+	testing.expect_value(t, txn.wire_find(&wire, 7832), -1)
+	testing.expect(t, txn.wire_find(&wire, 7831) >= 0)
 }
 
 @(test)
 display_transaction_stops_at_an_unknown_op :: proc(t: ^testing.T) {
 	// A move, then op 0x58, which has no handler.
 	ops := [?]u8{0x42, 0x20, 0x1e, 0x97, 0x10, 0x97, 0x20, 0x01, 0xc7, 0x10, 0x0d, 0x58, 0x20, 0x1e, 0x97}
-	events: [4]display.Txn_Event
-	count, parsed, complete := display.transaction_events(display_profile("26B123"), ops[:], events[:])
+	events: [4]txn.Txn_Event
+	count, parsed, complete := txn.transaction_events(display_profile("26B123"), ops[:], events[:])
 	testing.expect(t, !complete)
 	testing.expect_value(t, count, 1)
 	testing.expect_value(t, parsed, 11)
-	testing.expect_value(t, events[0].kind, display.Txn_Kind.Move)
+	testing.expect_value(t, events[0].kind, txn.Txn_Kind.Move)
 
 	// A shape whose byte count runs past the stream.
 	cut := [?]u8{0x0b, 0x20, 0x1e, 0x97, 0x10, 0x24, 0x00, 0x00, 0x00, 0x80}
-	count, parsed, complete = display.transaction_events(display_profile("26B123"), cut[:], events[:])
+	count, parsed, complete = txn.transaction_events(display_profile("26B123"), cut[:], events[:])
 	testing.expect(t, !complete)
 	testing.expect_value(t, count, 0)
 	testing.expect_value(t, parsed, 0)
@@ -543,7 +544,7 @@ display_wire_note_reads_the_transaction_out_of_the_render_message :: proc(t: ^te
 	// record, its byte count, the ops, and trailing bytes.
 	msg: [128]u8
 	move := TXN_MOVE
-	key := display.TXN_KEY
+	key := txn.TXN_KEY
 	at := 0x4c
 	for b, i in key {msg[at + i] = b}
 	at += len(key)
@@ -555,24 +556,24 @@ display_wire_note_reads_the_transaction_out_of_the_render_message :: proc(t: ^te
 	testing.expect(t, display.store_u32(msg[:], 4, u32(size)))
 	testing.expect(t, display.store_u32(msg[:], 20, display_profile("26B123").message))
 
-	wire: display.Wire
-	parsed, complete, found := display.wire_note(&wire, display_profile("26B123"), msg[:size])
+	wire: txn.Wire
+	parsed, complete, found := txn.wire_note(&wire, display_profile("26B123"), msg[:size])
 	testing.expect(t, found && complete)
 	testing.expect_value(t, parsed, len(move))
 	testing.expect_value(t, wire.transactions, u64(1))
-	index := display.wire_find(&wire, 7831)
+	index := txn.wire_find(&wire, 7831)
 	testing.expect(t, index >= 0)
 	if index >= 0 {testing.expect_value(t, wire.windows[index].y, i32(455))}
 
 	// The same bytes are not a transaction under another build's message id,
 	// or on a build with no profile.
-	_, _, other := display.wire_note(&wire, display_profile("26A434"), msg[:size])
+	_, _, other := txn.wire_note(&wire, display_profile("26A434"), msg[:size])
 	testing.expect(t, !other)
-	_, _, unknown := display.wire_note(&wire, display.Txn_Profile{}, msg[:size])
+	_, _, unknown := txn.wire_note(&wire, txn.Txn_Profile{}, msg[:size])
 	testing.expect(t, !unknown)
 	// A byte count larger than the message is refused.
 	testing.expect(t, display.store_u64(msg[:], 0x4c + len(key), 4096))
-	_, _, long := display.wire_note(&wire, display_profile("26B123"), msg[:size])
+	_, _, long := txn.wire_note(&wire, display_profile("26B123"), msg[:size])
 	testing.expect(t, !long)
 	testing.expect_value(t, wire.transactions, u64(1))
 }
@@ -607,27 +608,27 @@ TXN_TITLED_SHOW := [?]u8{
 
 @(test)
 display_transaction_titled_window_reaches_its_shape_and_order :: proc(t: ^testing.T) {
-	wire: display.Wire
+	wire: txn.Wire
 	tail, show := TXN_TITLED_TAIL, TXN_TITLED_SHOW
 	display_apply_ops(t, &wire, tail[:], "26A434")
 	display_apply_ops(t, &wire, show[:], "26A434")
-	index := display.wire_find(&wire, 476)
+	index := txn.wire_find(&wire, 476)
 	testing.expect(t, index >= 0)
 	if index < 0 {return}
 	testing.expect_value(t, wire.windows[index].w, i32(440))
 	testing.expect_value(t, wire.windows[index].h, i32(292))
-	testing.expect_value(t, display.wire_stack_index(&wire, 476), 0)
+	testing.expect_value(t, txn.wire_stack_index(&wire, 476), 0)
 
 	// A corner mask whose byte count is below 1 has no bytes: -1 here.
-	events: [8]display.Txn_Event
+	events: [8]txn.Txn_Event
 	masked := [?]u8{0x4a, 0x20, 0x01, 0xdc, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}
-	_, parsed, complete := display.transaction_events(display_profile("26A434"), masked[:], events[:])
+	_, parsed, complete := txn.transaction_events(display_profile("26A434"), masked[:], events[:])
 	testing.expect(t, complete)
 	testing.expect_value(t, parsed, len(masked))
 
 	// A 2x2 warp mesh with none of its sixteen numbers.
 	warped := [?]u8{0x11, 0x20, 0x01, 0xdc, 0x10, 0x02, 0x10, 0x02}
-	_, parsed, complete = display.transaction_events(display_profile("26A434"), warped[:], events[:])
+	_, parsed, complete = txn.transaction_events(display_profile("26A434"), warped[:], events[:])
 	testing.expect(t, !complete)
 	testing.expect_value(t, parsed, 0)
 }
@@ -640,7 +641,7 @@ display_region_bounds_spans_every_band :: proc(t: ^testing.T) {
 	for value, i in ints {
 		testing.expect(t, display.store_i32(region[:], i * 4, value))
 	}
-	x, y, w, h, ok := display.region_bounds(region[:])
+	x, y, w, h, ok := txn.region_bounds(region[:])
 	testing.expect(t, ok)
 	testing.expect_value(t, x, i32(0))
 	testing.expect_value(t, y, i32(0))
@@ -648,13 +649,13 @@ display_region_bounds_spans_every_band :: proc(t: ^testing.T) {
 	testing.expect_value(t, h, i32(292))
 
 	empty := [?]u8{0, 0, 0, 0x80, 2, 0, 0, 0, 0xff, 0xff, 0xff, 0x7f}
-	_, _, w, h, ok = display.region_bounds(empty[:])
+	_, _, w, h, ok = txn.region_bounds(empty[:])
 	testing.expect(t, ok)
 	testing.expect_value(t, w, i32(0))
 	testing.expect_value(t, h, i32(0))
 
 	// No terminator.
-	_, _, _, _, ok = display.region_bounds(region[:len(region) - 4])
+	_, _, _, _, ok = txn.region_bounds(region[:len(region) - 4])
 	testing.expect(t, !ok)
 }
 
@@ -673,22 +674,22 @@ MENU_BARS :: #load("fixtures/display/menu-bars-26A434.txn")
 
 @(test)
 display_transaction_walks_a_live_menu_bar_app_to_the_end :: proc(t: ^testing.T) {
-	wire: display.Wire
+	wire: txn.Wire
 	display_apply_ops(t, &wire, REGULAR_LAUNCH, "26A434")
 	testing.expect(t, wire.count >= 2)
 	// One menu bar entry of 60 bytes between the header and the end.
 	testing.expect_value(t, MENU_BARS[0], u8(0x62))
 	display_apply_ops(t, &wire, MENU_BARS, "26A434")
-	_, next, ok := display.txn_args(MENU_BARS, 1, "ibbbbi")
+	_, next, ok := txn.txn_args(MENU_BARS, 1, "ibbbbi")
 	testing.expect(t, ok)
 	testing.expect_value(t, next, 8)
 }
 
 @(test)
 display_transaction_walks_a_live_titled_window_to_the_end :: proc(t: ^testing.T) {
-	wire: display.Wire
+	wire: txn.Wire
 	display_apply_ops(t, &wire, TITLED_CREATE, "26A434")
-	index := display.wire_find(&wire, 476)
+	index := txn.wire_find(&wire, 476)
 	testing.expect(t, index >= 0)
 	if index < 0 {return}
 	window := wire.windows[index]
@@ -697,7 +698,7 @@ display_transaction_walks_a_live_titled_window_to_the_end :: proc(t: ^testing.T)
 	testing.expect_value(t, window.y, i32(788))
 	testing.expect_value(t, window.w, i32(440))
 	testing.expect_value(t, window.h, i32(292))
-	testing.expect_value(t, display.wire_stack_index(&wire, 476), 0)
+	testing.expect_value(t, txn.wire_stack_index(&wire, 476), 0)
 
 	display_apply_ops(t, &wire, TITLED_SHOW, "26A434")
 	display_apply_ops(t, &wire, TITLED_MOVE, "26A434")
@@ -709,42 +710,42 @@ display_transaction_walks_a_live_titled_window_to_the_end :: proc(t: ^testing.T)
 display_numbers_floor_and_strings_skip :: proc(t: ^testing.T) {
 	// 0x88 and an f64: 150.5 and -0.5. 0x48 and an f32: 0.1.
 	half := [?]u8{0x88, 0x00, 0x00, 0x00, 0x00, 0x00, 0xd0, 0x62, 0x40}
-	value, next, ok := display.packed_number(half[:], 0, true)
+	value, next, ok := txn.packed_number(half[:], 0, true)
 	testing.expect(t, ok)
 	testing.expect_value(t, value, i64(150))
 	testing.expect_value(t, next, 9)
 	below := [?]u8{0x88, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xe0, 0xbf}
-	value, _, ok = display.packed_number(below[:], 0, true)
+	value, _, ok = txn.packed_number(below[:], 0, true)
 	testing.expect(t, ok)
 	testing.expect_value(t, value, i64(-1))
 	tenth := [?]u8{0x48, 0xcd, 0xcc, 0xcc, 0x3d}
-	value, next, ok = display.packed_number(tenth[:], 0, false)
+	value, next, ok = txn.packed_number(tenth[:], 0, false)
 	testing.expect(t, ok)
 	testing.expect_value(t, value, i64(0))
 	testing.expect_value(t, next, 5)
 	// An op that carries an f32 does not accept the f64 tag.
-	_, _, ok = display.packed_number(half[:], 0, false)
+	_, _, ok = txn.packed_number(half[:], 0, false)
 	testing.expect(t, !ok)
 	// +inf saturates, so a coordinate range check refuses it.
 	inf := [?]u8{0x88, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0x7f}
-	value, _, ok = display.packed_number(inf[:], 0, true)
+	value, _, ok = txn.packed_number(inf[:], 0, true)
 	testing.expect(t, ok)
 	testing.expect_value(t, value, max(i64))
 
 	// No string, 8-bit, 16-bit, and a count past the end.
 	none := [?]u8{0x00, 0xff}
-	next, ok = display.skip_string(none[:], 0)
+	next, ok = txn.skip_string(none[:], 0)
 	testing.expect(t, ok)
 	testing.expect_value(t, next, 1)
 	narrow := [?]u8{0x02, 0x02, 0x00, 0x00, 0x00, 'h', 'i', 0xff}
-	next, ok = display.skip_string(narrow[:], 0)
+	next, ok = txn.skip_string(narrow[:], 0)
 	testing.expect(t, ok)
 	testing.expect_value(t, next, 7)
 	wide := [?]u8{0x01, 0x02, 0x00, 0x00, 0x00, 'h', 0, 'i', 0}
-	next, ok = display.skip_string(wide[:], 0)
+	next, ok = txn.skip_string(wide[:], 0)
 	testing.expect(t, ok)
 	testing.expect_value(t, next, 9)
-	_, ok = display.skip_string(wide[:8], 0)
+	_, ok = txn.skip_string(wide[:8], 0)
 	testing.expect(t, !ok)
 }
 
@@ -752,36 +753,36 @@ display_numbers_floor_and_strings_skip :: proc(t: ^testing.T) {
 display_transaction_groups_repeat_by_the_int_before_them :: proc(t: ^testing.T) {
 	// Two ints, then none.
 	list := [?]u8{0x10, 0x02, 0x10, 0x05, 0x10, 0x06, 0xff}
-	_, next, ok := display.txn_args(list[:], 0, "i(i)")
+	_, next, ok := txn.txn_args(list[:], 0, "i(i)")
 	testing.expect(t, ok)
 	testing.expect_value(t, next, 6)
 	empty := [?]u8{0x00, 0xff}
-	_, next, ok = display.txn_args(empty[:], 0, "i(i)b")
+	_, next, ok = txn.txn_args(empty[:], 0, "i(i)b")
 	testing.expect(t, ok)
 	testing.expect_value(t, next, 2)
 
 	// Two entries: a byte and an inner list of one f32, then of none.
 	nested := [?]u8{0x10, 0x02, 0x07, 0x10, 0x01, 0x48, 0x00, 0x00, 0x80, 0x3f, 0x08, 0x00, 0xff}
-	args: display.Txn_Args
-	args, next, ok = display.txn_args(nested[:], 0, "i(bi(f))")
+	args: txn.Txn_Args
+	args, next, ok = txn.txn_args(nested[:], 0, "i(bi(f))")
 	testing.expect(t, ok)
 	testing.expect_value(t, next, 12)
 	testing.expect_value(t, args.byte, u8(0x08))
 
 	// A count the stream cannot hold, and a group no int counts.
 	long := [?]u8{0x10, 0x09, 0x10, 0x01}
-	_, _, ok = display.txn_args(long[:], 0, "i(i)")
+	_, _, ok = txn.txn_args(long[:], 0, "i(i)")
 	testing.expect(t, !ok)
-	_, _, ok = display.txn_args(list[:], 0, "ib(i)")
+	_, _, ok = txn.txn_args(list[:], 0, "ib(i)")
 	testing.expect(t, !ok)
-	_, _, ok = display.txn_args(list[:], 0, "i(i")
+	_, _, ok = txn.txn_args(list[:], 0, "i(i")
 	testing.expect(t, !ok)
 }
 
 @(test)
 display_transaction_steps_over_space_and_property_ops :: proc(t: ^testing.T) {
 	profile := display_profile("26A434")
-	events: [4]display.Txn_Event
+	events: [4]txn.Txn_Event
 	// 0x85 MoveManagedSpaceToDisplayAfterSpace: a space, a display UUID, a space.
 	// 0x23 WillSwitchSpaces: two space ids. 0x66: a window list of one.
 	spaces := [?]u8 {
@@ -790,11 +791,11 @@ display_transaction_steps_over_space_and_property_ops :: proc(t: ^testing.T) {
 		0x66, 0x10, 0x01, 0x20, 0x1e, 0x97,
 		0x5d, 0x20, 0x1e, 0x97, 0x00, 0x00, 0x00,
 	}
-	count, parsed, complete := display.transaction_events(profile, spaces[:], events[:])
+	count, parsed, complete := txn.transaction_events(profile, spaces[:], events[:])
 	testing.expect(t, complete)
 	testing.expect_value(t, parsed, len(spaces))
 	testing.expect_value(t, count, 1)
-	testing.expect_value(t, events[0].kind, display.Txn_Kind.Front)
+	testing.expect_value(t, events[0].kind, txn.Txn_Kind.Front)
 
 	// 0x08 SetWindowProperty: window, key "k", then each kind of value.
 	property := [?]u8 {
@@ -803,11 +804,11 @@ display_transaction_steps_over_space_and_property_ops :: proc(t: ^testing.T) {
 		0x08, 0x10, 0x01, 0x02, 0x01, 0x00, 0x00, 0x00, 'k', 0x02, 0x01,
 		0x08, 0x10, 0x01, 0x02, 0x01, 0x00, 0x00, 0x00, 'k', 0x03, 0x10, 0x02, 0xaa, 0xbb,
 	}
-	_, parsed, complete = display.transaction_events(profile, property[:], events[:])
+	_, parsed, complete = txn.transaction_events(profile, property[:], events[:])
 	testing.expect(t, complete)
 	testing.expect_value(t, parsed, len(property))
 	unknown := [?]u8{0x08, 0x10, 0x01, 0x00, 0x04}
-	_, parsed, complete = display.transaction_events(profile, unknown[:], events[:])
+	_, parsed, complete = txn.transaction_events(profile, unknown[:], events[:])
 	testing.expect(t, !complete)
 	testing.expect_value(t, parsed, 0)
 
@@ -817,10 +818,10 @@ display_transaction_steps_over_space_and_property_ops :: proc(t: ^testing.T) {
 		0x4a, 0x10, 0x01, 0x10, 0x03, 0x10, 0x02, 0x10, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0xaa, 0xbb, 0xcc,
 		0x4a, 0x10, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 	}
-	_, parsed, complete = display.transaction_events(profile, mask[:], events[:])
+	_, parsed, complete = txn.transaction_events(profile, mask[:], events[:])
 	testing.expect(t, complete)
 	testing.expect_value(t, parsed, len(mask))
-	_, parsed, complete = display.transaction_events(profile, mask[:16], events[:])
+	_, parsed, complete = txn.transaction_events(profile, mask[:16], events[:])
 	testing.expect(t, !complete)
 
 	// 0x11 SetWindowWarp: a 1x2 mesh is eight numbers, f32 or packed. Then no mesh.
@@ -830,10 +831,10 @@ display_transaction_steps_over_space_and_property_ops :: proc(t: ^testing.T) {
 		0x48, 0, 0, 0x80, 0x3f, 0x48, 0, 0, 0x80, 0x3f, 0x48, 0, 0, 0x80, 0x3f, 0x00,
 		0x11, 0x10, 0x01, 0x00, 0x00,
 	}
-	_, parsed, complete = display.transaction_events(profile, warp[:], events[:])
+	_, parsed, complete = txn.transaction_events(profile, warp[:], events[:])
 	testing.expect(t, complete)
 	testing.expect_value(t, parsed, len(warp))
-	_, parsed, complete = display.transaction_events(profile, warp[:20], events[:])
+	_, parsed, complete = txn.transaction_events(profile, warp[:20], events[:])
 	testing.expect(t, !complete)
 	testing.expect_value(t, parsed, 0)
 }
@@ -935,22 +936,62 @@ display_interests_leave_other_messages_alone :: proc(t: ^testing.T) {
 
 @(test)
 display_wire_drops_the_windows_of_an_app_that_ended :: proc(t: ^testing.T) {
-	wire := new(display.Wire)
+	wire := new(txn.Wire)
 	defer free(wire)
-	display.wire_apply(wire, {kind = .Move, window = 5, x = 10, y = 10}, 41)
-	display.wire_apply(wire, {kind = .Front, window = 5}, 41)
-	testing.expect(t, display.wire_bind(wire, 6, 60, 42))
-	display.wire_apply(wire, {kind = .Front, window = 6}, 42)
+	txn.wire_apply(wire, {kind = .Move, window = 5, x = 10, y = 10}, 41)
+	txn.wire_apply(wire, {kind = .Front, window = 5}, 41)
+	testing.expect(t, txn.wire_bind(wire, 6, 60, 42))
+	txn.wire_apply(wire, {kind = .Front, window = 6}, 42)
 	// A later message from another app does not take the window over.
-	display.wire_apply(wire, {kind = .Shape, window = 5, w = 100, h = 100}, 42)
-	display.wire_apply(wire, {kind = .Front, window = 7})
+	txn.wire_apply(wire, {kind = .Shape, window = 5, w = 100, h = 100}, 42)
+	txn.wire_apply(wire, {kind = .Front, window = 7})
 
-	testing.expect_value(t, display.wire_remove_owner(wire, 41), 1)
-	testing.expect_value(t, display.wire_find(wire, 5), -1)
-	testing.expect_value(t, display.wire_stack_index(wire, 5), -1)
-	testing.expect(t, display.wire_find(wire, 6) >= 0)
+	testing.expect_value(t, txn.wire_remove_owner(wire, 41), 1)
+	testing.expect_value(t, txn.wire_find(wire, 5), -1)
+	testing.expect_value(t, txn.wire_stack_index(wire, 5), -1)
+	testing.expect(t, txn.wire_find(wire, 6) >= 0)
 	// A window with no known owner is never swept.
-	testing.expect_value(t, display.wire_remove_owner(wire, 0), 0)
-	testing.expect(t, display.wire_find(wire, 7) >= 0)
+	testing.expect_value(t, txn.wire_remove_owner(wire, 0), 0)
+	testing.expect(t, txn.wire_find(wire, 7) >= 0)
 	testing.expect_value(t, wire.count, 2)
+}
+
+@(test)
+display_wire_places_a_follower_against_its_parent :: proc(t: ^testing.T) {
+	wire := new(txn.Wire)
+	defer free(wire)
+	display_show(wire, 481, 5, 365, 971, 712)
+	// The ids and the offset are Chess's on 26A434: the board window sits 32
+	// points under the top of its parent. The bytes are written by hand.
+	ops := [?]u8{0x20, 0x01, 0xe1, 0x20, 0x01, 0xe4, 0x00, 0x10, 0x20, 0x00}
+	args, next, ok := txn.txn_args(ops[:], 0, "iiddb")
+	testing.expect(t, ok)
+	testing.expect_value(t, next, len(ops))
+	event, emit, event_ok := txn.txn_event(txn.TXN_MOVE_RELATIVE, args)
+	testing.expect(t, emit && event_ok)
+	testing.expect_value(t, event.kind, txn.Txn_Kind.Attach)
+	testing.expect_value(t, event.window, u32(484))
+	testing.expect_value(t, event.relative, u32(481))
+	txn.wire_apply(wire, event)
+	txn.wire_apply(wire, {kind = .Shape, window = 484, w = 971, h = 680})
+	txn.wire_apply(wire, {kind = .Tags, window = 484, low = txn.TAG_VISIBLE})
+	txn.wire_apply(wire, {kind = .Front, window = 484})
+
+	window := wire.windows[txn.wire_find(wire, 484)]
+	x, y := txn.wire_origin(wire, window)
+	testing.expect_value(t, x, i32(5))
+	testing.expect_value(t, y, i32(397))
+	testing.expect_value(t, txn.wire_hit(wire, 6, 398), u32(484))
+
+	// The parent moves; the follower gets no op and moves with it.
+	txn.wire_apply(wire, {kind = .Move, window = 481, x = 105, y = 465})
+	x, y = txn.wire_origin(wire, window)
+	testing.expect_value(t, x, i32(105))
+	testing.expect_value(t, y, i32(497))
+
+	// A move of its own makes it absolute again.
+	txn.wire_apply(wire, {kind = .Move, window = 484, x = 10, y = 20})
+	x, y = txn.wire_origin(wire, wire.windows[txn.wire_find(wire, 484)])
+	testing.expect_value(t, x, i32(10))
+	testing.expect_value(t, y, i32(20))
 }

@@ -1,10 +1,11 @@
 package display
 
+import txn "../txn"
 // Shoji display protocol. Little-endian, explicit offsets. A control message
 // is accepted only when msgh_id is ID_BASE+command AND the body magic matches,
 // so a SkyLight MIG message is forwarded instead of consumed.
 
-HEADER_SIZE :: 24
+HEADER_SIZE :: txn.HEADER_SIZE
 MSG_SIZE :: 72
 
 OFF_MAGIC :: 24
@@ -49,32 +50,19 @@ store_u32 :: proc "contextless" (buf: []u8, off: int, value: u32) -> bool {
 	return true
 }
 
-load_u32 :: proc "contextless" (buf: []u8, off: int) -> (value: u32, ok: bool) {
-	if off < 0 || len(buf) < off + 4 {return}
-	value = u32(buf[off]) | u32(buf[off + 1]) << 8 | u32(buf[off + 2]) << 16 | u32(buf[off + 3]) << 24
-	return value, true
-}
+load_u32 :: txn.load_u32
 
 store_u64 :: proc "contextless" (buf: []u8, off: int, value: u64) -> bool {
 	return store_u32(buf, off, u32(value)) && store_u32(buf, off + 4, u32(value >> 32))
 }
 
-load_u64 :: proc "contextless" (buf: []u8, off: int) -> (value: u64, ok: bool) {
-	low, low_ok := load_u32(buf, off)
-	high, high_ok := load_u32(buf, off + 4)
-	if !low_ok || !high_ok {return}
-	return u64(low) | u64(high) << 32, true
-}
+load_u64 :: txn.load_u64
 
 store_i32 :: proc "contextless" (buf: []u8, off: int, value: i32) -> bool {
 	return store_u32(buf, off, transmute(u32)value)
 }
 
-load_i32 :: proc "contextless" (buf: []u8, off: int) -> (value: i32, ok: bool) {
-	raw, raw_ok := load_u32(buf, off)
-	if !raw_ok {return}
-	return transmute(i32)raw, true
-}
+load_i32 :: txn.load_i32
 
 // Low i32 in the low 32 bits so a negative coordinate survives the round trip.
 pack_pair :: proc "contextless" (a, b: i32) -> u64 {

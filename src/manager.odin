@@ -251,6 +251,7 @@ Manager :: struct {
 		user: rawptr,
 		dump: bool,
 	) -> string,
+	ws_windows:                                                   proc(user: rawptr) -> string,
 	// Daemon-only runtime health JSON (`query --health`); nil elsewhere.
 	health_report:                                                proc(user: rawptr) -> string,
 	health_user:                                                  rawptr,
