@@ -24,6 +24,8 @@ Endpoint :: struct {
 	scene:              Scene,
 	wire_mu:            sync.Mutex,
 	wire:               Wire,
+	interests_mu:       sync.Mutex,
+	interests:          Interests,
 	profile:            Txn_Profile, // zero on a build with no profile: no transaction is read
 }
 
@@ -125,7 +127,7 @@ dispatch :: proc(endpoint: ^Endpoint, buf: []u8, command, pid: u32) {
 	}
 }
 
-forward_fail_noted: bool
+forward_fail_notes: int
 forward_notes: int
 transaction_notes: int
 
@@ -154,11 +156,11 @@ wire_window :: proc(endpoint: ^Endpoint, id: u32) -> (window: Wire_Window, flags
 
 // Read the app's SLSTxn before the message is rewritten. An op this build
 // does not decode is logged with its bytes so the table can grow from a run.
-note_transaction :: proc(endpoint: ^Endpoint, buf: []u8, size: u32) {
+note_transaction :: proc(endpoint: ^Endpoint, buf: []u8, size: u32, pid: u32) {
 	if int(size) > len(buf) {return}
 	msg := buf[:size]
 	sync.mutex_lock(&endpoint.wire_mu)
-	parsed, complete, found := wire_note(&endpoint.wire, endpoint.profile, msg)
+	parsed, complete, found := wire_note(&endpoint.wire, endpoint.profile, msg, pid)
 	total, incomplete, windows := endpoint.wire.transactions, endpoint.wire.incomplete, endpoint.wire.count
 	sync.mutex_unlock(&endpoint.wire_mu)
 	if !found {return}
@@ -256,17 +258,49 @@ move_tail :: proc(buf: []u8, dst, src, n: int) {
 	}
 }
 
+STRIPPED_LIMIT :: 1024
+
+stripped_mu: sync.Mutex
+stripped: [STRIPPED_LIMIT]u32
+stripped_count: int
+
 // Moving an immovable thread or task send into userspace WindowServer is
 // EXC_GUARD. A normal send-once is legal and may be the connection right,
 // so only a known immovable kobject is replaced with a null copy-send.
-// The original right stays in this task: deallocating a pinned send is fatal.
-strip_port :: proc(task, name, disp: u32) -> (out_name, out_disp: u32, stripped: bool) {
+// The original right stays in this task while its app lives: deallocating a
+// pinned send is fatal. sweep_stripped frees it once it is a dead name.
+strip_port :: proc(task, name, disp: u32) -> (out_name, out_disp: u32, was_stripped: bool) {
 	out_name = name
 	out_disp = disp
 	if name == 0 {return}
 	kind, known := kobject_kind(task, name)
 	if known && immovable_kobject(kind) {
+		sync.mutex_lock(&stripped_mu)
+		listed := false
+		for held in stripped[:stripped_count] {
+			if held == name {listed = true}
+		}
+		if !listed && stripped_count < len(stripped) {
+			stripped[stripped_count] = name
+			stripped_count += 1
+		}
+		sync.mutex_unlock(&stripped_mu)
 		return 0, MACH_MSG_TYPE_COPY_SEND, true
+	}
+	return
+}
+
+// Free the kept rights whose app has ended. A dead name pins nothing.
+sweep_stripped :: proc(task: u32) -> (freed: int) {
+	sync.mutex_lock(&stripped_mu)
+	defer sync.mutex_unlock(&stripped_mu)
+	for index := stripped_count - 1; index >= 0; index -= 1 {
+		refs: u32
+		if port_get_refs(task, stripped[index], MACH_PORT_RIGHT_DEAD_NAME, &refs) != 0 || refs == 0 {continue}
+		port_mod_refs(task, stripped[index], MACH_PORT_RIGHT_DEAD_NAME, -i32(refs))
+		stripped_count -= 1
+		stripped[index] = stripped[stripped_count]
+		freed += 1
 	}
 	return
 }
@@ -357,17 +391,28 @@ ensure_reply_port :: proc(task: u32, reply: ^u32) -> bool {
 }
 
 // A connection Shoji handed the app. upstream is the WindowServer port from
-// the reply. port is the receive right the app sends to instead.
+// the reply. port is the receive right the app sends to instead. Shoji keeps
+// no send right to port: the apps hold them all, so the kernel's no-senders
+// notice says the last app holding the connection is gone.
 Upstream :: struct {
 	endpoint: ^Endpoint,
 	port:     u32,
 	upstream: u32,
 	reply:    u32,
+	held:     i32, // user references Shoji holds on upstream
+	pending:  int, // replies that name port and have not been sent yet
+	rearm:    bool, // a no-senders notice arrived while a reply was pending
+	fixed:    bool, // registered under a service name: never closed
+	pid:      u32, // the app that sends here; 0 before the first message
+	shared:   bool, // more than one app sends here
 }
 
+PROXY_LIMIT :: 1024
+
 proxy_mu: sync.Mutex
-proxies: [64]^Upstream
+proxies: [PROXY_LIMIT]^Upstream
 proxy_count: int
+proxies_closed: u64
 reply_port_notes: int
 
 // mach_port_kobject reports 0 or 0xffffffff for a user receive right.
@@ -387,6 +432,109 @@ note_reply_port :: proc(action: string, name, kind, proxy: u32) {
 	if len(written) > 0 {_, _ = os.write(os.stderr, transmute([]u8)written)}
 }
 
+// The pid the kernel recorded for the sender. 0 when the trailer is missing.
+sender_pid :: proc "contextless" (buf: []u8) -> u32 {
+	token, ok := audit_token(buf)
+	if !ok {return 0}
+	return audit_pid(&token)
+}
+
+// Ask for one notice when no app holds a send right to the proxy.
+watch_senders :: proc(link: ^Upstream) {
+	previous: u32
+	if port_request_notification(link.endpoint.task, link.port, MACH_NOTIFY_NO_SENDERS, 0, link.port, MACH_MSG_TYPE_MAKE_SEND_ONCE, &previous) != 0 {return}
+	if previous != 0 {port_deallocate(link.endpoint.task, previous)}
+}
+
+// A kernel notice on a proxy port. ok is false for an app's message.
+kernel_notice :: proc "contextless" (buf: []u8) -> (id: u32, ok: bool) {
+	id, ok = load_u32(buf, 20)
+	if !ok || id < MACH_NOTIFY_FIRST || id > MACH_NOTIFY_LAST {return 0, false}
+	token, audit_ok := audit_token(buf)
+	if !audit_ok || audit_pid(&token) != 0 {return 0, false}
+	return id, true
+}
+
+// Give back held user references. The port is a dead name when its owner
+// ended first, and a dead name is not freed by releasing send rights.
+drop_sends :: proc(task, name: u32, held: i32) {
+	if held <= 0 {return}
+	if port_mod_refs(task, name, MACH_PORT_RIGHT_SEND, -held) == 0 {return}
+	refs: u32
+	if port_get_refs(task, name, MACH_PORT_RIGHT_DEAD_NAME, &refs) != 0 || refs == 0 {return}
+	port_mod_refs(task, name, MACH_PORT_RIGHT_DEAD_NAME, -min(i32(refs), held))
+}
+
+// The last app send right is gone. Close the link unless a reply that names
+// the port is still on its way, or a later reply already made a new right.
+// Dropping upstream is what tells WindowServer the app's connection ended.
+close_if_unused :: proc(link: ^Upstream) -> (closed: bool) {
+	task := link.endpoint.task
+	sync.mutex_lock(&proxy_mu)
+	if link.fixed {
+		sync.mutex_unlock(&proxy_mu)
+		return false
+	}
+	if link.pending > 0 {
+		link.rearm = true
+		sync.mutex_unlock(&proxy_mu)
+		return false
+	}
+	status: Port_Status
+	count := u32(size_of(Port_Status) / 4)
+	if port_get_attributes(task, link.port, MACH_PORT_RECEIVE_STATUS, &status, &count) == 0 && status.srights != 0 {
+		watch_senders(link)
+		sync.mutex_unlock(&proxy_mu)
+		return false
+	}
+	for i in 0 ..< proxy_count {
+		if proxies[i] != link {continue}
+		proxy_count -= 1
+		proxies[i] = proxies[proxy_count]
+		proxies[proxy_count] = nil
+		break
+	}
+	proxies_closed += 1
+	closed_total, open := proxies_closed, proxy_count
+	// The app is gone when no other connection of its own is left open.
+	gone := link.pid != 0 && !link.shared
+	for i in 0 ..< proxy_count {
+		if !gone {break}
+		gone = proxies[i].shared || proxies[i].pid != link.pid
+	}
+	sync.mutex_unlock(&proxy_mu)
+	if gone {
+		sync.mutex_lock(&link.endpoint.wire_mu)
+		wire_remove_owner(&link.endpoint.wire, link.pid)
+		sync.mutex_unlock(&link.endpoint.wire_mu)
+		sync.mutex_lock(&link.endpoint.interests_mu)
+		interests_drop(&link.endpoint.interests, link.pid)
+		sync.mutex_unlock(&link.endpoint.interests_mu)
+		sweep_stripped(task)
+	}
+	// One line each time the count doubles: connections do end.
+	if closed_total & (closed_total - 1) == 0 {
+		line: [80]u8
+		written := fmt.bprintf(line[:], "display proxy: %d closed, %d open\n", closed_total, open)
+		if len(written) > 0 {_, _ = os.write(os.stderr, transmute([]u8)written)}
+	}
+	drop_sends(task, link.upstream, link.held)
+	port_destroy(task, link.port)
+	if link.reply != 0 {port_destroy(task, link.reply)}
+	return true
+}
+
+// The reply that named the proxy has left, sent or not.
+release_proxy :: proc(link: ^Upstream) {
+	sync.mutex_lock(&proxy_mu)
+	link.pending -= 1
+	if link.pending == 0 && link.rearm {
+		link.rearm = false
+		watch_senders(link)
+	}
+	sync.mutex_unlock(&proxy_mu)
+}
+
 serve_upstream :: proc(data: rawptr) {
 	link := cast(^Upstream)data
 	raw, err := mem.alloc(1 << 20, 16)
@@ -396,61 +544,69 @@ serve_upstream :: proc(data: rawptr) {
 	for !link.endpoint.quit {
 		code := mach_msg(&buf[0], receive_options(false), 0, u32(len(buf)), link.port, 0, 0)
 		if code != 0 {return}
+		if id, notice := kernel_notice(buf); notice {
+			if id == MACH_NOTIFY_NO_SENDERS && close_if_unused(link) {
+				mem.free(link)
+				return
+			}
+			continue
+		}
 		if _, control := is_control(buf); control {continue}
-		if forward(link.endpoint, link.upstream, &link.reply, buf) {
-			link.endpoint.fed += 1
+		pid := sender_pid(buf)
+		if pid != link.pid && pid != 0 {
+			sync.mutex_lock(&proxy_mu)
+			if link.pid == 0 {link.pid = pid} else {link.shared = true}
+			sync.mutex_unlock(&proxy_mu)
+		}
+		if forward(link.endpoint, link.upstream, &link.reply, buf, pid) {
+			sync.atomic_add(&link.endpoint.fed, 1)
 		}
 	}
 }
 
 // One Shoji receive right per WindowServer connection port. Later replies
 // that carry the same port reuse it, so the app does not keep a direct send.
-proxy_for :: proc(endpoint: ^Endpoint, upstream: u32) -> u32 {
+// The caller owns one pending count and gives it back with release_proxy.
+proxy_for :: proc(endpoint: ^Endpoint, upstream: u32, fixed := false) -> ^Upstream {
 	sync.mutex_lock(&proxy_mu)
+	defer sync.mutex_unlock(&proxy_mu)
 	for i in 0 ..< proxy_count {
 		if proxies[i].upstream == upstream {
-			port := proxies[i].port
-			sync.mutex_unlock(&proxy_mu)
-			return port
+			proxies[i].held += 1
+			proxies[i].pending += 1
+			return proxies[i]
 		}
 	}
-	if proxy_count >= len(proxies) {
-		sync.mutex_unlock(&proxy_mu)
-		return 0
-	}
+	if proxy_count >= len(proxies) {return nil}
 	port: u32
-	if port_allocate(endpoint.task, MACH_PORT_RIGHT_RECEIVE, &port) != 0 {
-		sync.mutex_unlock(&proxy_mu)
-		return 0
-	}
-	if port_insert(endpoint.task, port, port, MACH_MSG_TYPE_MAKE_SEND) != 0 {
-		port_destroy(endpoint.task, port)
-		sync.mutex_unlock(&proxy_mu)
-		return 0
-	}
+	if port_allocate(endpoint.task, MACH_PORT_RIGHT_RECEIVE, &port) != 0 {return nil}
 	raw, err := mem.alloc(size_of(Upstream), align_of(Upstream))
 	if err != nil {
 		port_destroy(endpoint.task, port)
-		sync.mutex_unlock(&proxy_mu)
-		return 0
+		return nil
 	}
 	link := cast(^Upstream)raw
 	link^ = Upstream {
 		endpoint = endpoint,
-		port = port,
+		port     = port,
 		upstream = upstream,
+		held     = 1,
+		pending  = 1,
+		rearm    = !fixed,
+		fixed    = fixed,
 	}
 	proxies[proxy_count] = link
 	proxy_count += 1
-	sync.mutex_unlock(&proxy_mu)
 	thread.create_and_start_with_data(link, serve_upstream, nil, .Normal, true)
-	return port
+	return link
 }
 
+WRAP_LIMIT :: 64
+
 // Replace connection send rights in a reply. The original right stays here
-// and becomes the upstream of the proxy. COPY_SEND leaves that proxy usable
-// for the next reply that names the same port.
-wrap_reply_ports :: proc(endpoint: ^Endpoint, buf: []u8, size: u32) {
+// and becomes the upstream of the proxy. MAKE_SEND gives the app the only
+// kind of send right the proxy has. used lists the links the reply names.
+wrap_reply_ports :: proc(endpoint: ^Endpoint, buf: []u8, size: u32, used: ^[WRAP_LIMIT]^Upstream) -> (used_count: int) {
 	bits, bits_ok := load_u32(buf, 0)
 	if !bits_ok || bits & MACH_MSGH_BITS_COMPLEX == 0 {return}
 	if int(size) < HEADER_SIZE + 4 {return}
@@ -468,11 +624,13 @@ wrap_reply_ports :: proc(endpoint: ^Endpoint, buf: []u8, size: u32) {
 		if desc_type == DESC_PORT && send {
 			name, name_ok := load_u32(buf, pos)
 			kind, known := kobject_kind(endpoint.task, name)
-			if name_ok && proxy_port(endpoint.task, name) {
-				proxy := proxy_for(endpoint, name)
-				note_reply_port("proxy", name, kind, proxy)
-				if proxy != 0 {
-					store_port_desc(buf, pos, proxy, MACH_MSG_TYPE_COPY_SEND)
+			if name_ok && used_count < WRAP_LIMIT && proxy_port(endpoint.task, name) {
+				link := proxy_for(endpoint, name)
+				note_reply_port("proxy", name, kind, link != nil ? link.port : 0)
+				if link != nil {
+					used[used_count] = link
+					used_count += 1
+					store_port_desc(buf, pos, link.port, MACH_MSG_TYPE_MAKE_SEND)
 				}
 			} else if name_ok && name != 0 {
 				note_reply_port("keep", name, known ? kind : 0, 0)
@@ -480,6 +638,7 @@ wrap_reply_ports :: proc(endpoint: ^Endpoint, buf: []u8, size: u32) {
 		}
 		pos += step
 	}
+	return
 }
 
 // WindowServer replies to our reply port. Hand that message to the client's
@@ -499,7 +658,9 @@ relay_reply :: proc(endpoint: ^Endpoint, reply_port, client_reply: u32, buf: []u
 	if !bits_ok || !size_ok || size < u32(HEADER_SIZE) || int(size) > len(buf) {return false}
 	prepared, _, prepared_ok := prepare_forward(endpoint.task, buf, size)
 	if !prepared_ok {return false}
-	wrap_reply_ports(endpoint, buf, prepared)
+	used: [WRAP_LIMIT]^Upstream
+	used_count := wrap_reply_ports(endpoint, buf, prepared, &used)
+	defer for link in used[:used_count] {release_proxy(link)}
 	voucher, voucher_ok := load_u32(buf, 16)
 	if !voucher_ok {return false}
 	outgoing := MACH_MSG_TYPE_MOVE_SEND_ONCE | (bits & 0xffff0000)
@@ -540,15 +701,18 @@ note_forward :: proc(msg_id, bits, size, reply: u32, nulled: int) {
 // reply is not placed in the local slot: that send-once is immovable there.
 // Shoji makes its own reply port, then moves the client's send-once only as
 // the destination of WindowServer's answer.
-forward :: proc(endpoint: ^Endpoint, upstream: u32, reply_port: ^u32, buf: []u8) -> bool {
+forward :: proc(endpoint: ^Endpoint, upstream: u32, reply_port: ^u32, buf: []u8, pid: u32) -> bool {
 	if upstream == 0 || reply_port == nil || len(buf) < HEADER_SIZE {return false}
 	bits, bits_ok := load_u32(buf, 0)
 	size, size_ok := load_u32(buf, 4)
 	if !bits_ok || !size_ok || size < u32(HEADER_SIZE) || int(size) > len(buf) {return false}
 	// Read the app context before prepare_forward rewrites the message.
-	note_window_layer_context(endpoint, buf, size)
-	note_transaction(endpoint, buf, size)
+	note_window_layer_context(endpoint, buf, size, pid)
+	note_transaction(endpoint, buf, size, pid)
 	note_terminate_window(endpoint, buf, size)
+	sync.mutex_lock(&endpoint.interests_mu)
+	size, _ = merge_process_interests(&endpoint.interests, buf, size, pid)
+	sync.mutex_unlock(&endpoint.interests_mu)
 	reply, _, reply_ok := received_reply(buf)
 	if !reply_ok {return false}
 	voucher, voucher_ok := load_u32(buf, 16)
@@ -576,12 +740,15 @@ forward :: proc(endpoint: ^Endpoint, upstream: u32, reply_port: ^u32, buf: []u8)
 	if voucher == 0 && !store_u32(buf, 16, 0) {return false}
 	code := mach_msg(&buf[0], MACH_SEND, size, 0, 0, 0, 0)
 	if code != 0 {
-		if !forward_fail_noted {
-			forward_fail_noted = true
-			line: [80]u8
-			written := fmt.bprintf(line[:], "display forward: mach_msg %d\n", code)
+		if forward_fail_notes < 16 {
+			forward_fail_notes += 1
+			line: [96]u8
+			written := fmt.bprintf(line[:], "display forward: mach_msg %d id %d upstream %d\n", code, msg_id, upstream)
 			if len(written) > 0 {_, _ = os.write(os.stderr, transmute([]u8)written)}
 		}
+		// The request did not leave. Drop the app's send-once so its wait
+		// ends with an error instead of blocking for an answer that cannot come.
+		if reply != 0 {port_deallocate(endpoint.task, reply)}
 		return false
 	}
 	if reply == 0 {return true}
@@ -610,7 +777,7 @@ serve :: proc(endpoint: ^Endpoint) {
 			dispatch(endpoint, buf, command, pid)
 			continue
 		}
-		if forward(endpoint, endpoint.ws, &endpoint.reply, buf) {endpoint.fed += 1}
+		if forward(endpoint, endpoint.ws, &endpoint.reply, buf, sender_pid(buf)) {sync.atomic_add(&endpoint.fed, 1)}
 	}
 }
 
@@ -646,9 +813,10 @@ serve_cli :: proc() -> int {
 	// AppKit sends geometry and order to the render server, not to the
 	// session port, so Shoji stands behind that name as well.
 	if render, render_ok := lookup_service(RENDER_SERVER_NAME); render_ok {
-		proxy := proxy_for(&endpoint, render)
+		link := proxy_for(&endpoint, render, true)
 		bp, bp_ok := bootstrap_port()
-		if proxy == 0 || !bp_ok || bootstrap_register(bp, RENDER_SERVICE_NAME, proxy) != 0 {
+		registered := link != nil && bp_ok && port_insert(endpoint.task, link.port, link.port, MACH_MSG_TYPE_MAKE_SEND) == 0
+		if !registered || bootstrap_register(bp, RENDER_SERVICE_NAME, link.port) != 0 {
 			fmt.eprintln("display: could not register", RENDER_SERVICE_NAME)
 			port_destroy(endpoint.task, endpoint.port)
 			port_deallocate(endpoint.task, ws)

@@ -30,6 +30,9 @@ Host_Layer_Host :: struct {using _: objc.Object}
 @(objc_class = "CATransaction")
 Host_Transaction :: struct {using _: objc.Object}
 
+@(objc_class = "NSAutoreleasePool")
+Host_Pool :: struct {using _: objc.Object}
+
 @(objc_class = "NSNumber")
 Host_Number :: struct {using _: objc.Object}
 
@@ -240,12 +243,17 @@ host_sync :: proc(endpoint: ^Endpoint) -> (changed: bool) {
 	intrinsics.objc_send(nil, Host_Transaction, "commit")
 	host_slots = next
 	host_slot_count = kept
+	// The log lines above are the only temporary allocations of the host loop.
+	free_all(context.temp_allocator)
 	return true
 }
 
 host_until_quit :: proc(endpoint: ^Endpoint) {
 	described := false
 	for !endpoint.quit {
+		// The loop never returns to AppKit, so nothing else drains its objects.
+		pool := intrinsics.objc_send(^Host_Pool, Host_Pool, "new")
+		defer intrinsics.objc_send(nil, pool, "drain")
 		CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, true)
 		if host_window_obj == nil {continue}
 		intrinsics.objc_send(nil, host_window_obj, "setFrame:display:", host_frame_rect, bool(true))

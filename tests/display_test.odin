@@ -837,3 +837,120 @@ display_transaction_steps_over_space_and_property_ops :: proc(t: ^testing.T) {
 	testing.expect(t, !complete)
 	testing.expect_value(t, parsed, 0)
 }
+
+// A SetProcessNotifyInterests request as SkyLight sends it: the mode, then
+// the app's whole sorted list.
+display_interests_request :: proc(buf: []u8, mode: u32, types: []u32) -> u32 {
+	size := u32(display.INTERESTS_TYPES_OFFSET + len(types) * 4)
+	display.store_u32(buf, 0, 0x1513)
+	display.store_u32(buf, 4, size)
+	display.store_u32(buf, 20, display.SET_PROCESS_NOTIFY_INTERESTS)
+	display.store_u32(buf, display.INTERESTS_MODE_OFFSET, mode)
+	display.store_u32(buf, display.INTERESTS_COUNT_OFFSET, u32(len(types)))
+	for kind, index in types {
+		display.store_u32(buf, display.INTERESTS_TYPES_OFFSET + index * 4, kind)
+	}
+	return size
+}
+
+display_interests_sent :: proc(t: ^testing.T, buf: []u8, size: u32, want: []u32) {
+	testing.expect_value(t, size, u32(display.INTERESTS_TYPES_OFFSET + len(want) * 4))
+	stored, _ := display.load_u32(buf, 4)
+	testing.expect_value(t, stored, size)
+	mode, _ := display.load_u32(buf, display.INTERESTS_MODE_OFFSET)
+	testing.expect_value(t, mode, display.INTERESTS_MODE_SET)
+	count, _ := display.load_u32(buf, display.INTERESTS_COUNT_OFFSET)
+	testing.expect_value(t, int(count), len(want))
+	for kind, index in want {
+		got, _ := display.load_u32(buf, display.INTERESTS_TYPES_OFFSET + index * 4)
+		testing.expect_value(t, got, kind)
+	}
+}
+
+@(test)
+display_interests_of_two_apps_reach_window_server_as_one_list :: proc(t: ^testing.T) {
+	table := new(display.Interests)
+	defer free(table)
+	buf: [256]u8
+
+	// The first app adds one type to its empty list: mode 2.
+	size := display_interests_request(buf[:], 2, {100})
+	out, merged := display.merge_process_interests(table, buf[:], size, 41)
+	testing.expect(t, merged)
+	display_interests_sent(t, buf[:], out, {100})
+
+	// The second app does the same. Alone it would break the first app's list.
+	size = display_interests_request(buf[:], 2, {110})
+	out, merged = display.merge_process_interests(table, buf[:], size, 42)
+	testing.expect(t, merged)
+	display_interests_sent(t, buf[:], out, {100, 110})
+
+	size = display_interests_request(buf[:], 2, {100, 115})
+	out, merged = display.merge_process_interests(table, buf[:], size, 41)
+	testing.expect(t, merged)
+	display_interests_sent(t, buf[:], out, {100, 110, 115})
+
+	// Mode 3 removes one type from the app's list. The other app still has 110.
+	size = display_interests_request(buf[:], 3, {115})
+	out, merged = display.merge_process_interests(table, buf[:], size, 41)
+	testing.expect(t, merged)
+	display_interests_sent(t, buf[:], out, {110, 115})
+
+	// An app that ended no longer adds to the list.
+	display.interests_drop(table, 42)
+	size = display_interests_request(buf[:], 1, {115})
+	out, merged = display.merge_process_interests(table, buf[:], size, 41)
+	testing.expect(t, merged)
+	display_interests_sent(t, buf[:], out, {115})
+}
+
+@(test)
+display_interests_leave_other_messages_alone :: proc(t: ^testing.T) {
+	table := new(display.Interests)
+	defer free(table)
+	buf: [256]u8
+	size := display_interests_request(buf[:], 2, {100})
+
+	// Another id.
+	display.store_u32(buf[:], 20, display.SET_PROCESS_NOTIFY_INTERESTS + 1)
+	out, merged := display.merge_process_interests(table, buf[:], size, 41)
+	testing.expect(t, !merged)
+	testing.expect_value(t, out, size)
+
+	// A count the size does not hold.
+	display.store_u32(buf[:], 20, display.SET_PROCESS_NOTIFY_INTERESTS)
+	display.store_u32(buf[:], display.INTERESTS_COUNT_OFFSET, 3)
+	out, merged = display.merge_process_interests(table, buf[:], size, 41)
+	testing.expect(t, !merged)
+	testing.expect_value(t, out, size)
+
+	// No sender.
+	display.store_u32(buf[:], display.INTERESTS_COUNT_OFFSET, 1)
+	out, merged = display.merge_process_interests(table, buf[:], size, 0)
+	testing.expect(t, !merged)
+	mode, _ := display.load_u32(buf[:], display.INTERESTS_MODE_OFFSET)
+	testing.expect_value(t, mode, u32(2))
+	testing.expect_value(t, table.count, 0)
+}
+
+@(test)
+display_wire_drops_the_windows_of_an_app_that_ended :: proc(t: ^testing.T) {
+	wire := new(display.Wire)
+	defer free(wire)
+	display.wire_apply(wire, {kind = .Move, window = 5, x = 10, y = 10}, 41)
+	display.wire_apply(wire, {kind = .Front, window = 5}, 41)
+	testing.expect(t, display.wire_bind(wire, 6, 60, 42))
+	display.wire_apply(wire, {kind = .Front, window = 6}, 42)
+	// A later message from another app does not take the window over.
+	display.wire_apply(wire, {kind = .Shape, window = 5, w = 100, h = 100}, 42)
+	display.wire_apply(wire, {kind = .Front, window = 7})
+
+	testing.expect_value(t, display.wire_remove_owner(wire, 41), 1)
+	testing.expect_value(t, display.wire_find(wire, 5), -1)
+	testing.expect_value(t, display.wire_stack_index(wire, 5), -1)
+	testing.expect(t, display.wire_find(wire, 6) >= 0)
+	// A window with no known owner is never swept.
+	testing.expect_value(t, display.wire_remove_owner(wire, 0), 0)
+	testing.expect(t, display.wire_find(wire, 7) >= 0)
+	testing.expect_value(t, wire.count, 2)
+}

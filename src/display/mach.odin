@@ -14,6 +14,11 @@ MACH_MSG_TYPE_MAKE_SEND :: u32(20)
 MACH_MSG_TYPE_MAKE_SEND_ONCE :: u32(21)
 MACH_PORT_RIGHT_SEND :: u32(0)
 MACH_PORT_RIGHT_RECEIVE :: u32(1)
+MACH_PORT_RIGHT_DEAD_NAME :: u32(4)
+MACH_PORT_RECEIVE_STATUS :: i32(2)
+MACH_NOTIFY_FIRST :: u32(64)
+MACH_NOTIFY_NO_SENDERS :: u32(70)
+MACH_NOTIFY_LAST :: u32(77)
 MACH_RCV_TIMEOUT :: u32(0x100)
 MACH_RCV_GUARDED_DESC :: u32(0x1000)
 MACH_RCV_TIMED_OUT :: i32(0x10004003)
@@ -37,6 +42,12 @@ foreign system {
 	port_destroy :: proc "c" (task, name: u32) -> i32 ---
 	@(link_name = "mach_port_mod_refs")
 	port_mod_refs :: proc "c" (task, name, right: u32, delta: i32) -> i32 ---
+	@(link_name = "mach_port_request_notification")
+	port_request_notification :: proc "c" (task, name, id, sync, notify, notify_kind: u32, previous: ^u32) -> i32 ---
+	@(link_name = "mach_port_get_attributes")
+	port_get_attributes :: proc "c" (task, name: u32, flavor: i32, info: ^Port_Status, count: ^u32) -> i32 ---
+	@(link_name = "mach_port_get_refs")
+	port_get_refs :: proc "c" (task, name, right: u32, refs: ^u32) -> i32 ---
 	@(link_name = "mach_task_self")
 	task_self :: proc "c" () -> u32 ---
 	@(link_name = "mach_port_kobject")
@@ -55,6 +66,11 @@ foreign system {
 	mach_dlopen :: proc "c" (path: cstring, mode: i32) -> rawptr ---
 	@(link_name = "dlsym")
 	mach_dlsym :: proc "c" (handle: rawptr, symbol: cstring) -> rawptr ---
+}
+
+// mach_port_status_t.
+Port_Status :: struct {
+	pset, seqno, mscount, qlimit, msgcount, sorights, srights, pdrequest, nsrequest, flags: u32,
 }
 
 Audit_Token :: struct {

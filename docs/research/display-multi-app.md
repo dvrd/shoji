@@ -1,0 +1,65 @@
+# Display relay with more than one app (26A434)
+
+Live runs in the guest with several apps behind one `shoji display` server. Each finding below came from a failing run.
+
+## WindowServer files every relayed app as one process
+
+A connection's pid is the pid of the task that asked for it. Shoji forwards `NewConnectionPort`, so every relayed connection carries Shoji's pid (`CGXConnection + 0x268`).
+
+`__XSetProcessNotifyInterests` (`0x187540a80`, wire 30378) keeps one sorted list of notification types per process. It walks every connection with the caller's pid and checks the request against that list:
+
+| mode (`0x20`) | check | then |
+| --- | --- | --- |
+| 0 | none | `sync_process_notify_interests` stores the list |
+| 1 | same length, no difference | nothing |
+| 2 | one longer, one type added | stores the list |
+| 3 | one shorter, one type removed | stores the list |
+
+A failed check answers 1010. `ProcessNotifier::add_callback` calls `abort` on 1010. Four apps started together aborted in `-[NSApplication init]`; one app at a time passed because the lists happened to agree.
+
+The request is not complex: mode at `0x20`, count at `0x24`, the app's whole list from `0x28`, size `0x28 + 4 × count`, at most `0x400` types. Shoji keeps the list per sender pid and rewrites each request to mode 0 with the types of all apps, ascending, each once (`src/display/interests.odin`). An app receives notices for types only another app asked for; none of the test apps failed on one.
+
+Other per-process state in WindowServer has not been looked for.
+
+## A connection ends when its last app right is gone
+
+Before this, the server kept every proxy port, its thread, and the WindowServer right behind it for the life of the server, and stopped proxying after 64.
+
+- Shoji holds no send right to a proxy port. A reply hands the app a `MAKE_SEND` of it.
+- Each proxy asks for `MACH_NOTIFY_NO_SENDERS` on itself. The notice is honoured only from the kernel (audit pid 0), only when no reply naming the port is still unsent, and only when `mach_port_get_attributes` reports no send rights.
+- Closing a proxy gives back the held references on the upstream port, as send rights or, when WindowServer ended it first, as a dead name. Missing the dead-name case leaked four names per app run.
+- Each proxy records the pid that sends to it. When the last proxy of a pid closes, that app's windows leave the wire table, its notify list is dropped, and the task rights kept by `strip_port` are freed if they are dead names. A proxy that more than one pid sends to (the session's connection port) is not counted.
+- A forward that fails drops the app's reply right. The app then gets an error instead of waiting for an answer that cannot come. Before this, an app hung in `_CGSSetProcessNotifyInterests`.
+
+`40002` and `40203` to a render-server port that has already ended (`MACH_SEND_INVALID_DEST`) are normal at app exit.
+
+## Results
+
+One server, clean build, `Txn_Profile` 26A434:
+
+| run | result |
+| --- | --- |
+| fixture, two-window client, step client, each alone | exit 0, 0 incomplete transactions |
+| step client, fixture started 4 s into it, fixture after both | both fixtures read their window and hit it; last reports `shown` 1 |
+| 3 rounds of 4 apps started together | no abort, 0 incomplete, server ports 197 after each round |
+| lone fixture after those rounds | exit 0, `shown` 1 |
+| 14 fixtures in a row | 14 pass, ports 198 throughout, 8 threads, resident size +80 KB |
+
+The fixture exits 1 when another app's window is under its outside point: its check assumes it is alone. The host window showed the windows of three apps at once, placed and stacked as on the display.
+
+The host loop now drains an autorelease pool and frees its temporary log strings on each pass.
+
+## Apple's own apps cannot be relayed
+
+Measured with an arm64e build of the interposer kept in scratch.
+
+- **Sandboxed apps** (TextEdit, Chess, Font Book): `bootstrap_look_up` of Shoji's service name fails with 1100. Left as is.
+- **Hardened platform apps** (Terminal, Activity Monitor, Console, Script Editor, Disk Utility, System Settings): the session and connection messages relay (185 forwarded for Terminal), then the kernel kills the app on its first `CA::Context::commit_transaction` with `EXC_GUARD`, `GUARD_TYPE_MACH_PORT`, `DESCRIPTOR_VIOLATION` (flavor 67), subcode `0x0300000000000001`. In the published xnu this flavor is raised in `ipc_validate_kmsg_header_from_user` when an enhanced-security binary sends an out-of-line port array to a port that was not made to receive one; the guest kernel is newer than the published source, so the exact rule here is not confirmed. A plain receive right, which is what a proxy is, does not qualify. Left as is: making a qualifying port needs an Apple-only entitlement.
+
+So the relay carries apps that are not sandboxed and not hardened platform binaries. Every live result above is from Shoji's own test apps.
+
+## Unknown
+
+- Whether WindowServer keeps other per-process state that two relayed apps can break.
+- Whether a third-party app (hardened runtime, not a platform binary) is held to the port-array rule.
+- 26B123 has not been run live.

@@ -27,11 +27,11 @@ window_layer_context :: proc "contextless" (buf: []u8, size: u32) -> (window, ct
 
 // Record the context one app message binds to its window. A message that is
 // not SetWindowLayerContext changes nothing.
-note_window_layer_context :: proc(endpoint: ^Endpoint, buf: []u8, size: u32) -> bool {
+note_window_layer_context :: proc(endpoint: ^Endpoint, buf: []u8, size: u32, pid: u32 = 0) -> bool {
 	window, ctx, ok := window_layer_context(buf, size)
 	if !ok || endpoint == nil {return false}
 	sync.mutex_lock(&endpoint.wire_mu)
-	bound := wire_bind(&endpoint.wire, window, ctx)
+	bound := wire_bind(&endpoint.wire, window, ctx, pid)
 	sync.mutex_unlock(&endpoint.wire_mu)
 	return bound
 }

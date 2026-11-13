@@ -462,6 +462,7 @@ Wire_Window :: struct {
 	visible:      bool,
 	miniaturized: bool,
 	ctx:          u32, // the CA context that draws it, from SetWindowLayerContext
+	owner:        u32, // pid of the app whose message first named it; 0 when unknown
 }
 
 Wire :: struct {
@@ -516,14 +517,25 @@ wire_remove :: proc "contextless" (wire: ^Wire, id: u32) {
 	wire.windows[wire.count] = {}
 }
 
+// An app that ends without TerminateWindow leaves its windows behind.
+wire_remove_owner :: proc "contextless" (wire: ^Wire, owner: u32) -> (removed: int) {
+	if owner == 0 {return}
+	for index := wire.count - 1; index >= 0; index -= 1 {
+		if wire.windows[index].owner != owner {continue}
+		wire_remove(wire, wire.windows[index].id)
+		removed += 1
+	}
+	return
+}
+
 // SetWindowLayerContext can come before the window's first transaction.
-wire_bind :: proc "contextless" (wire: ^Wire, id, ctx: u32) -> bool {
+wire_bind :: proc "contextless" (wire: ^Wire, id, ctx: u32, owner: u32 = 0) -> bool {
 	if id == 0 || ctx == 0 {return false}
 	index := wire_find(wire, id)
 	if index < 0 {
 		if wire.count >= CAP {return false}
 		index = wire.count
-		wire.windows[index] = {id = id}
+		wire.windows[index] = {id = id, owner = owner}
 		wire.count += 1
 	}
 	wire.windows[index].ctx = ctx
@@ -599,13 +611,13 @@ wire_order :: proc "contextless" (wire: ^Wire, id: u32, order: i8, relative: u32
 	wire_stack_insert(wire, id, at)
 }
 
-wire_apply :: proc "contextless" (wire: ^Wire, event: Txn_Event) {
+wire_apply :: proc "contextless" (wire: ^Wire, event: Txn_Event, owner: u32 = 0) {
 	if event.window == 0 {return}
 	index := wire_find(wire, event.window)
 	if index < 0 {
 		if wire.count >= CAP {return}
 		index = wire.count
-		wire.windows[index] = {id = event.window}
+		wire.windows[index] = {id = event.window, owner = owner}
 		wire.count += 1
 	}
 	window := &wire.windows[index]
@@ -631,6 +643,7 @@ wire_note :: proc "contextless" (
 	wire: ^Wire,
 	profile: Txn_Profile,
 	msg: []u8,
+	owner: u32 = 0,
 ) -> (parsed: int, complete, found: bool) {
 	id, id_ok := load_u32(msg, 20)
 	if !id_ok || profile.message == 0 || id != profile.message {return}
@@ -640,7 +653,7 @@ wire_note :: proc "contextless" (
 	count: int
 	count, parsed, complete = transaction_events(profile, ops, events[:])
 	for event in events[:count] {
-		wire_apply(wire, event)
+		wire_apply(wire, event, owner)
 	}
 	wire.transactions += 1
 	if !complete {wire.incomplete += 1}
