@@ -1,0 +1,830 @@
+# wire_id, name, argc, descriptorCount, maxReply_hex, stub_hex
+# macOS 26B123 carved SkyLight. spelunker port decode-mig
+# max reply and subsystem max are hex with no 0x prefix
+# empty name: null stub, stub column is cache base 180000000
+# wire id = subsystem start + index. end in the # header is exclusive
+# 35000 35005 max 34
+35000	HMDNextDrawable	4	0	24	182b1c354
+35001	HMDPresent	5	0	24	182b1c974
+35002	HMDSetWorkInterval	3	0	24	182b1cf5c
+35003	HMDGetRefreshTiming	4	0	34	182b1d2e0
+35004	HMDWakeUp	1	0	24	182b1d398
+# 1 3 max 24
+1	NotifyAppStartedSpinning	2	0	24	182b1d498
+2	NotifyAppStoppedSpinning	2	0	24	182b1d504
+# 29000 29042 max 44
+29000	GetCoreGraphicsServerVersion	5	0	3c	182b1de58
+29001	CreateSession	7	0	28	182b1e2f4
+29002	CreateSessionWithAuditSessionID	6	0	34	182b1e3e0
+29003	CopySessionList	3	0	38	182b1e688
+29004	SessionDeathWatchPort	2	0	28	182b1e734
+29005	SpinControlSetNotificationPort	4	0	24	182b1e870
+29006	ReleaseSession	4	0	24	182b1e98c
+29007	SwitchConsoleToSession	4	0	24	182b1eb04
+29008	SwitchConsoleToAuditSession	3	0	24	182b1ec7c
+29009	SessionFullScreenAppPid	3	0	28	182b1ed1c
+29010	GetSessionPort	2	0	28	182b1eea8
+29011	SetSessionScreenLockWindow	3	0	24	182b1ef8c
+29012	SetSessionSleepWindows	4	0	24	182b1f180
+29013	SetSessionSwitchCubeAnimation	2	0	24	182b1f40c
+29014	GetConsoleDevices	4	0	44	182b1f450
+29015	SetSessionClientDictionary	6	0	24	182b1f594
+29016	CopySessionClientDictionary	6	0	38	182b1f7e8
+29017	FindSessionAuditSessionID	5	0	28	182b1f940
+29018	EstablishTimelineConnection	2	0	24	182b1f9cc
+29019	EstablishXPCClientConnection	2	0	24	182b1fb64
+29020	EstablishScreenTelemetryConnection	2	0	24	182b1ff84
+29021	TBAcquire	5	0	28	182b200f4
+29022	TBRelease	2	0	24	182b20424
+29023	TBSetNotificationPort	2	0	24	182b2054c
+29024	TBCopyByID	4	0	38	182b206a8
+29025	TBCopyList	3	0	38	182b20758
+29026	TBGetSurfaceForIndex	5	0	34	182b20800
+29027	TBConfigureQueue	4	0	24	182b208a4
+29028	TBQueryStatus	4	0	28	182b2094c
+29029	TBGetTotalUpdateCount	3	0	34	182b209cc
+29030	TBCopyDisplayInfoDictionary	4	0	38	182b20ac0
+29031	InitialConfigurationWasDeferred	2	0	28	182b20bb4
+29032	PerformDeferredConfiguration	1	0	24	182b20c70
+29033	DisplayCopyPreset	5	0	38	182b20d10
+29034	DisplayGetActivePresetIndex	3	0	28	182b20e00
+29035	GetRealtimeConsoleDisplayDataShmemPort	3	0	28	182b20ec0
+29036	HMDCopyDisplayInfoDictionary	4	0	38	182b20f48
+29037	EstablishBootstrapXPCServiceConnection	2	0	24	182b2103c
+29038	VerifyEventAuthenticationMessageSignature	4	0	28	182b21194
+29039	FetchSigningKey	3	0	38	182b2138c
+29040	DisplayCopyActivePreset	4	0	38	182b21574
+29041	GetServerPID	2	0	28	182b2165c
+# 33000 33029 max 38
+33000	InitializeGamma	2	0	24	182b21d1c
+33001	SetDisplayRotation	3	0	24	182b21db0
+33002	SetDisplayOption	5	0	24	182b21e44
+33003	EnableAmbientDisplay	2	0	24	182b21f00
+33004	IsAmbientDisplayEnabled	2	0	24	182b21f94
+33005	SetDisplayIntention	4	0	24	182b22024
+33006	SetDisplayIntentionWiper	3	0	24	182b220fc
+33007	SetDisplayTransferByTable	5	0	24	182b221a0
+33008	SetDisplayTransferByFormula	12	0	24	182b22294
+33009	CompleteDisplayConfiguration	5	0	28	182b22388
+33010	DisplayVisualBell	8	0	24	182b22490
+33011	SetDisplayBrightness	4	0	28	182b22574
+33012	GetDisplayBrightness	4	0	28	182b22638
+33013	GetDisplayMaximumHDRValue	3	0	28	182b226fc
+33014	EnableHDR	2	0	24	182b227b0
+33015	IsHDREnabled	2	0	28	182b22844
+33016	IsHDRSupported	2	0	28	182b228e8
+33017	AcquireDisplayFadeReservation	3	0	28	182b2298c
+33018	ReleaseDisplayFadeReservation	2	0	24	182b22a40
+33019	DisplayFade	9	0	24	182b22ad0
+33020	SetDisplayContrast	2	0	24	182b22bb8
+33021	SetDisplayColorProfile	3	0	24	182b22c4c
+33022	SetDisplayColorProfileAndTransfer	7	0	24	182b22ce0
+33023	DisplayGetRefreshTiming	4	0	34	182b22de4
+33024	AirDisplayOnline	4	0	28	182b22e9c
+33025	AirDisplayOffline	1	0	24	182b22f84
+33026	MachineSupportsLowPowerVideo	2	0	28	182b23004
+33027	CopyDisplayInfoDictionary	4	0	38	182b230a8
+33028	MainDisplayBoundsIgnoringCapture	5	0	34	182b2319c
+# 1 3 max 24
+1	CaptureReply	3	0	24	182b23674
+2	CaptureContentToIOSurfacesReply	6	0	24	182b23724
+# 1 3 max 24
+1	PostEventTapData	6	0	24	182b23f24
+2	PostEventTapDataOOL	6	0	24	182b240a8
+# 32000 32074 max 1034
+32000	NewConnectionPort	11	0	40	182b25868
+32001	ConnectionGetPIDAndVersion	4	0	2c	182b259d0
+32002	GetLoginName	2	0	12c	182b25a60
+32003	GetDebugOptions	2	0	28	182b25b20
+32004	SaveConfiguration	1	0	24	182b25b7c
+32005	GLCompositorSettings	3	0	24	182b25bf8
+32006	GetEventShmem	3	0	34	182b25d0c
+32007	GetRealtimeDisplayInfoShmem	2	0	28	182b25eac
+32008	SavePerUserConfigurationData	3	0	38	182b25fc4
+32009	SetPerUserConfigurationData	3	0	24	182b2619c
+32010	InitialEnableOfDisplayUpdates	1	0	24	182b263d8
+32011	GetSymbolicHotKeyValue	5	0	30	182b26430
+32012	SetSymbolicHotKeyValue	5	0	24	182b264e0
+32013	IsSymbolicHotKeyEnabled	3	0	28	182b265dc
+32014	SetSymbolicHotKeyEnabled	3	0	24	182b26650
+32015	GetSymbolicHotKeyValuesAndStates	11	0	1034	182b26814
+32016	HideCursor	2	0	24	182b269f4
+32017	ShowCursor	3	0	24	182b26ae8
+32018	ObscureCursor	2	0	24	182b26c40
+32019	RevealCursor	2	0	24	182b26d88
+32020		0	0	0	180000000
+32021		0	0	0	180000000
+32022	GetSymbolicHotKeyRepresentation	3	0	58	182b26e74
+32023	SetSymbolicHotKeyRepresentation	15	0	24	182b26ef0
+32024	GetSessionReadOnceData	3	0	38	182b26fac
+32025	PostFilteredEventTapData	7	0	24	182b270f8
+32026	PostFilteredEventTapDataSync	7	0	24	182b27190
+32027	PostFilteredEventTapDataOOL	7	0	24	182b27230
+32028	PlaceTap	9	0	2c	182b272f8
+32029	PlaceTapOnConnection	9	0	2c	182b276d4
+32030	ReleaseEventTap	2	0	24	182b27ac0
+32031	EnableEventTap	3	0	24	182b27bb0
+32032	EventTapIsEnabled	3	0	28	182b27db4
+32033	EventTapSendDataProcessedAck	4	0	24	182b27e58
+32034	ConnectionsForPSN	5	0	1028	182b27fcc
+32035	GetEventTapList	3	0	38	182b2805c
+32036	SetEventTapTimeout	2	0	24	182b2831c
+32037	GetEventTapTimeout	2	0	28	182b2837c
+32038	CreateEventSourceState	3	0	34	182b283dc
+32039	GetEventSourceState	5	0	40	182b28580
+32040	SetEventTapOption	4	0	24	182b28744
+32041	CopyWindowDescriptionList	15	0	38	182b2892c
+32042	WindowListCreateDescriptionFromArray	13	0	38	182b28b54
+32043	WindowListCreate	5	0	38	182b28dd8
+32044	WindowListCreateImageFromArray	32	0	68	182b28fa4
+32045	WindowListCreateImage	31	0	68	182b290e8
+32046	GetSymbolicHotKeyRepresentationList	4	0	38	182b29610
+32047	SetDebugOptionsPSN	6	0	24	182b297dc
+32048	SetDebugOptionsWithDataObtainingResult	6	0	38	182b298ec
+32049	SetDebugOptionsWithDataObtainingPort	5	0	28	182b29994
+32050	GetDisplayMaxOpenGLSurfaceSize	4	0	2c	182b29ca0
+32051	CreateWindowDebugInfo	5	0	38	182b29d94
+32052	CreateShadowCacheDebugInfo	3	0	38	182b2a058
+32053	RegisterColorSpace	4	0	28	182b2a09c
+32054	CopyColorSpace	4	0	38	182b2a1c4
+32055	SetUpdateClientPipe	2	0	24	182b2a29c
+32056	ConnectionsForPid	4	0	1028	182b2a370
+32057	GetHIDEventRecord	4	0	3c	182b2a400
+32058	HIDEventRecordReplay	4	0	24	182b2a654
+32059	SessionQueueBarrier	1	0	24	182b2a994
+32060	WindowIDArrayIsDefaultScreenCapturable	12	0	28	182b2a9c4
+32061	WindowListIsDefaultScreenCapturable	12	0	28	182b2ab28
+32062	ConsoleSetUpdatesAllowed	2	0	24	182b2ac5c
+32063	GetWindowServerTimebase	3	0	2c	182b2acec
+32064	GetDebugInfo	4	0	38	182b2ada4
+32065	SetWindowBackingStoreOverrideResolution	3	0	24	182b2ae80
+32066	SetZoomAllowCursorCrossDisplay	2	0	24	182b2af98
+32067	SetZoomForceLockCursorInDisplay	2	0	24	182b2aff4
+32068	SetWindowBackingStorePixelDimensionsHint	6	0	24	182b2b0e8
+32069	SetDebugOptionsWithPlistObtainingPlist	6	0	38	182b2b224
+32070	SetWindowWantsCaptureNotifications	5	0	24	182b2b80c
+32071	SetGlobalLightOptions	3	0	24	182b2baa8
+32072	CopyGlobalLightOptions	3	0	38	182b2bda8
+32073	CreateUserAccessibilityReport	5	0	38	182b2bf1c
+# 34000 34010 max 48
+34000	GetSizeOfDisplayTransfer	3	0	28	182b2ced8
+34001	GetDisplayTransferByTable	4	0	38	182b2cf8c
+34002	GetDisplayTransferByFormula	3	0	48	182b2d080
+34003	GetDisplaySystemState	5	0	38	182b2d134
+34004	ServiceForDisplayNumber	4	0	28	182b2d228
+34005	AcceleratorForDisplayNumber	5	0	34	182b2d304
+34006	GetDisplayShmem	4	0	40	182b2d3f4
+34007	Invoke77298158	2	0	24	182b2d4cc
+34008	AcceleratorForHMD	3	0	28	182b2d560
+34009	Invoke74155833	3	0	24	182b2d638
+# 30000 30650 max 12060
+30000	EventPing	1	0	24	182b31a08
+30001	SetUniversalOwner	1	0	24	182b31a40
+30002	SetOtherUniversalConnection	2	0	24	182b31d7c
+30003	SetLoginwindowConnection	12	0	38	182b31ec4
+30004	SetLoginNameAndParameters	8	0	24	182b322fc
+30005	TerminateWindow	2	0	24	182b324f0
+30006	MoveWindow	4	0	24	182b32588
+30007	MoveWindowOnMatchingDisplayChangedSeed	5	0	24	182b326f4
+30008	MoveWindowList	5	0	24	182b32810
+30009	MoveWindowListOnMatchingDisplayChangedSeed	6	0	24	182b329a0
+30010	OrderWindow	4	0	24	182b32aec
+30011	OrderWindowList	7	0	24	182b32bec
+30012	SetWindowLevel	3	0	24	182b32cf8
+30013	GetWindowLevel	3	0	28	182b32da0
+30014	FindWindow	11	0	34	182b32e24
+30015	GetSystemWindow	3	0	28	182b32f4c
+30016	GetWindowRightHolder	4	0	28	182b33014
+30017		0	0	0	180000000
+30018		0	0	0	180000000
+30019	SetWindowIsBuffered	3	0	24	182b330dc
+30020	GetWindowIsBuffered	3	0	28	182b334e8
+30021	SetWindowDepth	3	0	24	182b33578
+30022	GetWindowDepth	3	0	28	182b33614
+30023	InvalidateWindowShadow	2	0	24	182b33698
+30024	WindowSetShadowProperties	4	0	24	182b33734
+30025	SetWindowOpaqueShape	4	0	24	182b33868
+30026	GetWindowShadowParameters	7	0	38	182b33a28
+30027	SetWindowCornerMask	15	0	24	182b33ae0
+30028	GetScreenRectForWindow	6	0	34	182b33d80
+30029	SetWindowClipShape	4	0	24	182b33e9c
+30030	GetWindowClipShape	4	0	38	182b33fd0
+30031	SetWindowWarp	6	0	24	182b34084
+30032	SetWindowTransformList	7	0	24	182b341f8
+30033	SetWindowTransform	10	0	24	182b342c0
+30034	GetWindowTransform	5	0	40	182b34420
+30035	SetWindowListBrightness	5	0	24	182b345d4
+30036	DisableUpdateForConnection	1	0	24	182b34690
+30037		0	0	0	180000000
+30038	ReenableUpdateForConnectionSync	2	0	24	182b34700
+30039		0	0	0	180000000
+30040	SetWindowListSystemAlpha	5	0	24	182b348a4
+30041	SetWindowListAlpha	4	0	24	182b34970
+30042	GetWindowAlpha	3	0	28	182b34a2c
+30043	GetPerformanceData	5	0	34	182b34aac
+30044	GetPerformanceTotalUpdateCount	3	0	34	182b34cd0
+30045	GetPerformanceUpdateCountPerDisplay	3	0	22c	182b34d50
+30046	GetWindowTags	3	0	2c	182b34ddc
+30047		0	0	0	180000000
+30048	SetWindowProperty	5	0	24	182b34e5c
+30049	DeleteWindowProperty	3	0	24	182b34f74
+30050	GetWindowProperty	5	0	38	182b3507c
+30051	SetWindowEventMask	3	0	24	182b35240
+30052	GetWindowEventMask	3	0	28	182b352e0
+30053	SetBackgroundEventMaskAndShape	5	0	24	182b35364
+30054	AreEventsCaptured	3	0	2c	182b35540
+30055	SetEventCapture	4	0	24	182b355e4
+30056	SetWindowIsOneShot	3	0	24	182b3564c
+30057		0	0	0	180000000
+30058	GetWindowShape	4	0	38	182b35700
+30059	GetWindowShapeBounds	6	0	34	182b357b4
+30060	GetWindowFrameBounds	3	0	44	182b358bc
+30061	SetWindowHasAlpha	3	0	24	182b359c4
+30062	GetWindowHasAlpha	3	0	28	182b35a34
+30063	GetWindowCount	3	0	28	182b35ac0
+30064	GetWindowSnappingRects2	15	0	12060	182b35b34
+30065	SnappingInfoSetPrefs	3	0	24	182b35f74
+30066	GetWindowListWithTags	9	0	102c	182b3604c
+30067	GetWindowList	5	0	1028	182b36140
+30068	GetOnScreenWindowCount	3	0	28	182b36298
+30069	SetSharedWindowState	3	0	24	182b3630c
+30070	GetWindowOwner	5	0	30	182b36464
+30071	RequestNotificationsForWindows	3	0	24	182b36520
+30072		0	0	0	180000000
+30073		0	0	0	180000000
+30074	SystemStatusBarGetWindowPreferredPosition	3	0	28	182b365cc
+30075	SystemStatusBarWindowGetDragState	3	0	2c	182b366c0
+30076	SystemStatusBarGetCurrentNavigationWindow	2	0	28	182b367e8
+30077	SystemStatusBarNavigateFromWindow	4	0	24	182b3688c
+30078		0	0	0	180000000
+30079		0	0	0	180000000
+30080		0	0	0	180000000
+30081	FlushRegion	4	0	24	182b36b94
+30082	GetWindowShmemReference	6	0	3c	182b36cb4
+30083	GetWindowBackingInfo	3	0	28	182b36e34
+30084	GetWindowBackingPort	6	0	40	182b36f2c
+30085	SetWindowAutofillColor	5	0	24	182b3709c
+30086	SynchronizeWindowBackingStore	2	0	24	182b37150
+30087	SetSecureEventInput	2	0	24	182b37400
+30088	SetMouseFocusWindow	2	0	24	182b374a0
+30089	SetMouseEventEnableFlags	3	0	24	182b37550
+30090	AddSurface	3	0	28	182b375f0
+30091	RemoveSurface	3	0	24	182b377b0
+30092	RemoveAllSurfaces	2	0	24	182b37850
+30093	BindSurface	6	0	24	182b378e8
+30094	MoveSurface	5	0	24	182b379a8
+30095	OrderSurface	5	0	24	182b37c0c
+30096	FlushSurfaceInline	7	0	24	182b37cb8
+30097	FlushSurface	7	0	24	182b37d58
+30098		0	0	0	180000000
+30099	ShapeSurface	9	0	24	182b37e04
+30100	ShapeSurfaceInline	9	0	24	182b37ec4
+30101	GetSurfaceBounds	7	0	34	182b37f70
+30102	GetSurfaceCount	3	0	28	182b38028
+30103	GetSurfaceList	4	0	1028	182b380c8
+30104	SetSurfaceOpacity	4	0	24	182b38194
+30105	GetSurfaceOpacity	4	0	28	182b3823c
+30106	SetSurfaceLayerBackingOptions	6	0	24	182b38380
+30107	SetSurfaceProperty	6	0	24	182b384e8
+30108	DeleteSurfaceProperty	4	0	24	182b38600
+30109	GetSurfaceBinding	6	0	30	182b38704
+30110	GetZoomParameters	5	0	34	182b38830
+30111	SetZoomParameters	7	0	24	182b38964
+30112	ZoomTransformPoint	6	0	2c	182b38a94
+30113		0	0	0	180000000
+30114		0	0	0	180000000
+30115		0	0	0	180000000
+30116		0	0	0	180000000
+30117	GetPortStreamOutofline	3	0	38	182b38c3c
+30118	SetFrontProcess	5	0	24	182b38e58
+30119	SetNotifications	6	0	28	182b38ebc
+30120	PostEventRecordTo	5	0	24	182b390dc
+30121	PostEventRecord	8	0	24	182b39200
+30122	PostBroadcastNotification	4	0	24	182b39338
+30123	PostNotificationToConnection	5	0	24	182b393d0
+30124	WarpCursorPosition	4	0	24	182b39474
+30125	InhibitLocalEvents	3	0	24	182b3960c
+30126	AssociateMouseAndMouseCursorPosition	2	0	24	182b396e4
+30127	ForceWaitCursorActive	2	0	24	182b397e8
+30128	SetRegisteredCursor	2	0	24	182b39874
+30129	IsCursorRegistered	3	0	28	182b39940
+30130	RegisterCursorWithData	15	0	28	182b39a08
+30131	GetRegisteredCursorDataSize	3	0	28	182b39b60
+30132	GetRegisteredCursorData	12	0	58	182b39c88
+30133	RemoveRegisteredCursor	3	0	24	182b39de0
+30134	SetCursorScale	2	0	24	182b39f1c
+30135	GetCursorScale	2	0	28	182b39fec
+30136	ModifyKeyFocus	3	0	24	182b3a054
+30137	StealKeyFocusReturningID	3	0	28	182b3a0d8
+30138	ReleaseKeyFocusWithID	2	0	24	182b3a15c
+30139	GetKeyFocusProcess	3	0	30	182b3a1bc
+30140	GetTypingFocusProcess	2	0	28	182b3a290
+30141	CompleteServiceReq	3	0	24	182b3a374
+30142	GetWindowRightHolderPSN	4	0	2c	182b3aa80
+30143	AppShowHideOp	4	0	24	182b3ab84
+30144	RegisterForKey	5	0	24	182b3af58
+30145	OverrideKeyRegistration	4	0	24	182b3b078
+30146	UnoverrideKeyRegistration	4	0	24	182b3b178
+30147	GetKeyBinding	4	0	2c	182b3b280
+30148	ExitSpecialKeyMode	2	0	24	182b3b3c0
+30149	GetNextToFrontProcess	2	0	2c	182b3b478
+30150	BringNextToFront	1	0	24	182b3b578
+30151	SetAuxConn	4	0	24	182b3b5f0
+30152	SetMainApplicationConnection	2	0	24	182b3b708
+30153	SetDefaultBootstrapPort	2	0	24	182b3b894
+30154	SetWindowRegion	5	0	24	182b3ba24
+30155	DeleteWindowRegion	3	0	24	182b3bb3c
+30156	SetTrackingAreaShape	7	0	24	182b3bc48
+30157	AddTrackingArea	9	0	24	182b3bd94
+30158	AddTrackingAreas	12	0	24	182b3bf54
+30159	MoveTrackingArea	6	0	24	182b3c0a8
+30160	RemoveTrackingArea	4	0	24	182b3c180
+30161	RemoveTrackingAreas	4	0	24	182b3c234
+30162	RemoveAllTrackingAreas	2	0	24	182b3c3c0
+30163	SetTrackingAreaEnabled	5	0	24	182b3c460
+30164	SetTrackingAreasEnabled	5	0	24	182b3c524
+30165	SetTrackingAreaClip	5	0	24	182b3c6c8
+30166	GetConnectionIDForPSN	4	0	28	182b3c794
+30167	BlockWindowOrdering	3	0	28	182b3c810
+30168	DoDeferredOrdering	10	0	24	182b3c8b0
+30169	OrderFrontConditionally	6	0	24	182b3c9b0
+30170	MenuBarExists	2	0	28	182b3ca1c
+30171	SetMenuBarDrawingStyle	2	0	24	182b3ca80
+30172	GetActiveMenuBarDrawingStyle	2	0	28	182b3cb0c
+30173	SetMenuBarAutohideEnabled	2	0	24	182b3cb70
+30174	GetMenuBarAutohideEnabled	2	0	28	182b3cc30
+30175	SetAppearanceTheme	3	0	24	182b3cca8
+30176	GetAppearanceTheme	2	0	28	182b3cee4
+30177	SetFrontWindow	2	0	24	182b3cf68
+30178	SetWindowHasKeyAppearance	3	0	24	182b3cff8
+30179	SetWindowHasMainAppearance	3	0	24	182b3d0b0
+30180	ReorderWindows	1	0	24	182b3d168
+30181	SetConnectionProperty	5	0	24	182b3d1c8
+30182	GetConnectionProperty	5	0	38	182b3d2e0
+30183	PackagesDragWindowRelativeToMouse	6	0	24	182b3d410
+30184	PackagesAddWindowToDraggingSpace	2	0	24	182b3d480
+30185	PackagesRemoveWindowFromDraggingSpace	2	0	24	182b3d668
+30186	SetWindowOriginRelativeToWindow	6	0	24	182b3d770
+30187	GetWindowMovementGroup	4	0	38	182b3d890
+30188	GetWindowOrderingGroup	4	0	38	182b3d990
+30189	ClearWindowMovementGroup	2	0	24	182b3da90
+30190	AddWindowToWindowMovementGroup	3	0	24	182b3db50
+30191	RemoveWindowFromWindowMovementGroup	3	0	24	182b3dc44
+30192	ClearWindowOrderingGroup	2	0	24	182b3dd38
+30193	AddWindowToWindowOrderingGroup	4	0	24	182b3dde8
+30194	RemoveWindowFromWindowOrderingGroup	2	0	24	182b3dee0
+30195	SetWindowLevelForGroup	3	0	24	182b3df98
+30196	SetLastDeactivated	3	0	24	182b3e04c
+30197	CycleWindows	3	0	24	182b3e09c
+30198	TrackDirtyScreenRegion	2	0	24	182b3e440
+30199	GetHotKey	6	0	30	182b3e4b0
+30200	SetHotKey	7	0	24	182b3e574
+30201	GetHotKeyEnabled	4	0	28	182b3e680
+30202	SetHotKeyEnabled	4	0	24	182b3e730
+30203	RemoveHotKey	3	0	24	182b3e800
+30204		0	0	0	180000000
+30205		0	0	0	180000000
+30206	EventSetAppIsUnresponsiveNotificationTimeout	2	0	24	182b3e868
+30207	EventAppUnresponsiveStatus	5	0	2c	182b3e8c8
+30208	CoalesceEventsInMask	2	0	24	182b3ea00
+30209	SetSymbolicHotKeyWithOption	5	0	24	182b3ea9c
+30210	SetGlobalHotKeyOperatingMode	2	0	24	182b3eb9c
+30211	GetGlobalHotKeyOperatingMode	2	0	28	182b3ec08
+30212	GetSpecifiedWindowShape	5	0	38	182b3ec98
+30213	AckNotification	2	0	24	182b3ed74
+30214	UpdateSessionWorkspaceData	3	0	24	182b3ee38
+30215	GetHotKeyRepresentation	4	0	58	182b3ef38
+30216	SetHotKeyRepresentation	17	0	24	182b3f07c
+30217	NewTransition	8	0	28	182b3f15c
+30218	InvokeTransition	3	0	24	182b3f324
+30219	ReleaseTransition	2	0	24	182b3f3f4
+30220	SetPrimaryConnection	2	0	24	182b3f460
+30221	NewCIFilter	4	0	28	182b3f558
+30222	ReleaseCIFilter	2	0	24	182b3f768
+30223	SetCIFilterValues	4	0	24	182b3f818
+30224	SetWindowCIFilter	4	0	24	182b3fac4
+30225	SetWindowEventShape	4	0	24	182b3fbf4
+30226	SetKeyTranslationTable	3	0	24	182b3fdbc
+30227	ScrollWindowRegionInline	8	0	24	182b3fef4
+30228	SetWindowListGlobalClipShape	5	0	24	182b40494
+30229	GetHotKeyType	4	0	28	182b40570
+30230	SetHotKeyType	4	0	24	182b4062c
+30231	RemoveWindowListGlobalClipShape	3	0	24	182b406e8
+30232	FetchDirtyScreenRegion	3	0	38	182b407f0
+30233	OrderWindowListWithOperation	5	0	24	182b409d8
+30234	SetTrackingAreaOption	7	0	24	182b40ae8
+30235	GetConnectionPSN	4	0	2c	182b40cf4
+30236	GetProcessValidity	4	0	28	182b40dbc
+30237	SetWindowCaptureExcludeShape	4	0	24	182b40e4c
+30238	RemoveWindowCaptureExcludeShape	2	0	24	182b40f58
+30239	SetApplicationBindingsForWorkspaces	3	0	24	182b40fec
+30240	SetNotificationConnectionForWorkspaces	2	0	24	182b41174
+30241	GetParentWindowList	5	0	1028	182b412d4
+30242	ShapeWindow	8	0	24	182b414c4
+30243	CreateLayerContext	3	0	34	182b415d0
+30244	SetSymbolicHotKeyEnabledForConnection	3	0	24	182b416c8
+30245	GetSymbolicHotKeyEnabledForConnection	3	0	28	182b41848
+30246	SetDockRectWithReason	7	0	24	182b418ec
+30247	GetDockRectWithReason	7	0	3c	182b4194c
+30248	DequeueHideOrShowServiceReq	4	0	34	182b419cc
+30249	SetWindowParent	3	0	24	182b41c24
+30250	SetWindowShadowParametersWithStretch	9	0	24	182b41d08
+30251	SetGestureEventSubmask	3	0	24	182b4202c
+30252	SetWindowColorProfile	3	0	24	182b42094
+30253	GetWindowColorProfile	3	0	28	182b42130
+30254	SetSurfaceColorProfile	4	0	24	182b421b4
+30255	GetSurfaceColorProfile	4	0	28	182b4225c
+30256	SetPreferencesForWorkspaces	3	0	24	182b42390
+30257	SetWindowListSystemLevel	5	0	24	182b42540
+30258	HWCaptureDesktop	22	0	54	182b42634
+30259	HWCaptureWindowListToIOSurface	23	0	34	182b42bbc
+30260	SetWindowBackgroundBlurRadius	5	0	24	182b43040
+30261	SessionHasExcludeShapes	2	0	28	182b431e8
+30262	SetWindowRegionInline	5	0	24	182b4337c
+30263	CreateWindow	13	0	44	182b43478
+30264	SetWindowLayerContext	3	0	24	182b437f4
+30265	SetDockCursorOverride	2	0	24	182b4389c
+30266	SetSwipeScrollDirection	2	0	24	182b4390c
+30267		0	0	0	180000000
+30268	PersistenceWillLaunchApps	3	0	24	182b4397c
+30269	PersistenceAnnounceAllAppsReady	1	0	24	182b43a24
+30270	PackagesEnableConnectionOcclusionNotifications	3	0	28	182b43a7c
+30271	PackagesEnableWindowOcclusionNotifications	4	0	28	182b43b18
+30272	PackagesEnableConnectionWindowModificationNotifications	3	0	28	182b43bbc
+30273		0	0	0	180000000
+30274	GrantConnectionRightsOnWindowReserving	8	0	24	182b43c58
+30275	CompleteWindowRightsGrant	4	0	24	182b44030
+30276	GetHeldWindowRights	5	0	30	182b4423c
+30277	WindowRightsRelinquish	3	0	24	182b44394
+30278	HWCaptureDisplayIntoIOSurface	14	0	2c	182b4453c
+30279	SetWindowResolution	3	0	24	182b44b2c
+30280	GetWindowResolution	3	0	28	182b44bd8
+30281	SetSurfaceResolution	4	0	24	182b44c64
+30282	GetSurfaceResolution	6	0	30	182b44d0c
+30283	CreateApplication	19	0	24	182b44dec
+30284	SetMagicZoom	16	0	24	182b44f34
+30285	GetMagicZoomState	7	0	60	182b45aa0
+30286	GetMagicZoomWindowID	3	0	28	182b45c34
+30287	GetProcessMenuBarWindowList	4	0	1028	182b45ce0
+30288		0	0	0	180000000
+30289		0	0	0	180000000
+30290		0	0	0	180000000
+30291	SetMenuBarCompanionWindow	5	0	24	182b45ef4
+30292	IsMenuBarVisibleOnSpace	4	0	28	182b46048
+30293	RegisterCursorImages	15	0	28	182b46150
+30294	GetRegisteredCursorImages	13	0	454	182b462d8
+30295	GetMenuBar	6	0	54	182b465ec
+30296		0	0	0	180000000
+30297		0	0	0	180000000
+30298	SetSurfaceListAlpha	5	0	24	182b467c4
+30299		0	0	0	180000000
+30300		0	0	0	180000000
+30301		0	0	0	180000000
+30302		0	0	0	180000000
+30303		0	0	0	180000000
+30304		0	0	0	180000000
+30305		0	0	0	180000000
+30306	SetChameleonOverrideColor	6	0	24	182b46a40
+30307		0	0	0	180000000
+30308	TakeCinematicBootWindows	5	0	202c	182b46bcc
+30309	WasBootApplePreserved	2	0	28	182b46d48
+30310	SetMenuBarSystemOverrideAlpha	5	0	24	182b46de0
+30311	WindowIsOrderedIn	3	0	28	182b46e4c
+30312	WindowIsVisible	3	0	28	182b46f2c
+30313	DisplayStreamCreate	17	0	24	182b47000
+30314	DisplayStreamStart	2	0	24	182b47114
+30315	DisplayStreamStop	2	0	24	182b471d8
+30316	DisplayStreamDestroy	2	0	24	182b472a0
+30317	SetUpdateInfoHandler	2	0	24	182b47364
+30318	ResetWindows	3	0	24	182b474b8
+30319	AddWindowsToSpaces	5	0	24	182b475b4
+30320	RemoveWindowsFromSpaces	5	0	24	182b4767c
+30321	WillSwitchSpaces	3	0	24	182b47744
+30322	ShowSpaces	3	0	24	182b47838
+30323	HideSpaces	3	0	24	182b4792c
+30324	CopySpaces	4	0	38	182b47a20
+30325	CopySpacesForWindows	6	0	38	182b47af4
+30326	CopyWindowsWithOptionsAndTags	9	0	38	182b47c4c
+30327	CopyAssociatedWindows	4	0	38	182b47ddc
+30328	SpaceCreate	5	0	2c	182b47ec0
+30329	SpaceDestroy	3	0	24	182b47ffc
+30330	SpaceCopyValues	5	0	38	182b48094
+30331	SpaceSetValues	5	0	24	182b48220
+30332	SpaceRemoveValuesForKeys	5	0	24	182b483a8
+30333	SpaceCopyName	4	0	42c	182b4853c
+30334	SpaceSetName	4	0	24	182b48610
+30335	SpaceGetType	4	0	28	182b486ec
+30336		0	0	0	180000000
+30337		0	0	0	180000000
+30338		0	0	0	180000000
+30339	SpaceCopyOwners	5	0	38	182b48770
+30340	SpaceSetOwners	5	0	24	182b48848
+30341	SpaceAddOwner	4	0	24	182b489c8
+30342	SpaceRemoveOwner	4	0	24	182b48ac8
+30343	SpaceCopyShape	5	0	38	182b48bb4
+30344	SpaceSetShape	5	0	24	182b48c70
+30345	SpaceGetTransform	5	0	40	182b48d94
+30346	SpaceSetTransform	10	0	24	182b48f1c
+30347	SpaceGetAbsoluteLevel	4	0	28	182b48fcc
+30348	SpaceSetAbsoluteLevel	4	0	24	182b49050
+30349	SpaceWithName	4	0	2c	182b490bc
+30350	SpaceResetMenuBar	3	0	24	182b491d0
+30351	SpaceSetFrontPSN	5	0	24	182b4922c
+30352	ProcessAssignToSpace	4	0	24	182b492a4
+30353	ProcessAssignToAllSpaces	2	0	24	182b49340
+30354	SetSpaceManagementMode	3	0	24	182b493b0
+30355		0	0	0	180000000
+30356	CopyManagedDisplaySpaces	3	0	38	182b4940c
+30357	MoveManagedSpaceToDisplayIndex	5	0	24	182b49568
+30358		0	0	0	180000000
+30359	ManagedDisplaySetCurrentSpace	4	0	24	182b49684
+30360		0	0	0	180000000
+30361	ManagedDisplaySetIsAnimating	3	0	24	182b496e8
+30362	SpaceCopyManagedShape	5	0	38	182b49750
+30363	CopyPackagesPersistenceDictionary	3	0	38	182b49838
+30364	RestorePackagesManagementPersistenceData	3	0	24	182b49c64
+30365	CopyApplicationPersistencePropertyListsForWindowList	5	0	38	182b4a734
+30366		0	0	0	180000000
+30367	SetActiveMenuBarDisplayIdentifier	4	0	24	182b4a9b0
+30368	GetRevealedMenuBarBounds	4	0	44	182b4ab90
+30369	CopyBestManagedDisplayForPoint	6	0	34	182b4acd8
+30370	CopyBestManagedDisplayForRect	10	0	34	182b4ad88
+30371	CopyManagedDisplayForWindow	3	0	34	182b4ae98
+30372	CopyManagedDisplayForSpace	4	0	34	182b4af30
+30373	ManagedDisplayCurrentSpaceAllowsWindow	4	0	28	182b4afd0
+30374	MoveWindowsToManagedSpace	5	0	24	182b4b098
+30375		0	0	0	180000000
+30376	ManagedDisplaysCopyRoleWindows	7	0	38	182b4b1b4
+30377	ManagedDisplaySetRoleWindow	5	0	24	182b4b4c8
+30378	SetProcessNotifyInterests	4	0	24	182b4b620
+30379	SetConnectionNotifyInterests	3	0	24	182b4bb34
+30380	DeferWindowMoveEvents	2	0	24	182b4bdcc
+30381	GetDisplayReconfigureTimeWhenWindowsLastMoved	2	0	2c	182b4be30
+30382	ConnectionSetSpinning	2	0	24	182b4beac
+30383	SpacePreferCurrentDisplay	3	0	24	182b4bf74
+30384	PackagesAssignDraggedWindowToDestinationSpace	5	0	24	182b4bfe0
+30385	SetWindowListFadeProperties	5	0	24	182b4c048
+30386	WindowFreezeWithOptions	9	0	24	182b4c120
+30387	WindowThaw	2	0	24	182b4c158
+30388	ServerMightHaveAcceleration	2	0	28	182b4c190
+30389	CopyManagedDisplays	3	0	38	182b4c23c
+30390	SetIOHIDEventSystemClientProperty	4	0	24	182b4c3cc
+30391	ActuateDeviceWithPattern	7	0	24	182b4c4dc
+30392	SetPressureConfigurationOverride	5	0	24	182b4c6ec
+30393	AddStructuralRegionOfType	11	0	24	182b4c864
+30394	RemoveStructuralRegion	3	0	24	182b4cc60
+30395	StructuralRegionSetShape	5	0	24	182b4ccf0
+30396	StructuralRegionMove	7	0	24	182b4cdfc
+30397	StructuralRegionSetLevel	5	0	24	182b4cea0
+30398	StructuralRegionSetEventMask	4	0	24	182b4cfe4
+30399	StructuralRegionSetClippedByWindow	4	0	24	182b4d07c
+30400	StructuralRegionSetChildRegionTransform	9	0	24	182b4d114
+30401	TrackingRegionSetIsEnabled	4	0	24	182b4d36c
+30402	TrackingRegionSetForceConfig	5	0	24	182b4d404
+30403	SetGlobalForceConfig	3	0	24	182b4d560
+30404	WindowRoutingRecordsForScreenLocation	5	0	38	182b4d674
+30405	PackagesSetFindCursorPrefs	3	0	24	182b4daec
+30406		0	0	0	180000000
+30407	PackagesSetWindowConstraints	14	0	24	182b4dc8c
+30408	PackagesGetWindowConstraints	5	0	54	182b4deb0
+30409	PackagesSetWindowDragTransform	12	0	24	182b4dfa8
+30410	PackagesRemoveWindowDragTransform	8	0	24	182b4e210
+30411	SpaceSetOrderingWeight	4	0	24	182b4e404
+30412	SpaceGetRect	4	0	44	182b4e4f8
+30413	WindowGetPrimarySpaceRect	3	0	44	182b4e584
+30414	SpaceCreateTile	6	0	2c	182b4e614
+30415	SpaceSetEdgeReservation	9	0	24	182b4e778
+30416	SpaceGetInterTileSpacing	5	0	2c	182b4e850
+30417	SpaceSetInterTileSpacing	5	0	24	182b4e930
+30418	SpaceTileMoveToSpaceAtIndex	7	0	24	182b4ea04
+30419	SpaceCanCreateTile	8	0	28	182b4eaa8
+30420	SpaceGetSpacersAtPoint	10	0	54	182b4eb8c
+30421	SpaceMoveSpacersToPoint	14	0	24	182b4edac
+30422	SpaceFinishedResizeForRect	11	0	24	182b4efd8
+30423	SpaceCopyTileSpaces	5	0	38	182b4f0e0
+30424	SpaceGetSizeForProposedTile	6	0	34	182b4f210
+30425	WindowListSetLockedBounds	5	0	24	182b4f810
+30426	OrderWindowListWithGroups	7	0	24	182b4f8cc
+30427	GetSpacePermittedResizeDirections	8	0	2c	182b4f9d0
+30428	InterruptMenuBarReveal	1	0	24	182b4fbcc
+30429	TransactionCommitAsync	8	0	24	182b4fc40
+30430	TransactionCommitSync	8	0	24	182b4fd34
+30431		0	0	0	180000000
+30432	SpaceAddWindowsAndRemoveFromSpaces	6	0	24	182b4fe28
+30433		0	0	0	180000000
+30434	SetWindowSubLevel	3	0	24	182b4ff68
+30435	GetWindowSubLevel	3	0	28	182b50010
+30436		0	0	0	180000000
+30437		0	0	0	180000000
+30438		0	0	0	180000000
+30439	GetMenuBarUsesRTLLayoutOnDisplayLegacy	3	0	28	182b50094
+30440	SetSystemUIHasRTLDirection	2	0	24	182b501bc
+30441	GetSystemUIHasRTLDirection	2	0	28	182b50218
+30442	SpaceGetAlpha	4	0	28	182b50290
+30443	SpaceSetAlpha	4	0	24	182b50324
+30444	WindowSetActiveShadowLegacy	3	0	24	182b503c8
+30445	ReserveStructuralRegionIDRange	4	0	2c	182b5047c
+30446	GetTileSpaceDividerDirections	4	0	2c	182b5053c
+30447	TileSpaceSetDividerWindow	8	0	34	182b50630
+30448	TileSpaceMoveSpacersForSize	8	0	24	182b50798
+30449	Stall	3	0	24	182b509ec
+30450	EnsureSpaceSwitchToActiveProcess	1	0	24	182b50a48
+30451	TileSpaceReplaceWithSnapshotWindow	4	0	28	182b50ab0
+30452	SystemStatusBarPrepareToUnregisterWindow	2	0	24	182b50b9c
+30453	SetAccessibilityAdjustments	3	0	24	182b50cd4
+30454		0	0	0	180000000
+30455		0	0	0	180000000
+30456	GetDevices	3	0	38	182b51104
+30457		0	0	0	180000000
+30458	SetCursorDragLock	2	0	24	182b511e4
+30459	SetCursorRegionLock	3	0	24	182b5132c
+30460	CopyWindowsWithOptionsAndTagsAndSpaceOptions	8	0	38	182b514b4
+30461	TrackingRegionSetRespectsSystemAlphaThreshold	4	0	24	182b515e4
+30462		0	0	0	180000000
+30463	HMDAcquire	5	0	28	182b51740
+30464	HMDRelease	2	0	24	182b519f8
+30465	HMDSetNotificationPort	2	0	24	182b51aac
+30466	HMDCopyByID	4	0	38	182b51c14
+30467	HMDCopyList	3	0	38	182b51cc4
+30468	HMDGetSurfaceForIndex	5	0	34	182b51d6c
+30469	HMDConfigureQueue	4	0	24	182b51e10
+30470	HMDQueryStatus	4	0	28	182b51eb8
+30471	HMDGetTotalUpdateCount	3	0	34	182b51f38
+30472		0	0	0	180000000
+30473	DisplayChangedSeedCheckValidity	3	0	28	182b52040
+30474	WindowQuery	9	0	403c	182b520d8
+30475	SetWindowCursorRestrictionShape	4	0	24	182b52700
+30476	DisableCursorObscure	3	0	24	182b52840
+30477	ReenableCursorObscure	1	0	24	182b52954
+30478	UpdateLastEventTime	2	0	24	182b529d8
+30479	ValidateUnobscuredRemoteRegionSecurityToken	5	0	28	182b52b3c
+30480	WindowSetTrustedForObscuring	3	0	24	182b52c58
+30481	PostCoordinatedDistributedNotification	5	0	2c	182b52d2c
+30482	CoordinatedDistributedNotificationMarkCompletion	3	0	24	182b52dbc
+30483	GetSurfaceFrontBufferID	4	0	28	182b52f94
+30484	WindowSetSurfaceContext	4	0	24	182b530a0
+30485	GetSpaceMenuBarReveal	4	0	28	182b532c8
+30486	SetZoomDisplay	2	0	24	182b533a8
+30487	GetZoomDisplay	2	0	28	182b534f0
+30488	IsAccessibilityDisplay	3	0	28	182b53564
+30489	ScreenTimeSuppressWindows	3	0	24	182b535dc
+30490	SetAppearanceThemeSwitchesAutomatically	3	0	24	182b538fc
+30491	GetAppearanceThemeSwitchesAutomatically	2	0	28	182b53c10
+30492	GetAutomaticAppearanceScheduleOverride	3	0	2c	182b53cac
+30493	HWCaptureStreamCreate	15	0	24	182b53df4
+30494	ConnectionBarrier	1	0	24	182b53f00
+30495	DisplayStreamSidecarTouchBar	12	0	24	182b53f30
+30496	SetMenuBarVisibilityOverrideOnDisplay	3	0	24	182b541c4
+30497	GetMenuBarVisibilityOverrideOnDisplay	3	0	28	182b54314
+30498	EyeCandyEnabled	2	0	28	182b543f0
+30499	SecureCursorPositionTakeAssertion	1	0	24	182b54454
+30500	SecureCursorPositionDropAssertion	1	0	24	182b54520
+30501	CopySystemStatusBarMetrics	3	0	38	182b545bc
+30502	DisplaysCurrentState_SL	2	0	2c	182b54718
+30503	IdleDisplays	1	0	24	182b547bc
+30504	GetRealtimeDisplayDataShmemPort	3	0	28	182b547f0
+30505	DisplaySupportsHDRMode	3	0	28	182b54890
+30506	DisplayIsHDRModeEnabled	3	0	28	182b54944
+30507	DisplaySetHDRModeEnabled	3	0	24	182b549f8
+30508	DisplaySetActivePresetIndex	3	0	24	182b54a94
+30509	DisplayGetFactoryDefaultPresetIndex	3	0	28	182b54b28
+30510	DisplayGetPresetCount	3	0	28	182b54bdc
+30511	DisplayCopyPresetUniqueID	4	0	34	182b54c90
+30512	DisplayIsPresetValid	4	0	28	182b54d48
+30513	DisplayIsPresetWritable	4	0	28	182b54e00
+30514	DisplaySetPreset	5	0	24	182b54eb8
+30515		0	0	0	180000000
+30516		0	0	0	180000000
+30517	DisplayResetPreset	3	0	24	182b54fa0
+30518		0	0	0	180000000
+30519	DisplayGetUserAdjustmentLuminanceCorrectionFactor	4	0	28	182b55034
+30520	DisplayIsThermallyLimited	3	0	28	182b550b0
+30521	SetHeadroomLimit	3	0	24	182b55164
+30522	DisplayCopyUserAdjustment	4	0	38	182b552f8
+30523	DisplaySetUserAdjustment	4	0	24	182b553ec
+30524		0	0	0	180000000
+30525		0	0	0	180000000
+30526	DisplayIsUserAdjustmentSupported	3	0	28	182b554d0
+30527	DisplayIsUserAdjustmentValid	3	0	28	182b55584
+30528	DisplayInvalidateUserAdjustment	2	0	24	182b55638
+30529	DisplayFactoryReset	3	0	24	182b556c8
+30530	DisplayCopyCalibrationInfo	4	0	38	182b55760
+30531	SetUnderscanValue	3	0	24	182b55854
+30532	GetUnderscanValue	3	0	28	182b558f8
+30533	CopyCoordinatedDistributedNotificationFencePort	4	0	28	182b559ac
+30534	SetChameleonParentWindow	3	0	24	182b55bf0
+30535	DisplayGetPreferHDR10	3	0	28	182b55cfc
+30536		0	0	0	180000000
+30537		0	0	0	180000000
+30538	SelectiveSharingContextCreate	7	0	34	182b55db0
+30539	SelectiveSharingContextDestroy	2	0	24	182b55ea0
+30540	SelectiveSharingContextCopyMainContext	2	0	34	182b55fb4
+30541	SelectiveSharingContextSetState	4	0	24	182b56134
+30542	SelectiveSharingContextCopyState	4	0	38	182b564dc
+30543	SelectiveSharingContextStart	2	0	24	182b567c0
+30544	SelectiveSharingContextStop	2	0	24	182b56854
+30545	SetCursorRestrictionMode	2	0	24	182b568e8
+30546	SetSarlaccPathShow	2	0	24	182b5694c
+30547	DumpSarlaccPath	1	0	24	182b569a8
+30548	SetCursorRestrictionOptions	3	0	24	182b56e98
+30549	UpdateAssessmentMode	3	0	24	182b56ee8
+30550	ResignActiveAppearanceWhileActive	1	0	24	182b57370
+30551	SoftwareCursorRequested	2	0	28	182b5747c
+30552	CopyWindowCornerMask	8	0	64	182b5751c
+30553	CopySessionSpaceState	4	0	40	182b5773c
+30554	GetUnifiedKeyMapping	2	0	28	182b57960
+30555	SetUnifiedKeyMapping	2	0	24	182b579f8
+30556	SelectiveSharingContextCopy	4	0	38	182b57a60
+30557	SelectiveSharingContextShowPicker	2	0	24	182b57c98
+30558	SelectiveSharingContextCancelPicker	2	0	24	182b57e48
+30559	SelectiveSharingManagerCopyAllSessions	3	0	38	182b57ff0
+30560	PersistenceSetSessionStatus	2	0	24	182b58340
+30561	PersistenceSetSessionBitmapKey	2	0	24	182b583d8
+30562	GetLastUsedKeyboardID	2	0	28	182b58484
+30563	TileSpaceTakeOwnership	3	0	24	182b584fc
+30564	SetWindowPrefersCurrentSpace	3	0	24	182b5888c
+30565	GetSpaceNeedsAuxiliaryScale	4	0	28	182b58950
+30566	HMDSetEnabled	3	0	24	182b589f8
+30567	HMDEnabled	3	0	28	182b58b58
+30568	SetTransactionCompletion	4	0	24	182b58c3c
+30569	SetSpaceWindowManagementCapabilities	3	0	24	182b58d68
+30570	ContentStreamCreate	5	0	24	182b58f18
+30571	ContentStreamUpdate	5	0	24	182b58fd8
+30572	GetWindowTransform3D	3	0	64	182b59098
+30573	DisconnectWindowManager	1	0	24	182b5915c
+30574	GetSessionUID	2	0	28	182b59340
+30575	VirtualDisplayCreate	4	0	28	182b593e0
+30576	VirtualDisplayApplySettings	4	0	24	182b59b70
+30577	VirtualDisplayDestroy	2	0	24	182b59db4
+30578	SetFrontProcessWithInfo	7	0	24	182b59ecc
+30579	GetWindowBackingStoreOverrideResolution	3	0	28	182b5ab48
+30580	SelectiveSharingContextSetPresentationDisplay	4	0	24	182b5abd0
+30581	DonateActivationToken	6	0	24	182b5ace0
+30582	DisplayCalibrationBegin	2	0	24	182b5aeec
+30583	DisplayCalibrationEnd	2	0	24	182b5af94
+30584	DisplayCalibrationToolboxCommand	7	0	38	182b5b03c
+30585	DisplaySupportsDynamicGeometry	3	0	28	182b5b1a4
+30586	DisplayIsDynamicGeometryEnabled	3	0	28	182b5b258
+30587	DisplaySetDynamicGeometryEnabled	3	0	24	182b5b30c
+30588	SetPhotosensitivityProcessingEnabled	2	0	24	182b5b4b4
+30589	SetEventInterpolation	2	0	24	182b5b658
+30590	GetZoomParametersForDisplay	6	0	34	182b5b6fc
+30591	SetZoomParametersForDisplay	8	0	24	182b5b804
+30592	PostCoordinatedDistributedNotificationFenced	6	0	2c	182b5b950
+30593		0	0	0	180000000
+30594	SetSuppressPrivacyIndicatorOnExternalDisplays	2	0	24	182b5ba04
+30595	AllowPrivacyIndicatorSuppression	2	0	28	182b5ba88
+30596	GetSuppressPrivacyIndicatorOnExternalDisplays	2	0	28	182b5bb08
+30597	GetWindowBackingStorePixelDimensionsHint	3	0	34	182b5bb94
+30598	TakeMouseFocusTracking	9	0	24	182b5bc1c
+30599	DisplayIsPerPresetUserAdjustmentSupported	3	0	28	182b5bdec
+30600	DisplayIsUserAdjustmentValidForAnyPreset	3	0	28	182b5bea0
+30601		0	0	0	180000000
+30602	DisplayCopyUserAdjustmentForPreset	5	0	38	182b5bf54
+30603	DisplaySetUserAdjustmentForPreset	5	0	24	182b5c04c
+30604		0	0	0	180000000
+30605		0	0	0	180000000
+30606	DisplayIsUserAdjustmentValidForPreset	4	0	28	182b5c134
+30607	DisplayInvalidateUserAdjustmentForPreset	3	0	24	182b5c1ec
+30608		0	0	0	180000000
+30609	SetHydraDisplay	4	0	24	182b5c280
+30610	SetPresentationDisplay	4	0	24	182b5c5d4
+30611	SetWindowClientPerceivedType	3	0	24	182b5c664
+30612	SetPresentationDisplayAlwaysHD	3	0	24	182b5c788
+30613	SetPresentationDisplayApp	3	0	24	182b5c824
+30614	IsEventMatchingSymbolicHotKey	5	0	28	182b5c900
+30615	GetMenuAppearanceThemeOnSpace	4	0	28	182b5ca20
+30616	IsPresentationDisplay	3	0	28	182b5cb14
+30617	SetZoomScreenShare	2	0	24	182b5cbc0
+30618	BeginGlobalPreferenceTransition	2	0	24	182b5cc40
+30619	SetTVConnectDefaultPolicy	2	0	24	182b5cf48
+30620	GetTVConnectDefaultPolicy	2	0	28	182b5cfc8
+30621	GetAvailableDisplayWallGroups	4	0	a028	182b5d030
+30622	ValidateDisplayWallConfiguration	12	0	28	182b5d110
+30623	EnableDisplayWallWithConfiguration	11	0	24	182b5d234
+30624	DisableDisplayWall	2	0	24	182b5d334
+30625	IsDisplayWall	3	0	28	182b5d3c4
+30626	DisplayGetUserAdjustmentRange	17	0	8c	182b5d478
+30627	SymbolicHotKeyName	3	0	42c	182b5d598
+30628	UpdatePermittedFrontPSNList	5	0	24	182b5d678
+30629	CaptureContentToIOSurfaces	4	0	24	182b5d88c
+30630	SetMenuBarUseBlurredAppearance	2	0	24	182b5d948
+30631	DisplayGetCustomPresetInfo	4	0	38	182b5dae0
+30632	DisplaySetCustomPresetData	5	0	24	182b5dbd4
+30633	DisplayGetLuminanceCorrectionFactor	5	0	2c	182b5dcbc
+30634	DisplayIsLiveUserAdjustmentSupported	3	0	28	182b5ddc4
+30635	DisplayInvalidateLiveUserAdjustmentForPreset	3	0	24	182b5de78
+30636	RegisterAXCursorColor	9	0	24	182b5df0c
+30637	SidecarGestureEventsSupported	2	0	28	182b5e0c4
+30638	RegisterMenuBarAgent	4	0	38	182b5e184
+30639	DisplayCopyCADisplayUniqueID	3	0	34	182b5e430
+30640	GetSpecifiedWindowPath	5	0	38	182b5e4e4
+30641		0	0	0	180000000
+30642		0	0	0	180000000
+30643		0	0	0	180000000
+30644	MenuBarPrivacyIndicatorInset	3	0	2c	182b5e728
+30645	WindowRegisterForSystemGestures	2	0	24	182b5e8f4
+30646	PackagesCancelWindowDrag	1	0	24	182b5eb90
+30647	CopyLegacyCursorData	16	0	48	182b5ecec
+30648	SetSidecarTouchEnabled	2	0	24	182b5ed74
+30649	WarpCursorPositionAndKeepObscured	3	0	24	182b5ee2c

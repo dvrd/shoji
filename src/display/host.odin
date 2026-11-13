@@ -1,0 +1,267 @@
+package display
+
+import "base:intrinsics"
+import "core:fmt"
+import "core:os"
+import "core:sync"
+import objc "core:sys/darwin/Foundation"
+
+// The host window is an ordinary NSWindow. WindowServer draws it. Each app
+// window's pixels arrive by setting a CALayerHost's contextId to the id from
+// that window's SetWindowLayerContext. Where the layer sits, and above which
+// others, is what the app's transactions said. This file does not call
+// beginExternalUpdate: or finishExternalUpdate:.
+
+@(objc_class = "NSApplication")
+Host_Application :: struct {using _: objc.Object}
+
+@(objc_class = "NSWindow")
+Host_Window :: struct {using _: objc.Object}
+
+@(objc_class = "NSColor")
+Host_Color :: struct {using _: objc.Object}
+
+@(objc_class = "CALayer")
+Host_Layer :: struct {using _: objc.Object}
+
+@(objc_class = "CALayerHost")
+Host_Layer_Host :: struct {using _: objc.Object}
+
+@(objc_class = "CATransaction")
+Host_Transaction :: struct {using _: objc.Object}
+
+@(objc_class = "NSNumber")
+Host_Number :: struct {using _: objc.Object}
+
+@(objc_class = "NSString")
+Host_String :: struct {using _: objc.Object}
+
+Host_Rect :: struct {x, y, w, h: f64}
+Host_Point :: struct {x, y: f64}
+
+foreign import cocoa "system:Cocoa.framework"
+foreign import quartz "system:QuartzCore.framework"
+foreign import cg "system:CoreGraphics.framework"
+foreign import cf "system:CoreFoundation.framework"
+
+foreign cocoa {
+	NSApplicationLoad :: proc "c" () -> bool ---
+}
+
+@(default_calling_convention = "c")
+foreign quartz {
+	CACurrentMediaTime :: proc() -> f64 ---
+}
+
+// Four f64s, same layout as CGRect. The guest log quotes this rect.
+Display_Bounds :: struct {x, y, w, h: f64}
+
+@(default_calling_convention = "c")
+foreign cg {
+	CGMainDisplayID :: proc() -> u32 ---
+	CGDisplayBounds :: proc(display: u32) -> Display_Bounds ---
+}
+
+@(default_calling_convention = "c")
+foreign cf {
+	CFRunLoopRunInMode :: proc(mode: rawptr, seconds: f64, return_after_source: bool) -> i32 ---
+	kCFRunLoopDefaultMode: rawptr
+}
+
+// Shoji's own paint. The guest mark is a green field with a black square,
+// so a capture of only this blue is not the guest.
+HOST_RED :: 0.08
+HOST_GREEN :: 0.12
+HOST_BLUE :: 0.45
+
+// The host view is the whole main display, scaled down to this width. The
+// scene layer inside it is the display's size in points, so a layer's frame
+// is the window's frame.
+HOST_VIEW_W :: 960.0
+
+Host_Slot :: struct {
+	place: Wire_Layer,
+	layer: ^objc.Object,
+}
+
+host_window_obj: ^objc.Object
+host_frame_rect: Host_Rect
+host_scene_obj: ^objc.Object
+host_display: Display_Bounds
+host_slots: [CAP]Host_Slot
+host_slot_count: int
+
+cg_color :: proc(red, green, blue: f64) -> rawptr {
+	color := intrinsics.objc_send(
+		^objc.Object,
+		Host_Color,
+		"colorWithCalibratedRed:green:blue:alpha:",
+		red, green, blue, f64(1),
+	)
+	if color == nil {return nil}
+	return intrinsics.objc_send(rawptr, color, "CGColor")
+}
+
+open_host_window :: proc() -> bool {
+	_ = CACurrentMediaTime()
+	if !NSApplicationLoad() {return false}
+	host_display = CGDisplayBounds(CGMainDisplayID())
+	if host_display.w <= 0 || host_display.h <= 0 {return false}
+	app := intrinsics.objc_send(^objc.Object, Host_Application, "sharedApplication")
+	if app == nil {return false}
+	intrinsics.objc_send(bool, app, "setActivationPolicy:", int(0))
+	intrinsics.objc_send(nil, app, "finishLaunching")
+
+	window := intrinsics.objc_send(^objc.Object, Host_Window, "alloc")
+	window = intrinsics.objc_send(
+		^objc.Object,
+		window,
+		"initWithContentRect:styleMask:backing:defer:",
+		host_content(),
+		uint(7),
+		uint(2),
+		bool(false),
+	)
+	if window == nil {return false}
+	// The frame adds the title bar to the content rect the layers are placed in.
+	host_frame_rect = intrinsics.objc_send(Host_Rect, window, "frameRectForContentRect:", host_content())
+	intrinsics.objc_send(nil, window, "setReleasedWhenClosed:", bool(false))
+	title := intrinsics.objc_send(^objc.Object, Host_String, "stringWithUTF8String:", cstring("shoji-host"))
+	if title != nil {
+		intrinsics.objc_send(nil, window, "setTitle:", title)
+	}
+
+	view := intrinsics.objc_send(^objc.Object, window, "contentView")
+	if view == nil {return false}
+	intrinsics.objc_send(nil, view, "setWantsLayer:", bool(true))
+	backing := intrinsics.objc_send(^objc.Object, view, "layer")
+	if backing == nil {return false}
+	intrinsics.objc_send(nil, backing, "setBackgroundColor:", cg_color(HOST_RED, HOST_GREEN, HOST_BLUE))
+
+	intrinsics.objc_send(nil, window, "setFrame:display:", host_frame_rect, bool(true))
+	intrinsics.objc_send(nil, window, "orderFrontRegardless")
+	intrinsics.objc_send(nil, app, "activateIgnoringOtherApps:", bool(true))
+	intrinsics.objc_send(nil, window, "setFrame:display:", host_frame_rect, bool(true))
+
+	host_window_obj = window
+	// The scene: display points, y up, scaled about its bottom-left corner.
+	scene := intrinsics.objc_send(^objc.Object, Host_Layer, "layer")
+	path := intrinsics.objc_send(^objc.Object, Host_String, "stringWithUTF8String:", cstring("transform.scale"))
+	scale := intrinsics.objc_send(^objc.Object, Host_Number, "numberWithDouble:", HOST_VIEW_W / host_display.w)
+	if scene == nil || path == nil || scale == nil {return false}
+	intrinsics.objc_send(nil, scene, "setAnchorPoint:", Host_Point{0, 0})
+	intrinsics.objc_send(nil, scene, "setBounds:", Host_Rect{0, 0, host_display.w, host_display.h})
+	intrinsics.objc_send(nil, scene, "setPosition:", Host_Point{0, 0})
+	intrinsics.objc_send(nil, scene, "setValue:forKeyPath:", scale, path)
+	intrinsics.objc_send(nil, backing, "setMasksToBounds:", bool(true))
+	intrinsics.objc_send(nil, backing, "addSublayer:", scene)
+	host_scene_obj = scene
+	return true
+}
+
+write_line :: proc(text: string) {
+	if len(text) == 0 {return}
+	_, _ = os.write(os.stdout, transmute([]u8)text)
+}
+
+// Fixed size. A resizable standard window is tiled over the whole display,
+// which puts the guest's own window inside the capture.
+host_content :: proc() -> Host_Rect {
+	height := HOST_VIEW_W * host_display.h / host_display.w
+	return Host_Rect{host_display.w - HOST_VIEW_W - 40, 200, HOST_VIEW_W, height}
+}
+
+new_layer_host :: proc() -> ^objc.Object {
+	host := intrinsics.objc_send(^objc.Object, Host_Layer_Host, "layer")
+	if host == nil {
+		host = intrinsics.objc_send(^objc.Object, Host_Layer_Host, "alloc")
+		host = intrinsics.objc_send(^objc.Object, host, "init")
+	}
+	return host
+}
+
+// Make the host's layers match the wire table: one CALayerHost per shown
+// window, framed where the app put the window and stacked in the app's order.
+// changed is false when the table shows what the host already has.
+host_sync :: proc(endpoint: ^Endpoint) -> (changed: bool) {
+	if host_scene_obj == nil {return}
+	layers: [CAP]Wire_Layer
+	sync.mutex_lock(&endpoint.wire_mu)
+	count := wire_layers(
+		&endpoint.wire, i32(host_display.x), i32(host_display.y), i32(host_display.h), layers[:],
+	)
+	sync.mutex_unlock(&endpoint.wire_mu)
+
+	changed = count != host_slot_count
+	for place, index in layers[:count] {
+		if changed {break}
+		changed = host_slots[index].place != place
+	}
+	if !changed {return}
+
+	intrinsics.objc_send(nil, Host_Transaction, "begin")
+	intrinsics.objc_send(nil, Host_Transaction, "setDisableActions:", bool(true))
+	next: [CAP]Host_Slot
+	kept := 0
+	for place, index in layers[:count] {
+		slot := Host_Slot{place = place}
+		bound: u32
+		for &old in host_slots[:host_slot_count] {
+			if old.layer == nil || old.place.window != place.window {continue}
+			slot.layer, bound = old.layer, old.place.ctx
+			old.layer = nil
+		}
+		if slot.layer == nil {
+			slot.layer = new_layer_host()
+			if slot.layer == nil {continue}
+			intrinsics.objc_send(nil, host_scene_obj, "addSublayer:", slot.layer)
+		}
+		if bound != place.ctx {
+			intrinsics.objc_send(nil, slot.layer, "setContextId:", place.ctx)
+			write_line(fmt.tprintf("hosted_context: %d\n", place.ctx))
+		}
+		frame := Host_Rect{f64(place.x), f64(place.y), f64(place.w), f64(place.h)}
+		intrinsics.objc_send(nil, slot.layer, "setFrame:", frame)
+		intrinsics.objc_send(nil, slot.layer, "setZPosition:", f64(index))
+		write_line(
+			fmt.tprintf(
+				"host_layer: window %d context %d at %d %d size %d %d z %d\n",
+				place.window, place.ctx, place.x, place.y, place.w, place.h, index,
+			),
+		)
+		next[kept] = slot
+		kept += 1
+	}
+	for old in host_slots[:host_slot_count] {
+		if old.layer == nil {continue}
+		intrinsics.objc_send(nil, old.layer, "removeFromSuperlayer")
+		write_line(fmt.tprintf("host_layer: window %d removed\n", old.place.window))
+	}
+	intrinsics.objc_send(nil, Host_Transaction, "commit")
+	host_slots = next
+	host_slot_count = kept
+	return true
+}
+
+host_until_quit :: proc(endpoint: ^Endpoint) {
+	described := false
+	for !endpoint.quit {
+		CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, true)
+		if host_window_obj == nil {continue}
+		intrinsics.objc_send(nil, host_window_obj, "setFrame:display:", host_frame_rect, bool(true))
+		if !host_sync(endpoint) || host_slot_count == 0 {continue}
+		intrinsics.objc_send(nil, host_window_obj, "orderFrontRegardless")
+		if described {continue}
+		CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, true)
+		number := u32(intrinsics.objc_send(int, host_window_obj, "windowNumber"))
+		display := CGMainDisplayID()
+		bounds := host_display
+		write_line(fmt.tprintf("host_window: %d\n", number))
+		write_line(fmt.tprintf("host_scale: %.4f\n", HOST_VIEW_W / host_display.w))
+		write_line(fmt.tprintf("display_id: %d\n", display))
+		write_line(fmt.tprintf("display_bounds: %v %v %v %v\n", bounds.x, bounds.y, bounds.w, bounds.h))
+		write_line("path: CALayerHost.contextId = SetWindowLayerContext context at offset 0x24; [NSWindow orderFrontRegardless]\n")
+		write_line("path: does not call beginExternalUpdate: or finishExternalUpdate:\n")
+		described = true
+	}
+}

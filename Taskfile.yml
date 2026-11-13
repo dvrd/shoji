@@ -217,6 +217,7 @@ tasks:
       - '{{.ODIN}} check tools/harness -vet-unused-imports -vet-unused-variables -warnings-as-errors'
       - '{{.ODIN}} check tools/harness/tests -no-entry-point -vet-unused-imports -vet-unused-variables -warnings-as-errors'
       - '{{.ODIN}} check tools/harness/fixtures/desktop -vet-unused-imports -vet-unused-variables -warnings-as-errors'
+      - '{{.ODIN}} check tools/harness/fixtures/display-window -vet-unused-imports -vet-unused-variables -warnings-as-errors'
       - '{{.ODIN}} check src/loader -define:SHOJI_ODIN_LOADER=true -no-thread-local -vet-unused-imports -vet-unused-variables -warnings-as-errors'
       - '{{.ODIN}} check tools/harness/fixtures/cancellation -vet-unused-imports -vet-unused-variables -warnings-as-errors'
   dockscan:
@@ -252,6 +253,72 @@ tasks:
     cmds:
       - mkdir -p bin
       - '{{.ODIN}} test tests -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true -warnings-as-errors -out:bin/shoji-tests -debug -use-single-module {{.CPU_FLAGS}} -extra-linker-flags:"{{.LINK_FLAGS}}"'
+  test:display:
+    desc: One NSWindow whose SkyLight lookup lands on the Shoji display server
+    cmds:
+      - mkdir -p bin
+      - '{{.ODIN}} build src -warnings-as-errors -out:bin/shoji-display-run -debug {{.CPU_FLAGS}} -extra-linker-flags:"{{.LINK_FLAGS}}"'
+      - '{{.CODESIGN}} --force --sign - bin/shoji-display-run'
+      - /usr/bin/clang -arch arm64 -shared -o bin/libshoji-display-interpose.dylib tools/harness/fixtures/display-window/interpose.c tools/harness/fixtures/display-window/interpose.s -Wl,-install_name,@executable_path/libshoji-display-interpose.dylib
+      - python3 tools/harness/fixtures/display-window/mark-interpose.py bin/libshoji-display-interpose.dylib
+      - '{{.CODESIGN}} --force --sign - bin/libshoji-display-interpose.dylib'
+      - '{{.ODIN}} build tools/harness/fixtures/display-window -warnings-as-errors -out:bin/shoji-display-guest -debug {{.CPU_FLAGS}} -extra-linker-flags:"{{.LINK_FLAGS}} -Wl,-needed_library,bin/libshoji-display-interpose.dylib"'
+      - '{{.CODESIGN}} --force --sign - bin/shoji-display-guest'
+      - |
+        set -u
+        log=$(mktemp)
+        # Task's shell reports $! as a job id, so reap by the real command line.
+        server_pid() {
+          ps -axo pid=,command= | awk '/\/bin\/shoji-display-run display$/ && !/awk/ {print $1; exit}'
+        }
+        guest_pid() {
+          ps -axo pid=,command= | awk '/\/bin\/shoji-display-guest$/ && !/awk/ {print $1; exit}'
+        }
+        stale=$(server_pid || true)
+        for p in ${stale:-}; do /bin/kill -KILL "$p" 2>/dev/null || true; done
+        if [ -n "${stale:-}" ]; then sleep 0.2; fi
+        ./bin/shoji-display-run display >"$log" 2>&1 &
+        cleanup() {
+          echo "--- server ---"
+          /bin/cat "$log" 2>/dev/null || true
+          gone=$(server_pid || true)
+          for p in ${gone:-}; do
+            /bin/kill -KILL "$p" 2>/dev/null || true
+          done
+          rm -f "$log"
+        }
+        trap cleanup EXIT
+        ready=0
+        for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+          if /usr/bin/grep -q '^ready$' "$log"; then ready=1; break; fi
+          sleep 0.25
+        done
+        if [ "$ready" != 1 ]; then echo "display server did not become ready"; /bin/cat "$log"; exit 1; fi
+        DYLD_INSERT_LIBRARIES="$PWD/bin/libshoji-display-interpose.dylib" ./bin/shoji-display-guest &
+        gpid=$!
+        ticks=0
+        absent=0
+        seen=0
+        while true; do
+          guest=$(guest_pid || true)
+          if [ -n "${guest:-}" ]; then
+            seen=1
+            absent=0
+            ticks=$((ticks + 1))
+            if [ "$ticks" -gt 40 ]; then
+              kill -9 "$guest" 2>/dev/null || true
+              echo "display guest timed out"
+              exit 1
+            fi
+          elif [ "$seen" = 1 ]; then
+            break
+          else
+            absent=$((absent + 1))
+            if [ "$absent" -gt 40 ]; then echo "display guest timed out"; exit 1; fi
+          fi
+          sleep 0.25
+        done
+        wait "$gpid" 2>/dev/null || true
   fmt:
     desc: Format Odin source and tests
     cmds:

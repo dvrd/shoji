@@ -4,6 +4,7 @@ import "core:fmt"
 import "core:os"
 import "core:strconv"
 import "core:strings"
+import display "display"
 import ipc "ipc"
 import service "service"
 import attach "windowserver/attach"
@@ -18,6 +19,7 @@ Usage: shoji [-c CONFIG] [--sa]
        shoji --ws-report [DIR]
        shoji --inspect
        shoji --version
+       shoji display
        shoji service install|start|stop|restart|status|uninstall
 
 Run without arguments to start the window manager.
@@ -25,6 +27,7 @@ Run without arguments to start the window manager.
 --sa               Load/reload the Dock payload using noninteractive sudo.
 -m, --message      Send a command to the running shoji daemon.
 --inspect          Print a read-only macOS window/display/space snapshot.
+display            Serve one SkyLight connection and forward it to WindowServer.
 --ws-attach        Load the WindowServer gate and hand it to the caller (root).
 --ws-report [DIR]        WindowServer payload install report; with DIR, export the event ring (bin + JSON).
 --validation-pid N Limit a test daemon to process N; requires an explicit -c file.
@@ -138,6 +141,12 @@ main :: proc() {
 				os.exit(1)
 			}
 			os.exit(inspect())
+		case "display":
+			if len(args) != 1 {
+				fmt.eprintln("display takes no arguments")
+				os.exit(2)
+			}
+			os.exit(display.serve_cli())
 		case:
 			fmt.eprintf("shoji: unknown option '%s'\n", args[0])
 			os.exit(1)
