@@ -573,3 +573,28 @@ ws_adapter_old_payload_keeps_legacy_layout :: proc(t: ^testing.T) {
 	testing.expect(t, !handled)
 	testing.expect_value(t, g.calls, 2)
 }
+
+@(test)
+ws_coverage_sorts_table_windows_against_the_manager :: proc(t: ^testing.T) {
+	shown := gate.GATE_WINDOW_PLACED | gate.GATE_WINDOW_SHAPED | gate.GATE_WINDOW_VISIBLE | gate.GATE_WINDOW_ORDERED_IN
+	window := shoji.Ws_Window{id = 7, x = 10, y = 20, w = 800, h = 600, flags = shown, owner = 300}
+	frame := shoji.Rect{10, 20, 800, 600}
+	testing.expect_value(t, shoji.ws_coverage(window, 100, true, frame), shoji.Ws_Coverage.Agrees)
+	testing.expect_value(t, shoji.ws_coverage(window, 100, true, {10.4, 19.6, 800, 600}), shoji.Ws_Coverage.Agrees)
+	testing.expect_value(t, shoji.ws_coverage(window, 100, true, {11, 20, 800, 600}), shoji.Ws_Coverage.Differs)
+	testing.expect_value(t, shoji.ws_coverage(window, 100, false, {}), shoji.Ws_Coverage.Unknown)
+	// The daemon's own windows, followers, slivers and anything not on screen do not count.
+	testing.expect_value(t, shoji.ws_coverage(window, 300, false, {}), shoji.Ws_Coverage.Skipped)
+	for change in 0 ..< 6 {
+		other := window
+		switch change {
+		case 0: other.flags &~= gate.GATE_WINDOW_ORDERED_IN
+		case 1: other.level = 25
+		case 2: other.flags |= gate.GATE_WINDOW_MINIATURIZED
+		case 3: other.flags &~= gate.GATE_WINDOW_VISIBLE
+		case 4: other.h = 24
+		case 5: other.owner = 0
+		}
+		testing.expect_value(t, shoji.ws_coverage(other, 100, false, {}), shoji.Ws_Coverage.Skipped)
+	}
+}

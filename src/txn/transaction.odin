@@ -476,6 +476,9 @@ Wire_Window :: struct {
 	parent:       u32, // when set, x and y are measured from this window's top-left
 	ctx:          u32, // the CA context that draws it, from SetWindowLayerContext
 	owner:        u32, // pid of the app whose message first named it; 0 when unknown
+	// Asked of WindowServer by its payload; the relay cannot know either.
+	ordered_in:   bool,
+	level:        i32,
 }
 
 Wire :: struct {

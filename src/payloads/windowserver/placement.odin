@@ -12,11 +12,16 @@ Placement_Lookup :: proc "c" (wid: u32) -> rawptr
 Placement_Bounds :: proc "c" (window: rawptr) -> Placement_Rect
 Placement_Move :: proc "c" (connection, window, options: rawptr, dx, dy: f64)
 Placement_Owner :: proc "c" (window: rawptr) -> i32
+Placement_Ordered :: proc "c" (window: rawptr) -> u32
+Placement_Level :: proc "c" (window: rawptr) -> i32
 
 placement_lookup: Placement_Lookup
 placement_bounds: Placement_Bounds
 placement_move: Placement_Move
 placement_owner: Placement_Owner
+placement_ordered: Placement_Ordered
+placement_level: Placement_Level
+placement_visible: Placement_Ordered
 placement_generation: u32
 placement_x, placement_y: i32
 placement_complete: u32
@@ -47,6 +52,9 @@ verify_placement_helpers :: proc(slide: u64) -> bool {
 	placement_bounds = transmute(Placement_Bounds)uintptr(helpers[1].unslid + slide)
 	placement_move = transmute(Placement_Move)uintptr(helpers[2].unslid + slide)
 	placement_owner = transmute(Placement_Owner)uintptr(helpers[3].unslid + slide)
+	placement_ordered = transmute(Placement_Ordered)uintptr(helpers[4].unslid + slide)
+	placement_level = transmute(Placement_Level)uintptr(helpers[5].unslid + slide)
+	placement_visible = transmute(Placement_Ordered)uintptr(helpers[6].unslid + slide)
 	return true
 }
 

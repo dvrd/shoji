@@ -48,6 +48,7 @@ Gate_Command :: enum u32 {
 	// arg1 1: window arg0's id | flags<<32 in data0, packed x/y in data1.
 	// arg1 2: the same data0, packed width/height in data1.
 	// arg1 3: the same data0, the window it is placed against in data1 (0: none).
+	// arg1 4: the same data0, the owner's pid. arg1 5: the window level.
 	// Status 1: no window at that index, or an unknown arg1.
 	Windows = 19,
 	// Order windows of any app on the server's ordering thread.
@@ -70,6 +71,7 @@ GATE_WINDOW_SHAPED :: u32(2)
 GATE_WINDOW_VISIBLE :: u32(4)
 GATE_WINDOW_ORDERED :: u32(8) // the stack index, bottom first, is in bits 8 and up
 GATE_WINDOW_MINIATURIZED :: u32(16)
+GATE_WINDOW_ORDERED_IN :: u32(32) // the server has it in the stack, whether or not an order was seen
 GATE_WINDOW_STACK_SHIFT :: 8
 // Item limit of payloads that predate Capabilities.
 GATE_LEGACY_LAYOUT_LIMIT :: 8

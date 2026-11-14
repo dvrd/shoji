@@ -868,6 +868,7 @@ Ws_Window :: struct {
 	flags:      u32,
 	parent:     u32,
 	owner:      u32, // pid of the owning app; 0 when the payload does not report it
+	level:      i32, // 0 for an ordinary app window
 }
 
 // One window of the payload's table. ok is false past the last window, on a
@@ -888,6 +889,10 @@ ws_window_at :: proc(a: ^Ws_Adapter, index: int) -> (window: Ws_Window, ok: bool
 	if owner, owner_ok := ws_adapter_call(a, .Windows, u64(index), 4);
 	   owner_ok && owner.status == WS_STATUS_OK && owner.data0 == place.data0 {
 		window.owner = u32(owner.data1)
+	}
+	if level, level_ok := ws_adapter_call(a, .Windows, u64(index), 5);
+	   level_ok && level.status == WS_STATUS_OK && level.data0 == place.data0 {
+		window.level = transmute(i32)u32(level.data1)
 	}
 	return window, true
 }
@@ -911,11 +916,69 @@ ws_windows :: proc(user: rawptr) -> string {
 		if window.flags & gate.GATE_WINDOW_MINIATURIZED != 0 {strings.write_string(&b, " miniaturized")}
 		if window.parent != 0 {fmt.sbprintf(&b, " on %d", window.parent)}
 		if window.owner != 0 {fmt.sbprintf(&b, " pid %d", window.owner)}
+		if window.flags & gate.GATE_WINDOW_ORDERED_IN != 0 {strings.write_string(&b, " in")}
+		if window.level != 0 {fmt.sbprintf(&b, " level %d", window.level)}
 		if window.flags & gate.GATE_WINDOW_ORDERED != 0 {
 			fmt.sbprintf(&b, " z %d", window.flags >> gate.GATE_WINDOW_STACK_SHIFT)
 		}
 	}
 	return strings.to_string(b)
+}
+
+Ws_Coverage :: enum {
+	Skipped, // not an app window on screen, or one of the daemon's own
+	Agrees, // the manager knows it and holds the server's frame
+	Differs, // the manager knows it with another frame
+	Unknown, // on screen and the manager has no record of it
+}
+
+WS_COVERAGE_MIN_SIZE :: 64
+
+// Where one table window stands against the manager's record of it. A window
+// counts when the server has it visible and in the stack at the ordinary level, not
+// miniaturized and at least WS_COVERAGE_MIN_SIZE on each side. known is false when the manager has no record.
+ws_coverage :: proc(window: Ws_Window, self: u32, known: bool, frame: Rect) -> Ws_Coverage {
+	shown := gate.GATE_WINDOW_PLACED | gate.GATE_WINDOW_SHAPED | gate.GATE_WINDOW_VISIBLE | gate.GATE_WINDOW_ORDERED_IN
+	if window.flags & shown != shown || window.flags & gate.GATE_WINDOW_MINIATURIZED != 0 || window.level != 0 {return .Skipped}
+	if window.owner == 0 || window.owner == self || window.parent != 0 {return .Skipped}
+	if window.w < WS_COVERAGE_MIN_SIZE || window.h < WS_COVERAGE_MIN_SIZE {return .Skipped}
+	if !known {return .Unknown}
+	same :=
+		i32(math.round(frame.x)) == window.x &&
+		i32(math.round(frame.y)) == window.y &&
+		i32(math.round(frame.w)) == window.w &&
+		i32(math.round(frame.h)) == window.h
+	return same ? .Agrees : .Differs
+}
+
+// Daemon side of `debug ws coverage`: every app window WindowServer shows,
+// against what the manager holds. The windows the manager does not control
+// are the ones listed as unknown.
+ws_coverage_report :: proc(user: rawptr) -> string {
+	state := (^State)(user)
+	a := &state.ws
+	if a.state != .Serving || a.features & gate.GATE_FEATURE_WINDOWS == 0 {
+		return "window table not available from this payload"
+	}
+	total, ok := ws_adapter_call(a, .Windows, 0, 0)
+	if !ok || total.status != WS_STATUS_OK {return "window table unavailable"}
+	counts: [Ws_Coverage]int
+	rows := strings.builder_make(context.temp_allocator)
+	for index in 0 ..< int(total.data0) {
+		window, found := ws_window_at(a, index)
+		if !found {continue}
+		known := state.manager.windows[window.id]
+		frame := known == nil ? Rect{} : known.frame
+		coverage := ws_coverage(window, u32(getpid()), known != nil, frame)
+		counts[coverage] += 1
+		if coverage == .Skipped || coverage == .Agrees {continue}
+		fmt.sbprintf(&rows, "\n%s %d pid %d server %d %d %d %d", coverage == .Unknown ? "unknown" : "differs", window.id, window.owner, window.x, window.y, window.w, window.h)
+		if known != nil {
+			fmt.sbprintf(&rows, " manager %.0f %.0f %.0f %.0f", known.frame.x, known.frame.y, known.frame.w, known.frame.h)
+			if !managed(known) {strings.write_string(&rows, " unmanaged")}
+		}
+	}
+	return fmt.tprintf("coverage agrees=%d differs=%d unknown=%d skipped=%d%s", counts[.Agrees], counts[.Differs], counts[.Unknown], counts[.Skipped], strings.to_string(rows))
 }
 
 // Daemon side of the WindowServer gate. `config windowserver_gate on`
@@ -1124,6 +1187,7 @@ ws_attach_receive :: proc(r: ^Ws_Attach_Runtime) -> bool {
 	r.manager.ws_debug = ws_debug
 	r.manager.ws_windows = ws_windows
 	r.manager.ws_order = ws_order_debug
+	r.manager.ws_coverage = ws_coverage_report
 	r.state = .Serving
 	health.bounded_set(&r.cause, "")
 	return true

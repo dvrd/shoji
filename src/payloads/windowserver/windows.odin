@@ -17,7 +17,12 @@ windows_probe: int // next table slot checked against WindowServer
 windows_newest: u32 // highest window id an op or an order has named
 windows_seed: u32 // ids up to here were checked for windows older than the payload
 
-WINDOWS_SEED_STEP :: 8
+windows_seed_end: u32 // fixed at the first op: the ids worth checking
+
+WINDOWS_SEED_STEP :: 32
+// Windows older than the payload can also have ids above the first one an op
+// names. Ids are handed out in order, so the walk stops this far past it.
+WINDOWS_SEED_AHEAD :: 1024
 
 // Commits run on more than one WindowServer thread. The table is touched for
 // a few hundred nanoseconds at a time, so the waiters spin.
@@ -88,6 +93,12 @@ windows_refresh :: proc "contextless" (id: u32) {
 	if placement_owner != nil {
 		if pid := placement_owner(server); pid > 0 {windows_table.windows[index].owner = u32(pid)}
 	}
+	// No op carries these for a window older than the payload, and tags do
+	// not say whether a window is in the stack.
+	if placement_ordered != nil {windows_table.windows[index].ordered_in = placement_ordered(server) & 1 != 0}
+	if placement_level != nil {windows_table.windows[index].level = placement_level(server)}
+	// The server's own answer replaces the one read from the tags op.
+	if placement_visible != nil {windows_table.windows[index].visible = placement_visible(server) & 1 != 0}
 	bounds := placement_bounds(server)
 	LIMIT :: 1_000_000
 	if !(bounds.w > 0 && bounds.w < LIMIT && bounds.h > 0 && bounds.h < LIMIT) {return}
@@ -102,13 +113,16 @@ windows_refresh :: proc "contextless" (id: u32) {
 }
 
 // A window made before the payload attached is in no op until its app next
-// touches it. Window ids count up, so every such window has an id below one
-// already named. Walk those ids a few at a time and take the frame of each
-// window WindowServer still has. Its visibility and its place in the stack
-// stay unknown until an op or an order names it. The caller holds the table.
+// touches it. Walk the ids around the first one named, a few per op, and take
+// from WindowServer each window it still has. Its place in the stack stays
+// unknown until an order names it. The caller holds the table.
 windows_seed_step :: proc "contextless" () {
+	if windows_seed_end == 0 {
+		if windows_newest == 0 {return}
+		windows_seed_end = windows_newest + WINDOWS_SEED_AHEAD
+	}
 	for _ in 0 ..< WINDOWS_SEED_STEP {
-		if windows_seed >= windows_newest || windows_table.count >= txn.CAP {return}
+		if windows_seed >= windows_seed_end || windows_table.count >= txn.CAP {return}
 		windows_seed += 1
 		if txn.wire_find(&windows_table, windows_seed) >= 0 {continue}
 		if placement_lookup(windows_seed) == nil {continue}
@@ -164,13 +178,14 @@ windows_answer :: proc "contextless" (index, part: u64) -> (status: i32, data0, 
 	if part == 0 {
 		return 0, u64(windows_table.count), u64(windows_read) << 32 | u64(windows_unread)
 	}
-	if part > 4 || index >= u64(windows_table.count) {return 1, 0, 0}
+	if part > 5 || index >= u64(windows_table.count) {return 1, 0, 0}
 	window := windows_table.windows[index]
 	flags: u32
 	if window.placed {flags |= gate.GATE_WINDOW_PLACED}
 	if window.shaped {flags |= gate.GATE_WINDOW_SHAPED}
 	if window.visible {flags |= gate.GATE_WINDOW_VISIBLE}
 	if window.miniaturized {flags |= gate.GATE_WINDOW_MINIATURIZED}
+	if window.ordered_in {flags |= gate.GATE_WINDOW_ORDERED_IN}
 	if depth := txn.wire_stack_index(&windows_table, window.id); depth >= 0 {
 		flags |= gate.GATE_WINDOW_ORDERED | u32(depth) << gate.GATE_WINDOW_STACK_SHIFT
 	}
@@ -181,5 +196,6 @@ windows_answer :: proc "contextless" (index, part: u64) -> (status: i32, data0, 
 	}
 	if part == 3 {return 0, data0, u64(window.parent)}
 	if part == 4 {return 0, data0, u64(window.owner)}
+	if part == 5 {return 0, data0, u64(transmute(u32)window.level)}
 	return 0, data0, gate.placement_pack(window.w, window.h)
 }

@@ -28,12 +28,14 @@ The payload already runs a private copy of the transaction dispatch table with a
 - Windows also move with no op: a drag, a direct server call, Shoji's own placement. After each watched op the payload takes that window's frame from `WSCurrentUntransformedWindowBounds`, and the frame of one other table slot in turn.
 - No op says a window ended. A window `window_by_id` no longer returns leaves the table at its next check.
 - Orders that reach the server another way are taken from the ordering hook, before the order runs. Shoji's own ring windows had no frame and a drifting place in the stack until both feeds were used.
-- A window made before the payload attached is in no op until its app touches it. Window ids count up, so the payload walks the ids below the highest one named, eight per op, and takes the frame of each window that exists. Its visibility and stack place stay unknown until an op or an order names it.
+- A window made before the payload attached is in no op until its app touches it. The payload attaches when the daemon starts, after login, so on a normal boot that is every restored app. Window ids are handed out in order: from the first op on, the payload walks the ids from 1 to 1024 past the first one named, 32 per op, and takes each window that exists. Nothing is walked until one op arrives.
+- The tags op does not say whether a window is on screen. Asked of the server instead, on every check: `CGXWindowIsOrderedIn`, `CGXWindowIsVisible` and `WSWindowGetLevel`. Each reads one field whose offset or bit differs between 26A434 and 26B123, so the functions are called and no offset is kept. Ordered in, visible and level 0 is the set `CGWindowListCopyWindowInfo` returns on screen at layer 0; ordered in alone also holds six full-screen windows of the server, the Dock and others that it leaves out.
+- A window older than the payload has no place in the table's stack until an order names it.
 - The owner is asked of the server, not taken from the commit: the Dock and the WindowManager also send ops for other apps' windows. `WSWindowGetOwningPID` reads the window's owner connection (`CGXWindow + 0x30`) and that connection's pid (`CGXConnection + 0x268`, the same field in 26A434 and 26B123). It is the fourth helper in the spelunker profile and in `Build_Target.placement_helpers`, checked by its first four words like the others.
 
 ## Reading the table
 
-Gate command 19 (`Windows`), feature bit 4. `arg1` 0 answers the count and `read << 32 | unread`; 1 answers `id | flags << 32` and the packed origin; 2 the packed size; 3 the parent id; 4 the owner pid. `shoji -m debug ws windows` prints it.
+Gate command 19 (`Windows`), feature bit 4. `arg1` 0 answers the count and `read << 32 | unread`; 1 answers `id | flags << 32` and the packed origin; 2 the packed size; 3 the parent id; 4 the owner pid; 5 the level. Flag 32 is ordered in. `shoji -m debug ws windows` prints it.
 
 ## Results
 
@@ -75,3 +77,16 @@ The daemon stages up to 16 orders over the gate (`OrderAdd` 20, `OrderArm` 21, `
 The table's stack agreed with CGWindowList at the end, every frame and pid still matched, and WindowServer stayed up with no new crash report.
 
 Not looked at: what the owning app believes after its window is ordered out this way (AppKit was not told), ordering across Spaces, and the `flag` argument, which is passed on as the marker's order had it.
+
+## Against the manager
+
+`shoji -m debug ws coverage` sorts every table window that is ordered in, visible, at level 0, not miniaturized, not a follower, not the daemon's own and at least 64 pt on each side: the manager holds the same frame, another frame, or has no record of it. The last group is the windows Shoji does not control.
+
+Guest 26A434 after a reboot, apps restored at login before the payload attached, then Terminal and TextEdit activated:
+
+| check | result |
+| --- | --- |
+| table windows ordered in, visible, level 0 | the same 14 ids as CGWindowList layer 0 |
+| frames and owner pids | 14 of 14 equal |
+| coverage | 6 agree, 0 differ, 0 unknown |
+| stack of the windows that have one | equal |
