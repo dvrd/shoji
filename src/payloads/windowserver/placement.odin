@@ -11,10 +11,12 @@ Placement_Rect :: struct {x, y, w, h: f64}
 Placement_Lookup :: proc "c" (wid: u32) -> rawptr
 Placement_Bounds :: proc "c" (window: rawptr) -> Placement_Rect
 Placement_Move :: proc "c" (connection, window, options: rawptr, dx, dy: f64)
+Placement_Owner :: proc "c" (window: rawptr) -> i32
 
 placement_lookup: Placement_Lookup
 placement_bounds: Placement_Bounds
 placement_move: Placement_Move
+placement_owner: Placement_Owner
 placement_generation: u32
 placement_x, placement_y: i32
 placement_complete: u32
@@ -44,6 +46,7 @@ verify_placement_helpers :: proc(slide: u64) -> bool {
 	placement_lookup = transmute(Placement_Lookup)uintptr(helpers[0].unslid + slide)
 	placement_bounds = transmute(Placement_Bounds)uintptr(helpers[1].unslid + slide)
 	placement_move = transmute(Placement_Move)uintptr(helpers[2].unslid + slide)
+	placement_owner = transmute(Placement_Owner)uintptr(helpers[3].unslid + slide)
 	return true
 }
 

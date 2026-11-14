@@ -50,11 +50,20 @@ Gate_Command :: enum u32 {
 	// arg1 3: the same data0, the window it is placed against in data1 (0: none).
 	// Status 1: no window at that index, or an unknown arg1.
 	Windows = 19,
+	// Order windows of any app on the server's ordering thread.
+	// OrderAdd: arg0 window (0 forgets the plan), arg1 order_pack(operation,
+	// relative). OrderArm: arg0 the trigger window; data1 the generation.
+	// OrderStatus: data0 generation, data1 orders asked for; status 6 while
+	// armed, 8 with no plan, else what the server's ordering returned.
+	OrderAdd = 20,
+	OrderArm = 21,
+	OrderStatus = 22,
 }
 
 GATE_FEATURE_LAYOUT_SUBMIT :: u64(1)
 GATE_FEATURE_PRESENT :: u64(2)
 GATE_FEATURE_WINDOWS :: u64(4)
+GATE_FEATURE_ORDER :: u64(8)
 // Windows flags, above the 32-bit window id in data0.
 GATE_WINDOW_PLACED :: u32(1)
 GATE_WINDOW_SHAPED :: u32(2)
@@ -499,7 +508,7 @@ gate_should_reclaim :: proc "contextless" (owner_pid, owner_pidversion, hello_pi
 // pidversion does not inherit it.
 gate_decide :: proc "contextless" (owner_pid, owner_pidversion: ^u32, audit_ok: bool, pid, pidversion, version, command: u32) -> i32 {
 	if !audit_ok || pid == 0 {return 4}
-	if version != GATE_VERSION || command < 1 || command > u32(Gate_Command.Windows) {return 1}
+	if version != GATE_VERSION || command < 1 || command > u32(Gate_Command.OrderStatus) {return 1}
 	if command == u32(Gate_Command.Hello) {
 		if owner_pid^ == 0 {
 			owner_pid^ = pid

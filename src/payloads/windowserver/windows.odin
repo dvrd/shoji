@@ -83,6 +83,11 @@ windows_refresh :: proc "contextless" (id: u32) {
 		txn.wire_remove(&windows_table, id)
 		return
 	}
+	// The owner is asked of the server, not taken from the commit: the Dock
+	// and the WindowManager also send ops for windows of other apps.
+	if placement_owner != nil {
+		if pid := placement_owner(server); pid > 0 {windows_table.windows[index].owner = u32(pid)}
+	}
 	bounds := placement_bounds(server)
 	LIMIT :: 1_000_000
 	if !(bounds.w > 0 && bounds.w < LIMIT && bounds.h > 0 && bounds.h < LIMIT) {return}
@@ -159,7 +164,7 @@ windows_answer :: proc "contextless" (index, part: u64) -> (status: i32, data0, 
 	if part == 0 {
 		return 0, u64(windows_table.count), u64(windows_read) << 32 | u64(windows_unread)
 	}
-	if part > 3 || index >= u64(windows_table.count) {return 1, 0, 0}
+	if part > 4 || index >= u64(windows_table.count) {return 1, 0, 0}
 	window := windows_table.windows[index]
 	flags: u32
 	if window.placed {flags |= gate.GATE_WINDOW_PLACED}
@@ -175,5 +180,6 @@ windows_answer :: proc "contextless" (index, part: u64) -> (status: i32, data0, 
 		return 0, data0, gate.placement_pack(x, y)
 	}
 	if part == 3 {return 0, data0, u64(window.parent)}
+	if part == 4 {return 0, data0, u64(window.owner)}
 	return 0, data0, gate.placement_pack(window.w, window.h)
 }

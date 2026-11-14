@@ -25,8 +25,9 @@ Build_Target :: struct {
 	dispatch_site_words:   [2]u32,
 	// The dispatcher bounds ops with `cmp w8 (op - 1), #(limit - 1)`.
 	dispatch_op_limit:     u64,
-	// window_by_id, WSCurrentUntransformedWindowBounds, WSMoveWindowWithGroupByOffset.
-	placement_helpers:     [3]Placement_Helper,
+	// window_by_id, WSCurrentUntransformedWindowBounds,
+	// WSMoveWindowWithGroupByOffset, WSWindowGetOwningPID: the model's helpers.
+	placement_helpers:     [4]Placement_Helper,
 }
 
 // Every build one release supports; selected at runtime by OS build (daemon,
@@ -48,6 +49,7 @@ BUILD_TARGETS :: [?]Build_Target {
 			{0x1829ef0e4, {0x34000160, 0x903439c8, 0xf9422d08, 0xb4000108}},
 			{0x182932620, {0xd02ec188, 0xf9471508, 0x6d400500, 0x6d410d02}},
 			{0x182937680, {0xd503237f, 0xd10203ff, 0x6d0323e9, 0xa9045ff8}},
+			{0x182a05088, {0xd503237f, 0xd100c3ff, 0xa9014ff4, 0xa9027bfd}},
 		},
 	},
 	{
@@ -65,6 +67,7 @@ BUILD_TARGETS :: [?]Build_Target {
 			{0x1873e91c8, {0x34000160, 0x902e8d48, 0xf942d508, 0xb4000108}},
 			{0x18732e534, {0xf02c7408, 0xf944c908, 0x6d400500, 0x6d410d02}},
 			{0x187333594, {0xd503237f, 0xd10203ff, 0x6d0323e9, 0xa9045ff8}},
+			{0x1873ff318, {0xd503237f, 0xd100c3ff, 0xa9014ff4, 0xa9027bfd}},
 		},
 	},
 }

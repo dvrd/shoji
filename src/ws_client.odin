@@ -727,6 +727,56 @@ ws_layout_run :: proc(
 	return false
 }
 
+Ws_Order_Item :: gate.Order_Item
+
+// Order windows of any app inside WindowServer: stage the plan, order the
+// marker in so the server's ordering thread runs it, read the result.
+// status is what the server's ordering returned; handled is false when the
+// plan was refused or never ran, and nothing was ordered.
+ws_order_run :: proc(
+	a: ^Ws_Adapter,
+	items: []Ws_Order_Item,
+	marker: u32,
+	connection: i32,
+	order: Ws_Order = SLSOrderWindow,
+) -> (
+	status: i32,
+	handled: bool,
+) {
+	if a.state != .Serving || a.features & gate.GATE_FEATURE_ORDER == 0 || marker == 0 ||
+	   len(items) == 0 || len(items) > gate.ORDER_LIMIT {
+		return
+	}
+	reply, ok := ws_adapter_call(a, .OrderAdd, 0, 0)
+	if !ok || reply.status != WS_STATUS_OK {return}
+	for item in items {
+		reply, ok = ws_adapter_call(a, .OrderAdd, u64(item.wid), gate.order_pack(item.operation, item.relative))
+		if !ok || reply.status != WS_STATUS_OK {return}
+	}
+	reply, ok = ws_adapter_call(a, .OrderArm, u64(marker), 0)
+	if !ok || reply.status != WS_STATUS_OK {return}
+	generation := reply.data1
+	order(connection, marker, 1, 0)
+	order(connection, marker, 0, 0)
+	reply, ok = ws_adapter_call(a, .OrderStatus, 0, 0)
+	if ok && reply.data0 == generation && reply.status != WS_STATUS_BUSY && reply.data1 == u64(len(items)) {
+		return reply.status, true
+	}
+	// Not run: withdraw it so a later order-in of the marker cannot fire it.
+	if ok {ws_adapter_call(a, .OrderAdd, 0, 0)}
+	return reply.status, false
+}
+
+// Daemon side of `debug ws order`.
+ws_order_debug :: proc(user: rawptr, window: u32, operation: i32, relative: u32) -> string {
+	state := (^State)(user)
+	a := &state.ws
+	marker := ws_marker(a, state.connection)
+	if marker == 0 {return "no marker window"}
+	status, handled := ws_order_run(a, {{window, operation, relative}}, marker, state.connection)
+	return fmt.tprintf("order window=%d operation=%d relative=%d handled=%v status=%d", window, operation, relative, handled, status)
+}
+
 // C2: after a raise whose native status was an error, wait briefly for the
 // ordering receipt bound to `generation`. Fired → the window was ordered in.
 ws_receipt_wait :: proc(a: ^Ws_Adapter, generation: u32, timeout: time.Duration) -> bool {
@@ -817,6 +867,7 @@ Ws_Window :: struct {
 	x, y, w, h: i32,
 	flags:      u32,
 	parent:     u32,
+	owner:      u32, // pid of the owning app; 0 when the payload does not report it
 }
 
 // One window of the payload's table. ok is false past the last window, on a
@@ -833,6 +884,10 @@ ws_window_at :: proc(a: ^Ws_Adapter, index: int) -> (window: Ws_Window, ok: bool
 	if parent, parent_ok := ws_adapter_call(a, .Windows, u64(index), 3);
 	   parent_ok && parent.status == WS_STATUS_OK && parent.data0 == place.data0 {
 		window.parent = u32(parent.data1)
+	}
+	if owner, owner_ok := ws_adapter_call(a, .Windows, u64(index), 4);
+	   owner_ok && owner.status == WS_STATUS_OK && owner.data0 == place.data0 {
+		window.owner = u32(owner.data1)
 	}
 	return window, true
 }
@@ -855,6 +910,7 @@ ws_windows :: proc(user: rawptr) -> string {
 		if window.flags & gate.GATE_WINDOW_VISIBLE != 0 {strings.write_string(&b, " visible")}
 		if window.flags & gate.GATE_WINDOW_MINIATURIZED != 0 {strings.write_string(&b, " miniaturized")}
 		if window.parent != 0 {fmt.sbprintf(&b, " on %d", window.parent)}
+		if window.owner != 0 {fmt.sbprintf(&b, " pid %d", window.owner)}
 		if window.flags & gate.GATE_WINDOW_ORDERED != 0 {
 			fmt.sbprintf(&b, " z %d", window.flags >> gate.GATE_WINDOW_STACK_SHIFT)
 		}
@@ -1067,6 +1123,7 @@ ws_attach_receive :: proc(r: ^Ws_Attach_Runtime) -> bool {
 	r.manager.layout_batch = ws_layout_batch
 	r.manager.ws_debug = ws_debug
 	r.manager.ws_windows = ws_windows
+	r.manager.ws_order = ws_order_debug
 	r.state = .Serving
 	health.bounded_set(&r.cause, "")
 	return true

@@ -178,7 +178,7 @@ gate_reply_capabilities :: proc(buffer: ^Gate_Buffer, command: u32) {
 	ops := gate.GATED_OPS
 	n, ok := gate.gate_pack_capabilities(
 		buffer[:], reply_right, command, 0,
-		gate.GATE_FEATURE_LAYOUT_SUBMIT | gate.GATE_FEATURE_PRESENT | gate.GATE_FEATURE_WINDOWS, gate.LAYOUT_LIMIT,
+		gate.GATE_FEATURE_LAYOUT_SUBMIT | gate.GATE_FEATURE_PRESENT | gate.GATE_FEATURE_WINDOWS | gate.GATE_FEATURE_ORDER, gate.LAYOUT_LIMIT,
 		gate_target.ordering_image_uuid, ops[:],
 	)
 	if !ok {return}
@@ -375,6 +375,26 @@ gate_handle_message :: proc(buffer: ^Gate_Buffer) {
 	case .Windows:
 		status, data0, data1 := windows_answer(arg0, arg1)
 		gate_reply(buffer, command, status, data0, data1)
+	case .OrderAdd:
+		if arg0 == 0 {
+			gate_reply(buffer, command, gate.order_clear(&order_plan) ? 0 : 6, 0, 0)
+			return
+		}
+		operation, relative := gate.order_unpack(arg1)
+		if !gate.order_add(&order_plan, arg0, operation, relative) {gate_reply(buffer, command, 1, 0, 0); return}
+		gate_reply(buffer, command, 0, u64(order_plan.count), arg0)
+	case .OrderArm:
+		if !gate.order_arm(&order_plan, arg0) {gate_reply(buffer, command, 1, 0, 0); return}
+		gate_reply(buffer, command, 0, arg0, u64(order_plan.generation))
+	case .OrderStatus:
+		state := intrinsics.atomic_load_explicit(&order_plan.state, .Acquire)
+		if order_plan.generation == 0 {
+			gate_reply(buffer, command, 8, 0, 0)
+		} else if state != u32(gate.Order_State.Idle) || order_done != order_plan.generation {
+			gate_reply(buffer, command, state == u32(gate.Order_State.Idle) ? 8 : 6, u64(order_plan.generation), 0)
+		} else {
+			gate_reply(buffer, command, order_result, u64(order_plan.generation), u64(order_applied))
+		}
 	case .Dump:
 		write_dump()
 		gate_reply(buffer, command, 0, intrinsics.atomic_load_explicit(&observer_calls, .Acquire), 0)
@@ -863,6 +883,9 @@ ordering_observer :: proc "c" (connection: rawptr, ids: [^]u32, operations: [^]i
 	}
 	result := observer_original(connection, ids, operations, relative, count, flag)
 	windows_settle(count > 0 && ids != nil ? ids[0] : 0)
+	if count > 0 && ids != nil && operations != nil && operations[0] == 1 && gate.order_claim(&order_plan, ids[0]) {
+		apply_server_order(connection, flag)
+	}
 	if held != 0 {gate.hold_finish(&hold)}
 	after := mach_absolute_time()
 	// The receipt fires on the forwarded order-in, never delaying it.

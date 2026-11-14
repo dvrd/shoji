@@ -417,6 +417,41 @@ windowserver_gate_mach_round_trip_reports_this_process :: proc(t: ^testing.T) {
 }
 
 @(test)
+windowserver_order_plan_is_validated_and_runs_once :: proc(t: ^testing.T) {
+	plan: gate.Order_Plan
+	testing.expect(t, !gate.order_arm(&plan, 99))
+	testing.expect(t, !gate.order_add(&plan, 0, 1, 0))
+	testing.expect(t, !gate.order_add(&plan, 42, 2, 0))
+	testing.expect(t, !gate.order_add(&plan, 42, -2, 0))
+	testing.expect(t, !gate.order_add(&plan, 42, 1, 42))
+	testing.expect(t, gate.order_add(&plan, 42, 1, 0))
+	testing.expect(t, !gate.order_add(&plan, 42, 0, 0))
+	testing.expect(t, gate.order_add(&plan, 43, -1, 42))
+	testing.expect(t, !gate.order_arm(&plan, 0))
+	testing.expect(t, !gate.order_arm(&plan, 42)) // the trigger is one of the items
+	testing.expect(t, !gate.order_claim(&plan, 99)) // not armed yet
+	testing.expect(t, gate.order_arm(&plan, 99))
+	testing.expect_value(t, plan.generation, u32(1))
+	testing.expect(t, !gate.order_add(&plan, 44, 0, 0)) // armed plans do not grow
+	testing.expect(t, !gate.order_claim(&plan, 42))
+	testing.expect(t, gate.order_claim(&plan, 99))
+	testing.expect(t, !gate.order_claim(&plan, 99))
+	testing.expect(t, !gate.order_clear(&plan)) // the server thread has it
+	gate.order_finish(&plan)
+	testing.expect(t, !gate.order_claim(&plan, 99))
+	testing.expect(t, gate.order_clear(&plan))
+	testing.expect_value(t, plan.count, u32(0))
+	for index in 0 ..< gate.ORDER_LIMIT {testing.expect(t, gate.order_add(&plan, u64(100 + index), 0, 0))}
+	testing.expect(t, !gate.order_add(&plan, 200, 0, 0))
+	testing.expect(t, gate.order_arm(&plan, 99))
+	testing.expect(t, gate.order_clear(&plan)) // an armed plan can be withdrawn
+	testing.expect(t, !gate.order_claim(&plan, 99))
+	operation, relative := gate.order_unpack(gate.order_pack(-1, 77))
+	testing.expect_value(t, operation, i32(-1))
+	testing.expect_value(t, relative, u32(77))
+}
+
+@(test)
 windowserver_layout_plan_is_bounded_sealed_and_validated :: proc(t: ^testing.T) {
 	plan: gate.Layout_Plan
 	testing.expect(t, !gate.layout_add(&plan, 42, 100, 450))
@@ -591,7 +626,7 @@ gate_space_apply_is_owner_only_and_bounds_the_command_set :: proc(t: ^testing.T)
 	testing.expect_value(t, gate.gate_decide(&pid, &version, true, 10, 3, gate.GATE_VERSION, u32(gate.Gate_Command.SpaceApply)), i32(0))
 	testing.expect_value(t, gate.gate_decide(&pid, &version, true, 11, 3, gate.GATE_VERSION, u32(gate.Gate_Command.SpaceApply)), i32(4))
 	testing.expect_value(t, gate.gate_decide(&pid, &version, true, 10, 3, gate.GATE_VERSION, u32(gate.Gate_Command.PresentApply)), i32(0))
-	testing.expect_value(t, gate.gate_decide(&pid, &version, true, 10, 3, gate.GATE_VERSION, u32(gate.Gate_Command.Windows) + 1), i32(1))
+	testing.expect_value(t, gate.gate_decide(&pid, &version, true, 10, 3, gate.GATE_VERSION, u32(gate.Gate_Command.OrderStatus) + 1), i32(1))
 }
 
 @(test)
@@ -744,7 +779,7 @@ gate_accepts_capabilities_and_submit_from_the_owner :: proc(t: ^testing.T) {
 		testing.expect_value(t, gate.gate_decide(&pid, &version, true, 10, 3, gate.GATE_VERSION, u32(command)), i32(0))
 		testing.expect_value(t, gate.gate_decide(&pid, &version, true, 11, 3, gate.GATE_VERSION, u32(command)), i32(4))
 	}
-	testing.expect_value(t, gate.gate_decide(&pid, &version, true, 10, 3, gate.GATE_VERSION, u32(gate.Gate_Command.Windows) + 1), i32(1))
+	testing.expect_value(t, gate.gate_decide(&pid, &version, true, 10, 3, gate.GATE_VERSION, u32(gate.Gate_Command.OrderStatus) + 1), i32(1))
 }
 
 @(test)
