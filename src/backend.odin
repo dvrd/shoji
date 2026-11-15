@@ -845,6 +845,19 @@ running_application_name :: proc(pid: i32) -> string {
 	return objc_text(intrinsics.objc_send(^objc.Object, running, "localizedName"))
 }
 
+// True for a process that runs as an application with a Dock or accessory
+// presence: Accessibility lists its windows, if not at once.
+running_application_listed :: proc(pid: i32) -> bool {
+	running := intrinsics.objc_send(
+		^objc.Object,
+		Running_Application,
+		"runningApplicationWithProcessIdentifier:",
+		pid,
+	)
+	// NSApplicationActivationPolicyProhibited is 2.
+	return running != nil && intrinsics.objc_send(int, running, "activationPolicy") != 2
+}
+
 // What the server can do for a window Accessibility does not list: place it
 // and bring it to the front. Its size is the app's own.
 perform_server_held :: proc(state: ^State, w: ^Window, action: Action) -> string {

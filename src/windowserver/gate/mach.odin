@@ -55,6 +55,7 @@ Gate_Command :: enum u32 {
 	// arg1 9: the arg0-th window on screen as an app window (ordered in,
 	// visible, level 0, not miniaturized, no parent): data0 as above, data1
 	// its index for the other parts. Status 1 past the last one.
+	// arg1 10: data0 counts the times a window came on or went off screen.
 	// Status 1: no window at that index, or an unknown arg1.
 	Windows = 19,
 	// Order windows of any app on the server's ordering thread.

@@ -1017,6 +1017,8 @@ ws_coverage_report :: proc(user: rawptr) -> string {
 }
 
 WS_WATCH_INTERVAL :: 3 * time.Second
+WS_WATCH_POLL :: 250 * time.Millisecond
+WS_WATCH_FOLLOW :: 300 * time.Millisecond
 WS_WATCH_START :: 10 * time.Second
 WS_WATCH_LIMIT :: 16
 // Looks in a row before a window is taken in. An app Accessibility observes
@@ -1028,6 +1030,8 @@ WS_WATCH_LOOKS_OBSERVED :: 6
 // daemon runs.
 Ws_Watch :: struct {
 	next:       time.Time,
+	poll:       time.Time,
+	changes:    u32, // the payload's count at the last poll
 	seen:       [WS_WATCH_LIMIT]u32,
 	looks:      [WS_WATCH_LIMIT]u8,
 	seen_count: int,
@@ -1149,6 +1153,17 @@ ws_watch_tick :: proc(w: ^Ws_Watch, state: ^State, now: time.Time) {
 		w.next = time.time_add(now, WS_WATCH_START)
 		return
 	}
+	// One cheap call says whether a window came on or went off screen; a
+	// look then follows at once instead of at the next interval.
+	if a := &state.ws;
+	   a.state == .Serving && a.features & gate.GATE_FEATURE_WINDOWS != 0 && time.diff(now, w.poll) <= 0 {
+		w.poll = time.time_add(now, WS_WATCH_POLL)
+		if reply, ok := ws_adapter_call(a, .Windows, 0, 10);
+		   ok && reply.status == WS_STATUS_OK && u32(reply.data0) != w.changes {
+			w.changes = u32(reply.data0)
+			w.next = now
+		}
+	}
 	if time.diff(now, w.next) > 0 {return}
 	w.next = time.time_add(now, WS_WATCH_INTERVAL)
 	// A look orders the marker window; leave the server alone mid-motion.
@@ -1160,7 +1175,12 @@ ws_watch_tick :: proc(w: ^Ws_Watch, state: ^State, now: time.Time) {
 	observed: [WS_WATCH_LIMIT]bool
 	for window, index in windows[:count] {
 		ids[index] = window.id
+		// A newly launched app is not observed yet, and its window is on
+		// screen before Accessibility lists it.
 		_, observed[index] = state.applications[i32(window.owner)]
+		observed[index] ||= running_application_listed(i32(window.owner))
+		// Accessibility will never list this one: do not wait an interval to be sure.
+		if !observed[index] {w.next = time.time_add(now, WS_WATCH_FOLLOW)}
 	}
 	for id in confirmed[:ws_watch_confirm(w, ids[:count], observed[:count], confirmed[:])] {
 		for window in windows[:count] {

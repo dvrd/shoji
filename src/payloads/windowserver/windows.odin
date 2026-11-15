@@ -20,6 +20,11 @@ windows_seed: u32 // ids up to here were checked for windows older than the payl
 windows_seed_end: u32 // fixed at the first op: the ids worth checking
 windows_sweep: u32 // set over the gate: check every slot at the next op or order
 windows_sweeps: u32 // sweeps carried out
+windows_changes: u32 // times a window came on or went off screen, or ended
+windows_pending: int // next slot checked for a window still waiting to turn visible
+
+WINDOWS_PENDING_SLOTS :: 64
+WINDOWS_PENDING_CHECKS :: 8
 
 WINDOWS_SEED_STEP :: 32
 // Windows older than the payload can also have ids above the first one an op
@@ -88,7 +93,16 @@ windows_refresh :: proc "contextless" (id: u32) {
 	server := placement_lookup(id)
 	if server == nil {
 		txn.wire_remove(&windows_table, id)
+		windows_changes += 1
 		return
+	}
+	was := windows_table.windows[index]
+	defer {
+		now := windows_table.windows[index]
+		if now.id == was.id &&
+		   (now.ordered_in != was.ordered_in || now.visible != was.visible || now.level != was.level || now.attached != was.attached) {
+			windows_changes += 1
+		}
 	}
 	// The owner is asked of the server, not taken from the commit: the Dock
 	// and the WindowManager also send ops for windows of other apps.
@@ -154,6 +168,18 @@ windows_settle :: proc "contextless" (window: u32) {
 		windows_probe = (windows_probe + 1) % windows_table.count
 		windows_refresh(windows_table.windows[windows_probe].id)
 	}
+	// A new window is ordered in first and turns visible later, with no op of
+	// its own. Keep asking about the ones in between, a few per op.
+	checks := 0
+	for _ in 0 ..< min(WINDOWS_PENDING_SLOTS, windows_table.count) {
+		windows_pending = (windows_pending + 1) % windows_table.count
+		waiting := windows_table.windows[windows_pending]
+		if !waiting.ordered_in || waiting.visible {continue}
+		windows_refresh(waiting.id)
+		if windows_table.count == 0 {break}
+		checks += 1
+		if checks >= WINDOWS_PENDING_CHECKS {break}
+	}
 	windows_seed_step()
 	windows_release()
 }
@@ -187,6 +213,7 @@ windows_shim_impl :: proc "c" (ctx: rawptr, op: u64) -> u64 {
 windows_answer :: proc "contextless" (index, part: u64) -> (status: i32, data0, data1: u64) {
 	windows_acquire()
 	defer windows_release()
+	if part == 10 {return 0, u64(windows_changes), u64(windows_sweeps)}
 	if part == 6 || part == 7 {
 		if part == 6 {intrinsics.atomic_store_explicit(&windows_sweep, 1, .Release)}
 		return 0, u64(windows_table.count), u64(windows_sweeps)

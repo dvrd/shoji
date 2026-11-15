@@ -128,4 +128,8 @@ Guest 26A434, that window at 500 400 400 300:
 | its process ends | gone from the manager; 19 agree |
 | `debug ws order W back`, `out`, `front` (before it was held) | last of 21, not on screen, first |
 
+How soon: the payload counts each time a window comes on or goes off screen (`Windows` part 10) and rechecks, at every op, the windows that are ordered in and not yet visible. The daemon reads the count every 250 ms and looks at once when it moves; a candidate whose process is not a running application gets its second look 300 ms later. Three runs: held 0.48, 0.60 and 0.57 s after the window was ordered in. Before this it took up to 6 s.
+
+A process that is a running application with a Dock or accessory presence waits the six looks, observed yet or not. Without that, the system's `universalAccessAuthWarn` dialog was held half a second after it appeared and handed back when Accessibility listed it. Calculator, Dictionary and Stickies quit and reopened: none held.
+
 So a window outside AX can still be found, placed, stacked and hidden. It cannot be resized from the server: no helper for that is in the profile, and the app draws its own size.
