@@ -132,4 +132,6 @@ How soon: the payload counts each time a window comes on or goes off screen (`Wi
 
 A process that is a running application with a Dock or accessory presence waits the six looks, observed yet or not. Without that, the system's `universalAccessAuthWarn` dialog was held half a second after it appeared and handed back when Accessibility listed it. Calculator, Dictionary and Stickies quit and reopened: none held.
 
+Focus on a held window is stacking only. After `window --focus W` the window was first in CGWindowList, and the manager's focused window was still TextEdit's: the test process is not an application that can become active, so the keyboard stays where it was.
+
 So a window outside AX can still be found, placed, stacked and hidden. It cannot be resized from the server: no helper for that is in the profile, and the app draws its own size.
