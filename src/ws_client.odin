@@ -869,6 +869,7 @@ Ws_Window :: struct {
 	parent:     u32,
 	owner:      u32, // pid of the owning app; 0 when the payload does not report it
 	level:      i32, // 0 for an ordinary app window
+	attached:   u32, // the server's parent window: a sheet or panel moves with it
 }
 
 // One window of the payload's table. ok is false past the last window, on a
@@ -894,20 +895,40 @@ ws_window_at :: proc(a: ^Ws_Adapter, index: int) -> (window: Ws_Window, ok: bool
 	   level_ok && level.status == WS_STATUS_OK && level.data0 == place.data0 {
 		window.level = transmute(i32)u32(level.data1)
 	}
+	if attached, attached_ok := ws_adapter_call(a, .Windows, u64(index), 8);
+	   attached_ok && attached.status == WS_STATUS_OK && attached.data0 == place.data0 {
+		window.attached = u32(attached.data1)
+	}
 	return window, true
+}
+
+// Bring the whole table in line with WindowServer before reading it: ask for
+// a full pass and order the marker, whose order-in runs the pass on the
+// server's thread. False when the pass did not run; the table is then as
+// fresh as the last op that touched each window.
+ws_windows_sync :: proc(a: ^Ws_Adapter, marker: u32, connection: i32, order: Ws_Order = SLSOrderWindow) -> bool {
+	if a.state != .Serving || a.features & gate.GATE_FEATURE_WINDOWS == 0 || marker == 0 {return false}
+	before, ok := ws_adapter_call(a, .Windows, 0, 6)
+	if !ok || before.status != WS_STATUS_OK {return false}
+	order(connection, marker, 1, 0)
+	order(connection, marker, 0, 0)
+	after, after_ok := ws_adapter_call(a, .Windows, 0, 7)
+	return after_ok && after.status == WS_STATUS_OK && u32(after.data1) != u32(before.data1)
 }
 
 // Daemon side of `debug ws windows`: the table the payload reads from every
 // app's transactions, one window per line.
 ws_windows :: proc(user: rawptr) -> string {
-	a := &(^State)(user).ws
+	state := (^State)(user)
+	a := &state.ws
 	if a.state != .Serving || a.features & gate.GATE_FEATURE_WINDOWS == 0 {
 		return "window table not available from this payload"
 	}
+	synced := ws_windows_sync(a, ws_marker(a, state.connection), state.connection)
 	total, ok := ws_adapter_call(a, .Windows, 0, 0)
 	if !ok || total.status != WS_STATUS_OK {return "window table unavailable"}
 	b := strings.builder_make(context.temp_allocator)
-	fmt.sbprintf(&b, "windows=%d read=%d unread=%d", total.data0, total.data1 >> 32, u32(total.data1))
+	fmt.sbprintf(&b, "windows=%d read=%d unread=%d synced=%v", total.data0, total.data1 >> 32, u32(total.data1), synced)
 	for index in 0 ..< int(total.data0) {
 		window, found := ws_window_at(a, index)
 		if !found {continue}
@@ -918,6 +939,7 @@ ws_windows :: proc(user: rawptr) -> string {
 		if window.owner != 0 {fmt.sbprintf(&b, " pid %d", window.owner)}
 		if window.flags & gate.GATE_WINDOW_ORDERED_IN != 0 {strings.write_string(&b, " in")}
 		if window.level != 0 {fmt.sbprintf(&b, " level %d", window.level)}
+		if window.attached != 0 {fmt.sbprintf(&b, " under %d", window.attached)}
 		if window.flags & gate.GATE_WINDOW_ORDERED != 0 {
 			fmt.sbprintf(&b, " z %d", window.flags >> gate.GATE_WINDOW_STACK_SHIFT)
 		}
@@ -927,6 +949,7 @@ ws_windows :: proc(user: rawptr) -> string {
 
 Ws_Coverage :: enum {
 	Skipped, // not an app window on screen, or one of the daemon's own
+	Attached, // a sheet or panel: the server moves it with its parent window
 	Agrees, // the manager knows it and holds the server's frame
 	Differs, // the manager knows it with another frame
 	Unknown, // on screen and the manager has no record of it
@@ -942,7 +965,7 @@ ws_coverage :: proc(window: Ws_Window, self: u32, known: bool, frame: Rect) -> W
 	if window.flags & shown != shown || window.flags & gate.GATE_WINDOW_MINIATURIZED != 0 || window.level != 0 {return .Skipped}
 	if window.owner == 0 || window.owner == self || window.parent != 0 {return .Skipped}
 	if window.w < WS_COVERAGE_MIN_SIZE || window.h < WS_COVERAGE_MIN_SIZE {return .Skipped}
-	if !known {return .Unknown}
+	if !known {return window.attached != 0 ? .Attached : .Unknown}
 	same :=
 		i32(math.round(frame.x)) == window.x &&
 		i32(math.round(frame.y)) == window.y &&
@@ -960,6 +983,7 @@ ws_coverage_report :: proc(user: rawptr) -> string {
 	if a.state != .Serving || a.features & gate.GATE_FEATURE_WINDOWS == 0 {
 		return "window table not available from this payload"
 	}
+	synced := ws_windows_sync(a, ws_marker(a, state.connection), state.connection)
 	total, ok := ws_adapter_call(a, .Windows, 0, 0)
 	if !ok || total.status != WS_STATUS_OK {return "window table unavailable"}
 	counts: [Ws_Coverage]int
@@ -971,14 +995,14 @@ ws_coverage_report :: proc(user: rawptr) -> string {
 		frame := known == nil ? Rect{} : known.frame
 		coverage := ws_coverage(window, u32(getpid()), known != nil, frame)
 		counts[coverage] += 1
-		if coverage == .Skipped || coverage == .Agrees {continue}
+		if coverage == .Skipped || coverage == .Agrees || coverage == .Attached {continue}
 		fmt.sbprintf(&rows, "\n%s %d pid %d server %d %d %d %d", coverage == .Unknown ? "unknown" : "differs", window.id, window.owner, window.x, window.y, window.w, window.h)
 		if known != nil {
 			fmt.sbprintf(&rows, " manager %.0f %.0f %.0f %.0f", known.frame.x, known.frame.y, known.frame.w, known.frame.h)
 			if !managed(known) {strings.write_string(&rows, " unmanaged")}
 		}
 	}
-	return fmt.tprintf("coverage agrees=%d differs=%d unknown=%d skipped=%d%s", counts[.Agrees], counts[.Differs], counts[.Unknown], counts[.Skipped], strings.to_string(rows))
+	return fmt.tprintf("coverage agrees=%d differs=%d unknown=%d attached=%d skipped=%d synced=%v%s", counts[.Agrees], counts[.Differs], counts[.Unknown], counts[.Attached], counts[.Skipped], synced, strings.to_string(rows))
 }
 
 // Daemon side of the WindowServer gate. `config windowserver_gate on`

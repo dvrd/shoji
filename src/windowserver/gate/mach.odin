@@ -49,6 +49,9 @@ Gate_Command :: enum u32 {
 	// arg1 2: the same data0, packed width/height in data1.
 	// arg1 3: the same data0, the window it is placed against in data1 (0: none).
 	// arg1 4: the same data0, the owner's pid. arg1 5: the window level.
+	// arg1 6: check every window against the server at the next op or order;
+	// data1 the passes done so far. arg1 7: only that count.
+	// arg1 8: window arg0's id | flags<<32, the server's parent window in data1.
 	// Status 1: no window at that index, or an unknown arg1.
 	Windows = 19,
 	// Order windows of any app on the server's ordering thread.

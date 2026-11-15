@@ -583,6 +583,10 @@ ws_coverage_sorts_table_windows_against_the_manager :: proc(t: ^testing.T) {
 	testing.expect_value(t, shoji.ws_coverage(window, 100, true, {10.4, 19.6, 800, 600}), shoji.Ws_Coverage.Agrees)
 	testing.expect_value(t, shoji.ws_coverage(window, 100, true, {11, 20, 800, 600}), shoji.Ws_Coverage.Differs)
 	testing.expect_value(t, shoji.ws_coverage(window, 100, false, {}), shoji.Ws_Coverage.Unknown)
+	sheet := window
+	sheet.attached = 3
+	testing.expect_value(t, shoji.ws_coverage(sheet, 100, false, {}), shoji.Ws_Coverage.Attached)
+	testing.expect_value(t, shoji.ws_coverage(sheet, 100, true, frame), shoji.Ws_Coverage.Agrees)
 	// The daemon's own windows, followers, slivers and anything not on screen do not count.
 	testing.expect_value(t, shoji.ws_coverage(window, 300, false, {}), shoji.Ws_Coverage.Skipped)
 	for change in 0 ..< 6 {

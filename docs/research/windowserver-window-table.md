@@ -31,6 +31,8 @@ The payload already runs a private copy of the transaction dispatch table with a
 - A window made before the payload attached is in no op until its app touches it. The payload attaches when the daemon starts, after login, so on a normal boot that is every restored app. Window ids are handed out in order: from the first op on, the payload walks the ids from 1 to 1024 past the first one named, 32 per op, and takes each window that exists. Nothing is walked until one op arrives.
 - The tags op does not say whether a window is on screen. Asked of the server instead, on every check: `CGXWindowIsOrderedIn`, `CGXWindowIsVisible` and `WSWindowGetLevel`. Each reads one field whose offset or bit differs between 26A434 and 26B123, so the functions are called and no offset is kept. Ordered in, visible and level 0 is the set `CGWindowListCopyWindowInfo` returns on screen at layer 0; ordered in alone also holds six full-screen windows of the server, the Dock and others that it leaves out.
 - A window older than the payload has no place in the table's stack until an order names it.
+- A window turns visible with no op of its own: the last app opened was ordered in and not yet visible at its last check, and stayed so in the table on a quiet server. The daemon asks for a full pass (`Windows` part 6) and orders its marker window; the marker's order-in runs the pass on the server's thread. Part 7 reads the count of passes, so the daemon knows whether it ran. The same order gives an empty table its first id to walk from.
+- A sheet is a window of its own that the server moves with its parent. `WSWindowGetParentID` names the parent (part 8). It is not the `0x41` parent: a sheet's frame stays global.
 - The owner is asked of the server, not taken from the commit: the Dock and the WindowManager also send ops for other apps' windows. `WSWindowGetOwningPID` reads the window's owner connection (`CGXWindow + 0x30`) and that connection's pid (`CGXConnection + 0x268`, the same field in 26A434 and 26B123). It is the fourth helper in the spelunker profile and in `Build_Target.placement_helpers`, checked by its first four words like the others.
 
 ## Reading the table
@@ -80,7 +82,7 @@ Not looked at: what the owning app believes after its window is ordered out this
 
 ## Against the manager
 
-`shoji -m debug ws coverage` sorts every table window that is ordered in, visible, at level 0, not miniaturized, not a follower, not the daemon's own and at least 64 pt on each side: the manager holds the same frame, another frame, or has no record of it. The last group is the windows Shoji does not control.
+`shoji -m debug ws coverage` sorts every table window that is ordered in, visible, at level 0, not miniaturized, not a follower, not the daemon's own and at least 64 pt on each side: the manager holds the same frame, another frame, or has no record of it. A window with no record and a server parent is counted as attached. What is left with no record is what Shoji does not control.
 
 Guest 26A434 after a reboot, apps restored at login before the payload attached, then Terminal and TextEdit activated:
 
@@ -90,3 +92,13 @@ Guest 26A434 after a reboot, apps restored at login before the payload attached,
 | frames and owner pids | 14 of 14 equal |
 | coverage | 6 agree, 0 differ, 0 unknown |
 | stack of the windows that have one | equal |
+
+After a second reboot, with Calculator, Safari, Notes, Maps, Preview, System Information, Stickies, Script Editor, Reminders, Calendar, Dictionary and Disk Utility also open:
+
+| check | result |
+| --- | --- |
+| on-screen set, server quiet since boot | equal, 20 ids |
+| frames and owner pids | 20 of 20 equal |
+| coverage | 19 agree, 0 differ, 0 unknown, 1 attached |
+
+The attached one is Notes's welcome sheet. AX lists it under its window, not as a window of the app, so the manager has no record of it. Moved with `window --move` on its parent, it followed by the same offset in CGWindowList and in the table. No app tried so far left a window the manager does not hold.

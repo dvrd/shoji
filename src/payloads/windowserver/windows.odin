@@ -18,6 +18,8 @@ windows_newest: u32 // highest window id an op or an order has named
 windows_seed: u32 // ids up to here were checked for windows older than the payload
 
 windows_seed_end: u32 // fixed at the first op: the ids worth checking
+windows_sweep: u32 // set over the gate: check every slot at the next op or order
+windows_sweeps: u32 // sweeps carried out
 
 WINDOWS_SEED_STEP :: 32
 // Windows older than the payload can also have ids above the first one an op
@@ -99,6 +101,7 @@ windows_refresh :: proc "contextless" (id: u32) {
 	if placement_level != nil {windows_table.windows[index].level = placement_level(server)}
 	// The server's own answer replaces the one read from the tags op.
 	if placement_visible != nil {windows_table.windows[index].visible = placement_visible(server) & 1 != 0}
+	if placement_parent != nil {windows_table.windows[index].attached = placement_parent(server)}
 	bounds := placement_bounds(server)
 	LIMIT :: 1_000_000
 	if !(bounds.w > 0 && bounds.w < LIMIT && bounds.h > 0 && bounds.h < LIMIT) {return}
@@ -138,6 +141,15 @@ windows_settle :: proc "contextless" (window: u32) {
 	if windows_profile.message == 0 || placement_lookup == nil || placement_bounds == nil {return}
 	windows_acquire()
 	if window != 0 {windows_refresh(window)}
+	// A window turns visible with no op of its own, so one slot per op leaves
+	// the rest stale on a quiet server. The daemon asks for a full pass and
+	// orders its marker to get one on this thread.
+	if intrinsics.atomic_exchange_explicit(&windows_sweep, 0, .Acq_Rel) != 0 {
+		for index := windows_table.count - 1; index >= 0; index -= 1 {
+			windows_refresh(windows_table.windows[index].id)
+		}
+		windows_sweeps += 1
+	}
 	if windows_table.count > 0 {
 		windows_probe = (windows_probe + 1) % windows_table.count
 		windows_refresh(windows_table.windows[windows_probe].id)
@@ -175,10 +187,14 @@ windows_shim_impl :: proc "c" (ctx: rawptr, op: u64) -> u64 {
 windows_answer :: proc "contextless" (index, part: u64) -> (status: i32, data0, data1: u64) {
 	windows_acquire()
 	defer windows_release()
+	if part == 6 || part == 7 {
+		if part == 6 {intrinsics.atomic_store_explicit(&windows_sweep, 1, .Release)}
+		return 0, u64(windows_table.count), u64(windows_sweeps)
+	}
 	if part == 0 {
 		return 0, u64(windows_table.count), u64(windows_read) << 32 | u64(windows_unread)
 	}
-	if part > 5 || index >= u64(windows_table.count) {return 1, 0, 0}
+	if part > 8 || index >= u64(windows_table.count) {return 1, 0, 0}
 	window := windows_table.windows[index]
 	flags: u32
 	if window.placed {flags |= gate.GATE_WINDOW_PLACED}
@@ -197,5 +213,6 @@ windows_answer :: proc "contextless" (index, part: u64) -> (status: i32, data0, 
 	if part == 3 {return 0, data0, u64(window.parent)}
 	if part == 4 {return 0, data0, u64(window.owner)}
 	if part == 5 {return 0, data0, u64(transmute(u32)window.level)}
+	if part == 8 {return 0, data0, u64(window.attached)}
 	return 0, data0, gate.placement_pack(window.w, window.h)
 }

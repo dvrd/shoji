@@ -27,8 +27,8 @@ Build_Target :: struct {
 	dispatch_op_limit:     u64,
 	// window_by_id, WSCurrentUntransformedWindowBounds,
 	// WSMoveWindowWithGroupByOffset, WSWindowGetOwningPID, CGXWindowIsOrderedIn,
-	// WSWindowGetLevel, CGXWindowIsVisible: the model's helpers.
-	placement_helpers:     [7]Placement_Helper,
+	// WSWindowGetLevel, CGXWindowIsVisible, WSWindowGetParentID: the model's helpers.
+	placement_helpers:     [8]Placement_Helper,
 }
 
 // Every build one release supports; selected at runtime by OS build (daemon,
@@ -54,6 +54,7 @@ BUILD_TARGETS :: [?]Build_Target {
 			{0x182a018fc, {0xb4000080, 0x39659808, 0x12000100, 0xd65f03c0}},
 			{0x182a00768, {0xb4000060, 0xb9402000, 0xd65f03c0, 0xd503237f}},
 			{0x1829f5b28, {0xb4000080, 0x39659c08, 0x53041100, 0xd65f03c0}},
+			{0x182a05e04, {0xb4000060, 0xb948d800, 0xd65f03c0, 0xd503237f}},
 		},
 	},
 	{
@@ -75,6 +76,7 @@ BUILD_TARGETS :: [?]Build_Target {
 			{0x1873fbad4, {0xb4000080, 0x39659408, 0x53061900, 0xd65f03c0}},
 			{0x1873fa7cc, {0xb4000060, 0xb9402000, 0xd65f03c0, 0xd503237f}},
 			{0x1873efb74, {0xb4000080, 0x39659c08, 0x53020900, 0xd65f03c0}},
+			{0x187400094, {0xb4000060, 0xb948d800, 0xd65f03c0, 0xd503237f}},
 		},
 	},
 }

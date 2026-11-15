@@ -479,6 +479,7 @@ Wire_Window :: struct {
 	// Asked of WindowServer by its payload; the relay cannot know either.
 	ordered_in:   bool,
 	level:        i32,
+	attached:     u32, // the server's parent: a sheet's or a panel's window; frames stay global
 }
 
 Wire :: struct {

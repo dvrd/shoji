@@ -22,6 +22,7 @@ placement_owner: Placement_Owner
 placement_ordered: Placement_Ordered
 placement_level: Placement_Level
 placement_visible: Placement_Ordered
+placement_parent: Placement_Ordered
 placement_generation: u32
 placement_x, placement_y: i32
 placement_complete: u32
@@ -55,6 +56,7 @@ verify_placement_helpers :: proc(slide: u64) -> bool {
 	placement_ordered = transmute(Placement_Ordered)uintptr(helpers[4].unslid + slide)
 	placement_level = transmute(Placement_Level)uintptr(helpers[5].unslid + slide)
 	placement_visible = transmute(Placement_Ordered)uintptr(helpers[6].unslid + slide)
+	placement_parent = transmute(Placement_Ordered)uintptr(helpers[7].unslid + slide)
 	return true
 }
 
