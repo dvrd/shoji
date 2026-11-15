@@ -253,6 +253,7 @@ Manager :: struct {
 	) -> string,
 	ws_windows:                                                   proc(user: rawptr) -> string,
 	ws_coverage:                                                  proc(user: rawptr) -> string,
+	ws_move:                                                      proc(user: rawptr, window: u32, x, y: i32) -> string,
 	ws_order:                                                     proc(user: rawptr, window: u32, operation: i32, relative: u32) -> string,
 	// Daemon-only runtime health JSON (`query --health`); nil elsewhere.
 	health_report:                                                proc(user: rawptr) -> string,

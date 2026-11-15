@@ -75,6 +75,8 @@ GATE_WINDOW_VISIBLE :: u32(4)
 GATE_WINDOW_ORDERED :: u32(8) // the stack index, bottom first, is in bits 8 and up
 GATE_WINDOW_MINIATURIZED :: u32(16)
 GATE_WINDOW_ORDERED_IN :: u32(32) // the server has it in the stack, whether or not an order was seen
+GATE_WINDOW_LEVEL_ZERO :: u32(64) // an ordinary app window's level
+GATE_WINDOW_ATTACHED :: u32(128) // the server moves it with a parent window
 GATE_WINDOW_STACK_SHIFT :: 8
 // Item limit of payloads that predate Capabilities.
 GATE_LEGACY_LAYOUT_LIMIT :: 8

@@ -202,6 +202,8 @@ windows_answer :: proc "contextless" (index, part: u64) -> (status: i32, data0, 
 	if window.visible {flags |= gate.GATE_WINDOW_VISIBLE}
 	if window.miniaturized {flags |= gate.GATE_WINDOW_MINIATURIZED}
 	if window.ordered_in {flags |= gate.GATE_WINDOW_ORDERED_IN}
+	if window.level == 0 {flags |= gate.GATE_WINDOW_LEVEL_ZERO}
+	if window.attached != 0 {flags |= gate.GATE_WINDOW_ATTACHED}
 	if depth := txn.wire_stack_index(&windows_table, window.id); depth >= 0 {
 		flags |= gate.GATE_WINDOW_ORDERED | u32(depth) << gate.GATE_WINDOW_STACK_SHIFT
 	}

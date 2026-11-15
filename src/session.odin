@@ -272,6 +272,7 @@ run :: proc(config_path: string, payload_path: string = "", validation_pid: i32 
 	state.manager.conceal_journal = strings.clone(conceal_path)
 	defer ws_adapter_close(&state.ws)
 	attach: Ws_Attach_Runtime
+	ws_watch: Ws_Watch
 	ws_attach_runtime_start(&attach, &state.ws, &state.manager)
 	defer ws_attach_runtime_stop(&attach)
 	config := strings.clone(config_path == "" ? default_config() : config_path)
@@ -340,6 +341,7 @@ run :: proc(config_path: string, payload_path: string = "", validation_pid: i32 
 			}
 			health_tick(&runtime_health, time.now())
 			ws_attach_tick(&attach, time.now())
+			ws_watch_tick(&ws_watch, &state, time.now())
 			focus_ring_hold_tick(&state, &runtime_health.config, ring_hold_start, time.now())
 			animation_recovery_tick(&state, time.now())
 			layout_snapshot_tick(&state, runtime_health.config.report.finished, time.now())
@@ -1578,6 +1580,18 @@ motion_debug :: proc(m: ^Manager, args: []string) -> Response {
 		}
 		return success(m.ws_order(m.backend_user, u32(window), operation, u32(relative)))
 	}
+	if len(args) == 5 && args[0] == "ws" && args[1] == "move" {
+		if m.ws_move == nil {
+			return failure("WindowServer adapter not available in this process")
+		}
+		window, window_ok := strconv.parse_uint(args[2], 10)
+		x, x_ok := strconv.parse_int(args[3], 10)
+		y, y_ok := strconv.parse_int(args[4], 10)
+		if !window_ok || !x_ok || !y_ok || window == 0 || window > uint(max(u32)) || abs(x) > 1_000_000 || abs(y) > 1_000_000 {
+			return failure("usage: debug ws move WINDOW X Y")
+		}
+		return success(m.ws_move(m.backend_user, u32(window), i32(x), i32(y)))
+	}
 	if len(args) == 2 && args[0] == "ws" && args[1] == "coverage" {
 		if m.ws_coverage == nil {
 			return failure("WindowServer adapter not available in this process")
@@ -1658,7 +1672,7 @@ motion_trace_join :: proc(m: ^Manager, s: ^Space, id: u32, kind: string) {
 	motion_trace_record(&m.motion_trace, event)
 }
 
-DEBUG_USAGE :: "debug expects motion start|stop|dump|clear, ws status|dump|windows|coverage, ws order WID front|back|out [RELATIVE] or conceal WID on|off"
+DEBUG_USAGE :: "debug expects motion start|stop|dump|clear, ws status|dump|windows|coverage, ws order WID front|back|out [RELATIVE], ws move WID X Y or conceal WID on|off"
 
 debug_conceal :: proc(m: ^Manager, window: string, conceal: bool) -> Response {
 	wid, ok := strconv.parse_u64(window)

@@ -602,3 +602,19 @@ ws_coverage_sorts_table_windows_against_the_manager :: proc(t: ^testing.T) {
 		testing.expect_value(t, shoji.ws_coverage(other, 100, false, {}), shoji.Ws_Coverage.Skipped)
 	}
 }
+
+@(test)
+ws_watch_reports_a_window_once_after_two_looks :: proc(t: ^testing.T) {
+	w: shoji.Ws_Watch
+	out: [4]u32
+	testing.expect_value(t, shoji.ws_watch_confirm(&w, {7, 9}, out[:]), 0)
+	testing.expect_value(t, shoji.ws_watch_confirm(&w, {9, 12}, out[:]), 1)
+	testing.expect_value(t, out[0], u32(9))
+	testing.expect_value(t, shoji.ws_watch_confirm(&w, {9, 12}, out[:]), 1)
+	testing.expect_value(t, out[0], u32(12))
+	testing.expect_value(t, shoji.ws_watch_confirm(&w, {9, 12}, out[:]), 0)
+	// Gone for a look, then back: 7 was never confirmed, so it still needs two.
+	testing.expect_value(t, shoji.ws_watch_confirm(&w, {}, out[:]), 0)
+	testing.expect_value(t, shoji.ws_watch_confirm(&w, {7}, out[:]), 0)
+	testing.expect_value(t, shoji.ws_watch_confirm(&w, {7}, out[:]), 1)
+}

@@ -102,3 +102,22 @@ After a second reboot, with Calculator, Safari, Notes, Maps, Preview, System Inf
 | coverage | 19 agree, 0 differ, 0 unknown, 1 attached |
 
 The attached one is Notes's welcome sheet. AX lists it under its window, not as a window of the app, so the manager has no record of it. Moved with `window --move` on its parent, it followed by the same offset in CGWindowList and in the table. No app tried so far left a window the manager does not hold.
+
+## A window the manager does not hold
+
+No Apple app left one, and neither did Chess run as root: AX reached it. A window made straight on SkyLight does (`SLSNewWindow`, `SLWindowContextCreate`, `SLSOrderWindow`, no AppKit window): AX has nothing to list.
+
+The daemon looks every 10 s (`ws_watch_tick`): a full pass, one gate call per table window, three more for each on-screen level-0 window it has no record of. A window is reported once, in the log, after two looks in a row. It does not look while suspended, in a gesture or in motion.
+
+Guest 26A434, that window at 500 400 400 300:
+
+| step | result |
+| --- | --- |
+| `debug ws coverage` | `unknown`, with its pid and frame |
+| daemon log, within 30 s | one line naming it; no second line |
+| `debug ws move W 120 90` | applied; CGWindowList frame 120 90 400 300 |
+| `debug ws order W back` | last of 21 app windows |
+| `debug ws order W out` | not on screen |
+| `debug ws order W front` | first, same frame |
+
+So a window outside AX can still be found, placed, stacked and hidden. It cannot be resized from the server: no helper for that is in the profile, and the app draws its own size.

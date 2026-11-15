@@ -777,6 +777,17 @@ ws_order_debug :: proc(user: rawptr, window: u32, operation: i32, relative: u32)
 	return fmt.tprintf("order window=%d operation=%d relative=%d handled=%v status=%d", window, operation, relative, handled, status)
 }
 
+// Daemon side of `debug ws move`: place any window, held by the manager or
+// not, through the server.
+ws_move_debug :: proc(user: rawptr, window: u32, x, y: i32) -> string {
+	state := (^State)(user)
+	a := &state.ws
+	marker := ws_marker(a, state.connection)
+	if marker == 0 {return "no marker window"}
+	applied := ws_layout_run(a, {{window, x, y}}, marker, state.connection)
+	return fmt.tprintf("move window=%d x=%d y=%d applied=%v", window, x, y, applied)
+}
+
 // C2: after a raise whose native status was an error, wait briefly for the
 // ordering receipt bound to `generation`. Fired → the window was ordered in.
 ws_receipt_wait :: proc(a: ^Ws_Adapter, generation: u32, timeout: time.Duration) -> bool {
@@ -1005,6 +1016,89 @@ ws_coverage_report :: proc(user: rawptr) -> string {
 	return fmt.tprintf("coverage agrees=%d differs=%d unknown=%d attached=%d skipped=%d synced=%v%s", counts[.Agrees], counts[.Differs], counts[.Unknown], counts[.Attached], counts[.Skipped], synced, strings.to_string(rows))
 }
 
+WS_WATCH_INTERVAL :: 10 * time.Second
+WS_WATCH_LIMIT :: 16
+WS_WATCH_REPORTED :: 64
+
+// Windows on screen that the manager has no record of, looked for while the
+// daemon runs. One is reported once, and only after two looks in a row: a
+// window the manager is about to discover is not a finding.
+Ws_Watch :: struct {
+	next:           time.Time,
+	seen:           [WS_WATCH_LIMIT]u32,
+	seen_count:     int,
+	reported:       [WS_WATCH_REPORTED]u32,
+	reported_count: int,
+}
+
+// Take this look's ids. out gets the ones also in the last look and not
+// reported before; they are now reported.
+ws_watch_confirm :: proc(w: ^Ws_Watch, current: []u32, out: []u32) -> (count: int) {
+	for id in current {
+		again := false
+		for old in w.seen[:w.seen_count] {again ||= old == id}
+		told := false
+		for old in w.reported[:min(w.reported_count, WS_WATCH_REPORTED)] {told ||= old == id}
+		if !again || told || count >= len(out) {continue}
+		out[count] = id
+		count += 1
+		w.reported[w.reported_count % WS_WATCH_REPORTED] = id
+		w.reported_count += 1
+	}
+	w.seen_count = min(len(current), WS_WATCH_LIMIT)
+	copy(w.seen[:], current[:w.seen_count])
+	return
+}
+
+// The on-screen app windows of the server's table that the manager has no
+// record of. One gate call per table window, three more per candidate.
+ws_unheld :: proc(state: ^State, out: []Ws_Window) -> (count: int, ok: bool) {
+	a := &state.ws
+	if a.state != .Serving || a.features & gate.GATE_FEATURE_WINDOWS == 0 {return}
+	ws_windows_sync(a, ws_marker(a, state.connection), state.connection)
+	total, total_ok := ws_adapter_call(a, .Windows, 0, 0)
+	if !total_ok || total.status != WS_STATUS_OK {return}
+	wanted :=
+		gate.GATE_WINDOW_PLACED | gate.GATE_WINDOW_SHAPED | gate.GATE_WINDOW_VISIBLE |
+		gate.GATE_WINDOW_ORDERED_IN | gate.GATE_WINDOW_LEVEL_ZERO
+	refused := gate.GATE_WINDOW_MINIATURIZED | gate.GATE_WINDOW_ATTACHED
+	self := u32(getpid())
+	for index in 0 ..< int(total.data0) {
+		brief, brief_ok := ws_adapter_call(a, .Windows, u64(index), 1)
+		if !brief_ok {return}
+		if brief.status != WS_STATUS_OK {continue}
+		id, flags := u32(brief.data0), u32(brief.data0 >> 32)
+		if flags & wanted != wanted || flags & refused != 0 || state.manager.windows[id] != nil {continue}
+		window, found := ws_window_at(a, index)
+		if !found || window.id != id || ws_coverage(window, self, false, {}) != .Unknown {continue}
+		if count >= len(out) {break}
+		out[count] = window
+		count += 1
+	}
+	return count, true
+}
+
+ws_watch_tick :: proc(w: ^Ws_Watch, state: ^State, now: time.Time) {
+	if time.diff(now, w.next) > 0 {return}
+	w.next = time.time_add(now, WS_WATCH_INTERVAL)
+	// A look orders the marker window; leave the server alone mid-motion.
+	if state.manager.suspended || state.manager.gesture_active || motion_active(state) {return}
+	windows: [WS_WATCH_LIMIT]Ws_Window
+	count, ok := ws_unheld(state, windows[:])
+	if !ok {return}
+	ids, confirmed: [WS_WATCH_LIMIT]u32
+	for window, index in windows[:count] {ids[index] = window.id}
+	for id in confirmed[:ws_watch_confirm(w, ids[:count], confirmed[:])] {
+		for window in windows[:count] {
+			if window.id != id {continue}
+			fmt.eprintfln(
+				"shoji: window %d of pid %d is on screen at %d %d %d %d and the manager does not hold it",
+				window.id, window.owner, window.x, window.y, window.w, window.h,
+			)
+		}
+	}
+}
+
 // Daemon side of the WindowServer gate. `config windowserver_gate on`
 // (normally from shojirc) only records the request; the main loop then runs
 // `sudo -n shoji --ws-attach` in the background and receives the gate's send
@@ -1211,6 +1305,7 @@ ws_attach_receive :: proc(r: ^Ws_Attach_Runtime) -> bool {
 	r.manager.ws_debug = ws_debug
 	r.manager.ws_windows = ws_windows
 	r.manager.ws_order = ws_order_debug
+	r.manager.ws_move = ws_move_debug
 	r.manager.ws_coverage = ws_coverage_report
 	r.state = .Serving
 	health.bounded_set(&r.cause, "")
