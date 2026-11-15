@@ -194,6 +194,21 @@ windows_answer :: proc "contextless" (index, part: u64) -> (status: i32, data0, 
 	if part == 0 {
 		return 0, u64(windows_table.count), u64(windows_read) << 32 | u64(windows_unread)
 	}
+	if part == 9 {
+		// The index-th window that is on screen as an app window, with its slot.
+		left := index
+		for window, slot in windows_table.windows[:windows_table.count] {
+			if !window.ordered_in || !window.visible || window.level != 0 || window.miniaturized {continue}
+			if !window.placed || !window.shaped || window.attached != 0 || window.parent != 0 {continue}
+			if left > 0 {left -= 1; continue}
+			flags := gate.GATE_WINDOW_PLACED | gate.GATE_WINDOW_SHAPED | gate.GATE_WINDOW_VISIBLE | gate.GATE_WINDOW_ORDERED_IN | gate.GATE_WINDOW_LEVEL_ZERO
+			if depth := txn.wire_stack_index(&windows_table, window.id); depth >= 0 {
+				flags |= gate.GATE_WINDOW_ORDERED | u32(depth) << gate.GATE_WINDOW_STACK_SHIFT
+			}
+			return 0, u64(window.id) | u64(flags) << 32, u64(slot)
+		}
+		return 1, 0, 0
+	}
 	if part > 8 || index >= u64(windows_table.count) {return 1, 0, 0}
 	window := windows_table.windows[index]
 	flags: u32

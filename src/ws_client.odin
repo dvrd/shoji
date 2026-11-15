@@ -1055,7 +1055,8 @@ ws_watch_confirm :: proc(w: ^Ws_Watch, current: []u32, observed: []bool, out: []
 }
 
 // The on-screen app windows of the server's table that the manager has no
-// record of. One gate call per table window, three more per candidate.
+// record of. The payload names the on-screen app windows one by one, so the
+// calls grow with those and not with the whole table.
 ws_unheld :: proc(state: ^State, out: []Ws_Window) -> (count: int, ok: bool) {
 	a := &state.ws
 	if a.state != .Serving || a.features & gate.GATE_FEATURE_WINDOWS == 0 {return}
@@ -1067,10 +1068,14 @@ ws_unheld :: proc(state: ^State, out: []Ws_Window) -> (count: int, ok: bool) {
 		gate.GATE_WINDOW_ORDERED_IN | gate.GATE_WINDOW_LEVEL_ZERO
 	refused := gate.GATE_WINDOW_MINIATURIZED | gate.GATE_WINDOW_ATTACHED
 	self := u32(getpid())
-	for index in 0 ..< int(total.data0) {
+	for nth in 0 ..< int(total.data0) {
+		candidate, candidate_ok := ws_adapter_call(a, .Windows, u64(nth), 9)
+		if !candidate_ok {return}
+		if candidate.status != WS_STATUS_OK {break}
+		index := int(candidate.data1)
 		brief, brief_ok := ws_adapter_call(a, .Windows, u64(index), 1)
 		if !brief_ok {return}
-		if brief.status != WS_STATUS_OK {continue}
+		if brief.status != WS_STATUS_OK || brief.data0 != candidate.data0 {continue}
 		id, flags := u32(brief.data0), u32(brief.data0 >> 32)
 		if held := state.manager.windows[id]; held != nil {
 			// Its app moves it with no notice to the daemon: take the server's frame.

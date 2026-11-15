@@ -107,7 +107,7 @@ The attached one is Notes's welcome sheet. AX lists it under its window, not as 
 
 No Apple app left one, and neither did Chess run as root: AX reached it. A window made straight on SkyLight does (`SLSNewWindow`, `SLWindowContextCreate`, `SLSOrderWindow`, no AppKit window): AX has nothing to list.
 
-The daemon looks every 3 s, from 10 s after it starts (`ws_watch_tick`): a full pass, one gate call per table window, three more for each on-screen level-0 window it has no record of. It does not look while suspended, in a gesture or in motion.
+The daemon looks every 3 s, from 10 s after it starts (`ws_watch_tick`): a full pass, then the payload names the on-screen app windows one by one (`Windows` part 9), about 20 of the 150 in the table, and only those cost further calls. It does not look while suspended, in a gesture or in motion.
 
 A window seen in two looks in a row is taken into the manager (`ws_adopt`) with the server's frame and owner, marked `server_held`. It cannot be resized from outside its app, so it floats like any fixed-size window. A frame action places it through the layout plan; a focus action activates its app when it is one and orders the window in front through the order plan. Other actions answer that it has no Accessibility reference. Each look takes the server's frame for it. The refresh keeps it while WindowServer still has it and drops it when it is gone.
 

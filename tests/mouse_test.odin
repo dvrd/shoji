@@ -526,6 +526,8 @@ middle_drag_pans_the_strip_and_ignores_an_unmodified_click :: proc(t: ^testing.T
 	testing.expect_value(t, s.view.scroll.offset, f64(200))
 	plain := CGEventCreateMouseEvent(nil, 25, {400, 400}, 2)
 	defer mac.CFRelease(plain)
+	// A new event takes the keys held on this machine right now; "plain" must not.
+	CGEventSetFlags(plain, 0)
 	CGEventSetIntegerValueField(plain, 3, 2)
 	testing.expect(t, mac.mouse_callback(nil, 25, plain, &state) == plain)
 	state.manager.mouse.scroll = true
