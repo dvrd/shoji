@@ -107,17 +107,25 @@ The attached one is Notes's welcome sheet. AX lists it under its window, not as 
 
 No Apple app left one, and neither did Chess run as root: AX reached it. A window made straight on SkyLight does (`SLSNewWindow`, `SLWindowContextCreate`, `SLSOrderWindow`, no AppKit window): AX has nothing to list.
 
-The daemon looks every 10 s (`ws_watch_tick`): a full pass, one gate call per table window, three more for each on-screen level-0 window it has no record of. A window is reported once, in the log, after two looks in a row. It does not look while suspended, in a gesture or in motion.
+The daemon looks every 3 s, from 10 s after it starts (`ws_watch_tick`): a full pass, one gate call per table window, three more for each on-screen level-0 window it has no record of. It does not look while suspended, in a gesture or in motion.
+
+A window seen in two looks in a row is taken into the manager (`ws_adopt`) with the server's frame and owner, marked `server_held`. It cannot be resized from outside its app, so it floats like any fixed-size window. A frame action places it through the layout plan; a focus action activates its app when it is one and orders the window in front through the order plan. Other actions answer that it has no Accessibility reference. Each look takes the server's frame for it. The refresh keeps it while WindowServer still has it and drops it when it is gone.
+
+Two things went wrong on the way:
+
+- At daemon start Safari's window was taken in: Accessibility had not listed it yet. A window whose app Accessibility observes now needs six looks in a row, and the first look waits for the first refresh.
+- A window taken in and later listed by Accessibility would have stayed floating. The refresh now removes the held record so the window comes in as any new one.
 
 Guest 26A434, that window at 500 400 400 300:
 
 | step | result |
 | --- | --- |
-| `debug ws coverage` | `unknown`, with its pid and frame |
-| daemon log, within 30 s | one line naming it; no second line |
-| `debug ws move W 120 90` | applied; CGWindowList frame 120 90 400 300 |
-| `debug ws order W back` | last of 21 app windows |
-| `debug ws order W out` | not on screen |
-| `debug ws order W front` | first, same frame |
+| 40 s after the daemon starts, 19 app windows open | none taken in |
+| window made | in `query --windows` within 10 s: floating, its pid, its frame |
+| `window W --move abs:150:120` | CGWindowList frame 150 120 400 300 |
+| `window --focus W` | first in CGWindowList |
+| `debug ws coverage` | 20 agree, 0 unknown |
+| its process ends | gone from the manager; 19 agree |
+| `debug ws order W back`, `out`, `front` (before it was held) | last of 21, not on screen, first |
 
 So a window outside AX can still be found, placed, stacked and hidden. It cannot be resized from the server: no helper for that is in the profile, and the app draws its own size.

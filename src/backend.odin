@@ -483,6 +483,9 @@ perform_native :: proc(user: rawptr, action: Action) -> string {
 		}; return err
 	}
 	if element == nil {
+		if w := state.manager.windows[action.window]; w != nil && w.server_held {
+			return perform_server_held(state, w, action)
+		}
 		return "window no longer has an Accessibility reference"
 	}
 	#partial switch action.kind {
@@ -828,6 +831,57 @@ write_accessibility_frame :: proc(
 // After a gated move WindowServer already shows the target position, so its
 // bounds would make the write a no-op and leave the app's frame stale
 // (c1c2-foreign-20261105). Keep the size, forget the position.
+// "" when the process is not a running application or has no name.
+running_application_name :: proc(pid: i32) -> string {
+	running := intrinsics.objc_send(
+		^objc.Object,
+		Running_Application,
+		"runningApplicationWithProcessIdentifier:",
+		pid,
+	)
+	if running == nil {
+		return ""
+	}
+	return objc_text(intrinsics.objc_send(^objc.Object, running, "localizedName"))
+}
+
+// What the server can do for a window Accessibility does not list: place it
+// and bring it to the front. Its size is the app's own.
+perform_server_held :: proc(state: ^State, w: ^Window, action: Action) -> string {
+	a := &state.ws
+	marker := ws_marker(a, state.connection)
+	if marker == 0 {
+		return "WindowServer adapter is not serving this window"
+	}
+	#partial switch action.kind {
+	case .Frame:
+		x, y := i32(math.round(action.frame.x)), i32(math.round(action.frame.y))
+		if !ws_layout_run(a, {{w.id, x, y}}, marker, state.connection) {
+			return "WindowServer did not place the window"
+		}
+		w.frame.x, w.frame.y = f64(x), f64(y)
+	case .Focus:
+		app := intrinsics.objc_send(
+			^objc.Object,
+			Running_Application,
+			"runningApplicationWithProcessIdentifier:",
+			w.pid,
+		)
+		if app != nil {
+			intrinsics.objc_send(bool, app, "activateWithOptions:", uint(2))
+		}
+		if status, handled := ws_order_run(a, {{w.id, 1, 0}}, marker, state.connection);
+		   !handled || status != 0 {
+			return "WindowServer did not order the window in front"
+		}
+	case:
+		return "window has no Accessibility reference: only placement and ordering are available"
+	}
+	state.dirty = true
+	focus_ring_note_action(state, action)
+	return ""
+}
+
 frame_write_previous :: proc(previous: Maybe(Rect), server_placed: bool) -> Maybe(Rect) {
 	p, known := previous.?
 	if !known || !server_placed {return previous}

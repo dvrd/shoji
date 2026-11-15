@@ -59,6 +59,9 @@ Window :: struct {
 	// Moved by a gated camera batch during scroll motion: WindowServer shows
 	// the frame, the app has not been told. The first unbatched flush resyncs.
 	ax_stale:                                                 bool,
+	// Accessibility lists no window for it. Found in WindowServer's table;
+	// placed and ordered through the payload. It keeps its own size.
+	server_held:                                              bool,
 	// Inactive tab hidden through the Dock payload (not drawn, not hit-tested).
 	concealed:                                                bool,
 	// Parked frame clipped to the viewport. Coords are window-local. Cleared

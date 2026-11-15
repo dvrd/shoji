@@ -1016,37 +1016,41 @@ ws_coverage_report :: proc(user: rawptr) -> string {
 	return fmt.tprintf("coverage agrees=%d differs=%d unknown=%d attached=%d skipped=%d synced=%v%s", counts[.Agrees], counts[.Differs], counts[.Unknown], counts[.Attached], counts[.Skipped], synced, strings.to_string(rows))
 }
 
-WS_WATCH_INTERVAL :: 10 * time.Second
+WS_WATCH_INTERVAL :: 3 * time.Second
+WS_WATCH_START :: 10 * time.Second
 WS_WATCH_LIMIT :: 16
-WS_WATCH_REPORTED :: 64
+// Looks in a row before a window is taken in. An app Accessibility observes
+// can be slow to list a new window, so its windows wait longer.
+WS_WATCH_LOOKS :: 2
+WS_WATCH_LOOKS_OBSERVED :: 6
 
 // Windows on screen that the manager has no record of, looked for while the
-// daemon runs. One is reported once, and only after two looks in a row: a
-// window the manager is about to discover is not a finding.
+// daemon runs.
 Ws_Watch :: struct {
-	next:           time.Time,
-	seen:           [WS_WATCH_LIMIT]u32,
-	seen_count:     int,
-	reported:       [WS_WATCH_REPORTED]u32,
-	reported_count: int,
+	next:       time.Time,
+	seen:       [WS_WATCH_LIMIT]u32,
+	looks:      [WS_WATCH_LIMIT]u8,
+	seen_count: int,
 }
 
-// Take this look's ids. out gets the ones also in the last look and not
-// reported before; they are now reported.
-ws_watch_confirm :: proc(w: ^Ws_Watch, current: []u32, out: []u32) -> (count: int) {
-	for id in current {
-		again := false
-		for old in w.seen[:w.seen_count] {again ||= old == id}
-		told := false
-		for old in w.reported[:min(w.reported_count, WS_WATCH_REPORTED)] {told ||= old == id}
-		if !again || told || count >= len(out) {continue}
-		out[count] = id
-		count += 1
-		w.reported[w.reported_count % WS_WATCH_REPORTED] = id
-		w.reported_count += 1
+// Take this look's ids; observed[i] says Accessibility observes the app of
+// current[i]. out gets the ids that have now been seen often enough.
+ws_watch_confirm :: proc(w: ^Ws_Watch, current: []u32, observed: []bool, out: []u32) -> (count: int) {
+	seen: [WS_WATCH_LIMIT]u32
+	looks: [WS_WATCH_LIMIT]u8
+	kept := min(len(current), WS_WATCH_LIMIT)
+	for id, index in current[:kept] {
+		seen[index], looks[index] = id, 1
+		for old, at in w.seen[:w.seen_count] {
+			if old == id {looks[index] = min(w.looks[at], 200) + 1}
+		}
+		needed := index < len(observed) && observed[index] ? WS_WATCH_LOOKS_OBSERVED : WS_WATCH_LOOKS
+		if int(looks[index]) >= needed && count < len(out) {
+			out[count] = id
+			count += 1
+		}
 	}
-	w.seen_count = min(len(current), WS_WATCH_LIMIT)
-	copy(w.seen[:], current[:w.seen_count])
+	w.seen, w.looks, w.seen_count = seen, looks, kept
 	return
 }
 
@@ -1068,7 +1072,23 @@ ws_unheld :: proc(state: ^State, out: []Ws_Window) -> (count: int, ok: bool) {
 		if !brief_ok {return}
 		if brief.status != WS_STATUS_OK {continue}
 		id, flags := u32(brief.data0), u32(brief.data0 >> 32)
-		if flags & wanted != wanted || flags & refused != 0 || state.manager.windows[id] != nil {continue}
+		if held := state.manager.windows[id]; held != nil {
+			// Its app moves it with no notice to the daemon: take the server's frame.
+			if held.server_held && flags & (gate.GATE_WINDOW_PLACED | gate.GATE_WINDOW_SHAPED) != 0 {
+				if size, size_ok := ws_adapter_call(a, .Windows, u64(index), 2);
+				   size_ok && size.status == WS_STATUS_OK && size.data0 == brief.data0 {
+					x, y := gate.placement_unpack(brief.data1)
+					w, h := gate.placement_unpack(size.data1)
+					frame := Rect{f64(x), f64(y), f64(w), f64(h)}
+					if frame != held.frame {
+						held.frame = frame
+						state.dirty = true
+					}
+				}
+			}
+			continue
+		}
+		if flags & wanted != wanted || flags & refused != 0 {continue}
 		window, found := ws_window_at(a, index)
 		if !found || window.id != id || ws_coverage(window, self, false, {}) != .Unknown {continue}
 		if count >= len(out) {break}
@@ -1078,7 +1098,52 @@ ws_unheld :: proc(state: ^State, out: []Ws_Window) -> (count: int, ok: bool) {
 	return count, true
 }
 
+// Take a window Accessibility does not list into the manager. It cannot be
+// resized from outside its app, so it floats; the manager places and orders
+// it through the server like any other window it holds.
+ws_adopt :: proc(state: ^State, window: Ws_Window) {
+	m := &state.manager
+	if m.windows[window.id] != nil || state.read_only {return}
+	name := running_application_name(i32(window.owner))
+	if name == "" {name = fmt.tprintf("pid %d", window.owner)}
+	space := window_space(state, window.id)
+	display: u32
+	if s := space_by_id(m, space); s != nil {display = s.display}
+	held, created := reconcile_window_model(
+		m,
+		{
+			id = window.id,
+			pid = i32(window.owner),
+			app = name,
+			role = "AXWindow",
+			subrole = "AXUnknown",
+			frame = {f64(window.x), f64(window.y), f64(window.w), f64(window.h)},
+			frame_valid = true,
+			ordered_in = true,
+			root_window = true,
+			can_move = true,
+			can_resize = false,
+			space = space,
+			display = display,
+			opacity = 1,
+			layer = "normal",
+			server_held = true,
+		},
+	)
+	if !created || held == nil {return}
+	state.dirty = true
+	fmt.eprintfln(
+		"shoji: holding window %d of %s through WindowServer at %d %d %d %d: Accessibility lists no window for it",
+		window.id, name, window.x, window.y, window.w, window.h,
+	)
+}
+
 ws_watch_tick :: proc(w: ^Ws_Watch, state: ^State, now: time.Time) {
+	// The first refresh has to list what Accessibility can before a look means anything.
+	if w.next == {} {
+		w.next = time.time_add(now, WS_WATCH_START)
+		return
+	}
 	if time.diff(now, w.next) > 0 {return}
 	w.next = time.time_add(now, WS_WATCH_INTERVAL)
 	// A look orders the marker window; leave the server alone mid-motion.
@@ -1087,14 +1152,14 @@ ws_watch_tick :: proc(w: ^Ws_Watch, state: ^State, now: time.Time) {
 	count, ok := ws_unheld(state, windows[:])
 	if !ok {return}
 	ids, confirmed: [WS_WATCH_LIMIT]u32
-	for window, index in windows[:count] {ids[index] = window.id}
-	for id in confirmed[:ws_watch_confirm(w, ids[:count], confirmed[:])] {
+	observed: [WS_WATCH_LIMIT]bool
+	for window, index in windows[:count] {
+		ids[index] = window.id
+		_, observed[index] = state.applications[i32(window.owner)]
+	}
+	for id in confirmed[:ws_watch_confirm(w, ids[:count], observed[:count], confirmed[:])] {
 		for window in windows[:count] {
-			if window.id != id {continue}
-			fmt.eprintfln(
-				"shoji: window %d of pid %d is on screen at %d %d %d %d and the manager does not hold it",
-				window.id, window.owner, window.x, window.y, window.w, window.h,
-			)
+			if window.id == id {ws_adopt(state, window)}
 		}
 	}
 }

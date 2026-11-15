@@ -678,6 +678,10 @@ refresh :: proc(state: ^State) {
 				continue
 			}
 			seen[id] = true
+			// Accessibility lists it after all: let it come in as any new window.
+			if held := m.windows[id]; held != nil && held.server_held {
+				remove_window(m, id)
+			}
 			observation := collect_window(state, app, element, id, pid, policy, hidden)
 			new_window := state.manager.windows[id] == nil
 			w := opening_observe(state, app, element, observation)

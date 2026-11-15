@@ -1663,7 +1663,15 @@ retain_unlisted_windows :: proc(state: ^State, seen: ^map[u32]bool, seen_apps: m
 		probe = native_window_probe
 	}
 	for id, window in state.manager.windows {
-		if seen[id] || !seen_apps[window.pid] || state.windows[id] == nil {
+		if seen[id] {
+			continue
+		}
+		// A server-held window has no reference, and its app may be one
+		// Accessibility does not observe; the WindowServer query below decides.
+		if state.windows[id] != nil {
+			window.server_held = false
+		}
+		if !window.server_held && (!seen_apps[window.pid] || state.windows[id] == nil) {
 			continue
 		}
 		// Native inactive tabs can disappear from AXWindows without destruction.

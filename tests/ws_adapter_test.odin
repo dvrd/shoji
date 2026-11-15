@@ -604,17 +604,20 @@ ws_coverage_sorts_table_windows_against_the_manager :: proc(t: ^testing.T) {
 }
 
 @(test)
-ws_watch_reports_a_window_once_after_two_looks :: proc(t: ^testing.T) {
+ws_watch_takes_a_window_after_enough_looks_in_a_row :: proc(t: ^testing.T) {
 	w: shoji.Ws_Watch
 	out: [4]u32
-	testing.expect_value(t, shoji.ws_watch_confirm(&w, {7, 9}, out[:]), 0)
-	testing.expect_value(t, shoji.ws_watch_confirm(&w, {9, 12}, out[:]), 1)
+	// 7 belongs to an app Accessibility does not observe, 9 to one it does.
+	testing.expect_value(t, shoji.ws_watch_confirm(&w, {7, 9}, {false, true}, out[:]), 0)
+	testing.expect_value(t, shoji.ws_watch_confirm(&w, {7, 9}, {false, true}, out[:]), 1)
+	testing.expect_value(t, out[0], u32(7))
+	for _ in 2 ..< shoji.WS_WATCH_LOOKS_OBSERVED - 1 {
+		testing.expect_value(t, shoji.ws_watch_confirm(&w, {9}, {true}, out[:]), 0)
+	}
+	testing.expect_value(t, shoji.ws_watch_confirm(&w, {9}, {true}, out[:]), 1)
 	testing.expect_value(t, out[0], u32(9))
-	testing.expect_value(t, shoji.ws_watch_confirm(&w, {9, 12}, out[:]), 1)
-	testing.expect_value(t, out[0], u32(12))
-	testing.expect_value(t, shoji.ws_watch_confirm(&w, {9, 12}, out[:]), 0)
-	// Gone for a look, then back: 7 was never confirmed, so it still needs two.
-	testing.expect_value(t, shoji.ws_watch_confirm(&w, {}, out[:]), 0)
-	testing.expect_value(t, shoji.ws_watch_confirm(&w, {7}, out[:]), 0)
-	testing.expect_value(t, shoji.ws_watch_confirm(&w, {7}, out[:]), 1)
+	// Gone for one look: the count starts again.
+	testing.expect_value(t, shoji.ws_watch_confirm(&w, {}, {}, out[:]), 0)
+	testing.expect_value(t, shoji.ws_watch_confirm(&w, {7}, {false}, out[:]), 0)
+	testing.expect_value(t, shoji.ws_watch_confirm(&w, {7}, {false}, out[:]), 1)
 }
