@@ -119,10 +119,14 @@ host_slot_count: int
 // driven by the daemon's scroll model.
 host_offset_x: f64
 host_offset_y: f64
-host_camera_x: f64 // the camera position last committed
+host_camera_x: f64 // the camera position (scene translation) last committed
 host_camera_y: f64
+host_scale_cur: f64 = 1 // the scene scale last committed; see E2 overview
+host_content_width: f64 // the strip's total content width, from the last sync
+host_overview: bool // true while zoomed out to show the whole strip
 host_level: int = 3 // window level of the host surface; see SHOJI_DISPLAY_LEVEL
 HOST_CAMERA_DURATION :: 0.28 // seconds for a camera move to settle
+HOST_OVERVIEW_MARGIN :: 0.9 // overview fits the strip into this fraction of width
 
 // E2 strip layout (SHOJI_DISPLAY_STRIP): instead of mirroring each app's own
 // position, the compositor lays the copies out side by side as a horizontal
@@ -153,44 +157,89 @@ strip_layout :: proc(widths: []f64, gap: f64, xs: []f64) -> (content_width: f64)
 }
 
 // The camera x that centres a column (left `col_x`, width `col_w`) on a display
-// of width `display_w`. The scene translation shifts world->screen by +x, so to
-// land the column's centre at the screen centre: display_w/2 - column centre.
+// of width `display_w` at scale 1. The scene maps world->screen by scale*world +
+// translation, so at scale 1 the centring translation is display_w/2 - centre.
 // Pure.
 focus_camera_x :: proc(col_x, col_w, display_w: f64) -> f64 {
 	return display_w / 2 - (col_x + col_w / 2)
 }
 
-// Move the camera. The scene's translation is set inside a CATransaction; with
-// animation on, CA interpolates from the current presentation value over
-// `duration`, so the hosted world glides to the new position. The scene's scale
-// (set at open) is preserved: KVC on transform.translation.x/.y touches only the
-// translation components of the layer's transform.
-host_camera_apply :: proc(x, y: f64, animate: bool, duration: f64) {
+// The scene scale that fits a strip of `content_width` into `display_w` (never
+// magnifying past 1), leaving a HOST_OVERVIEW_MARGIN border. Pure.
+overview_scale :: proc(content_width, display_w: f64) -> f64 {
+	if content_width <= 0 {return 1}
+	return min(1, HOST_OVERVIEW_MARGIN * display_w / content_width)
+}
+
+// The scene translation that centres a strip of `content_width`, scaled by
+// `scale`, on a display of `display_w` x `display_h`. The strip spans world x
+// [0, content_width] and every column shares world vertical centre display_h/2,
+// so centring is a pure function of the geometry. Pure.
+overview_translate_x :: proc(content_width, scale, display_w: f64) -> f64 {
+	return (display_w - scale * content_width) / 2
+}
+overview_translate_y :: proc(scale, display_h: f64) -> f64 {
+	return (display_h / 2) * (1 - scale)
+}
+
+host_set_keypath :: proc(path: cstring, value: f64) {
+	n := intrinsics.objc_send(^objc.Object, Host_Number, "numberWithDouble:", value)
+	p := intrinsics.objc_send(^objc.Object, Host_String, "stringWithUTF8String:", path)
+	if n != nil && p != nil {intrinsics.objc_send(nil, host_scene_obj, "setValue:forKeyPath:", n, p)}
+}
+
+// Apply a whole view — scale and translation — to the scene in one
+// CATransaction. With animation on, CA interpolates every component from its
+// current presentation value over `duration`, so a zoom and a pan glide
+// together. KVC on transform.scale / transform.translation.x/.y sets just those
+// components of the scene's transform; the rest is identity here.
+host_view_apply :: proc(scale, tx, ty: f64, animate: bool, duration: f64) {
 	if host_scene_obj == nil {return}
 	intrinsics.objc_send(nil, Host_Transaction, "begin")
 	intrinsics.objc_send(nil, Host_Transaction, "setDisableActions:", bool(!animate))
 	if animate {
 		intrinsics.objc_send(nil, Host_Transaction, "setAnimationDuration:", duration)
 	}
-	nx := intrinsics.objc_send(^objc.Object, Host_Number, "numberWithDouble:", x)
-	ny := intrinsics.objc_send(^objc.Object, Host_Number, "numberWithDouble:", y)
-	px := intrinsics.objc_send(^objc.Object, Host_String, "stringWithUTF8String:", cstring("transform.translation.x"))
-	py := intrinsics.objc_send(^objc.Object, Host_String, "stringWithUTF8String:", cstring("transform.translation.y"))
-	if nx != nil && px != nil {intrinsics.objc_send(nil, host_scene_obj, "setValue:forKeyPath:", nx, px)}
-	if ny != nil && py != nil {intrinsics.objc_send(nil, host_scene_obj, "setValue:forKeyPath:", ny, py)}
+	host_set_keypath("transform.scale", scale)
+	host_set_keypath("transform.translation.x", tx)
+	host_set_keypath("transform.translation.y", ty)
 	intrinsics.objc_send(nil, Host_Transaction, "commit")
-	host_camera_x = x
-	host_camera_y = y
+	host_scale_cur = scale
+	host_camera_x = tx
+	host_camera_y = ty
 }
 
-// Glide the camera to centre column n of the strip. Out-of-range is ignored;
-// a repeat of the current column does not re-glide.
+// Pan the camera, keeping the current scale. A thin wrapper over host_view_apply.
+host_camera_apply :: proc(x, y: f64, animate: bool, duration: f64) {
+	host_view_apply(host_scale_cur, x, y, animate, duration)
+}
+
+// Zoom out to show the whole strip, centred. Idempotent while already in
+// overview, so a steady control file does not re-glide.
+host_enter_overview :: proc() {
+	if host_overview || host_content_width <= 0 {return}
+	s := overview_scale(host_content_width, host_display.w)
+	host_overview = true
+	host_focused_col = -1
+	host_view_apply(
+		s,
+		overview_translate_x(host_content_width, s, host_display.w),
+		overview_translate_y(s, host_display.h),
+		true,
+		HOST_CAMERA_DURATION,
+	)
+}
+
+// Glide to centre column n of the strip at scale 1 — a pan when already at
+// scale 1, a zoom-in when leaving overview. Out-of-range is ignored; repeating
+// the current column (when not in overview) does not re-glide.
 host_focus_column :: proc(n: int) {
 	if n < 0 || n >= host_col_count {return}
-	if n == host_focused_col {return}
+	if !host_overview && n == host_focused_col {return}
 	c := host_cols[n]
+	host_overview = false
 	host_focused_col = n
-	host_camera_apply(focus_camera_x(c.x, c.w, host_display.w), host_camera_y, true, HOST_CAMERA_DURATION)
+	host_view_apply(1, focus_camera_x(c.x, c.w, host_display.w), 0, true, HOST_CAMERA_DURATION)
 }
 
 // Parse "x y" (display points, whitespace-separated) from text. ok is false
@@ -223,6 +272,10 @@ host_camera_poll :: proc() {
 	count, rerr := os.read(fd, buf[:])
 	if rerr != nil || count <= 0 {return}
 	text := string(buf[:count])
+	if strings.trim_space(text) == "overview" {
+		host_enter_overview()
+		return
+	}
 	if n, ok := host_focus_parse(text); ok {
 		host_focus_column(n)
 		return
@@ -348,7 +401,9 @@ open_host_window :: proc() -> bool {
 	intrinsics.objc_send(nil, backing, "setMasksToBounds:", bool(true))
 	intrinsics.objc_send(nil, backing, "addSublayer:", scene)
 	host_scene_obj = scene
-	// Seed the camera at the SHOJI_DISPLAY_OFFSET start position (no animation).
+	// Seed the view: the scene's open scale, at the SHOJI_DISPLAY_OFFSET start
+	// position, no animation.
+	host_scale_cur = host_scene_scale()
 	host_camera_apply(host_offset_x, host_offset_y, false, 0)
 	return true
 }
@@ -407,7 +462,7 @@ host_sync :: proc(endpoint: ^Endpoint) -> (changed: bool) {
 	if host_strip {
 		widths: [CAP]f64
 		for place, index in layers[:count] {widths[index] = f64(place.w)}
-		_ = strip_layout(widths[:count], HOST_STRIP_GAP, strip_x[:count])
+		host_content_width = strip_layout(widths[:count], HOST_STRIP_GAP, strip_x[:count])
 		host_col_count = count
 	}
 

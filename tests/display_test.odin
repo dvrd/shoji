@@ -1128,3 +1128,23 @@ display_focus_parse_reads_columns :: proc(t: ^testing.T) {
 	_, junk := display.host_focus_parse("row 2")
 	testing.expect(t, !junk)
 }
+
+// E2 overview: the scale fits the strip into HOST_OVERVIEW_MARGIN (0.9) of the
+// display width, never magnifying past 1; the translation centres the scaled
+// strip both ways.
+@(test)
+display_overview_fits_and_centres :: proc(t: ^testing.T) {
+	// a strip wider than the display shrinks to fit 90% of it
+	s := display.overview_scale(4000, 2240)
+	testing.expect(t, s > 0.49 && s < 0.51) // 0.9*2240/4000 = 0.504
+	// a strip narrower than the display is not magnified
+	testing.expect_value(t, display.overview_scale(800, 2240), f64(1))
+	testing.expect_value(t, display.overview_scale(0, 2240), f64(1))
+
+	// centring: scaled content width is s*W; left margin is half the slack
+	tx := display.overview_translate_x(4000, 0.5, 2240)
+	testing.expect_value(t, tx, f64((2240 - 2000) / 2)) // (2240 - 0.5*4000)/2 = 120
+	// vertical: columns share world centre display_h/2, so Ty = (h/2)(1-scale)
+	testing.expect_value(t, display.overview_translate_y(0.5, 1260), f64(315))
+	testing.expect_value(t, display.overview_translate_y(1, 1260), f64(0))
+}
