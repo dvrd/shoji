@@ -58,8 +58,36 @@ Measured with an arm64e build of the interposer kept in scratch.
 
 So the relay carries apps that are not sandboxed and not hardened platform binaries. Every live result above is from Shoji's own test apps.
 
+## Restore-in-place is not feasible with the relay [live, 26B123, 2026-11-17]
+
+A compositor crash should ideally leave each hosted app's own windows intact.
+The Dock conceal path looked like the way to get there: `conceal_request` keys
+each conceal to the *socket peer's* pid (`peer_pid(fd)`) and `tick_concealed`
+reveals the window the moment that peer exits (`src/payloads/dock/payload.odin`),
+journaled across a Dock restart. An experiment made the relay the conceal
+client — it connected to `/tmp/shoji-sa_<uid>.socket` and sent `Window_Conceal`
+for each hosted window, keyed by the relay pid. Hosting plus conceal worked: the
+original went to system alpha 0 with an empty event shape (invisible, not
+hit-tested) while its context fed the hosted copy.
+
+But `kill -9` of the relay killed the **app itself** (the test app's process
+exited), because the relay *proxies* each app's WindowServer connection. Relay
+death severs that connection and takes the app's windows — here the whole
+process — down with it, so the Dock's peer-pid reveal has nothing left to
+reveal. Restore-in-place would need the app to keep its own direct WindowServer
+connection, but learning a foreign window's context id *requires* the privileged
+proxy (see above). The two are mutually exclusive: **restore-in-place is NF in
+the hosted-context relay architecture.** The crash-safe cover model
+(`SHOJI_DISPLAY_LEVEL`) already guarantees no window is left hidden on a crash,
+which is what the compositor needs. The experiment's code was removed once this
+was recorded, per the repository convention.
+
+Note the input trade-off that also rules the conceal out as the everyday hide:
+a concealed window has an empty event shape, so it passes clicks through — which
+collides with I5's click-through host (both pass input, the click reaches
+neither). Conceal would only fit a future model where the host receives input
+and forwards it, not the current click-through model.
+
 ## Unknown
 
 - Whether WindowServer keeps other per-process state that two relayed apps can break.
-- Whether a third-party app (hardened runtime, not a platform binary) is held to the port-array rule.
-- 26B123 has not been run live.
