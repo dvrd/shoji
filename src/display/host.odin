@@ -124,8 +124,40 @@ host_camera_y: f64
 host_level: int = 3 // window level of the host surface; see SHOJI_DISPLAY_LEVEL
 HOST_CAMERA_DURATION :: 0.28 // seconds for a camera move to settle
 
+// E2 strip layout (SHOJI_DISPLAY_STRIP): instead of mirroring each app's own
+// position, the compositor lays the copies out side by side as a horizontal
+// strip of columns, vertically centred, and the camera scrolls across them —
+// the Niri/Hyprland scrollable-strip model. host_cols holds each column's laid
+// rect (in scene points) so a focus can centre it. Gated: the default still
+// mirrors app positions, which is what I5's click-through input routing needs.
+host_strip: bool
+host_cols: [CAP]Host_Rect
+host_col_count: int
+host_focused_col: int = -1 // last column focused, so a steady file does not re-glide
+HOST_STRIP_GAP :: 40.0
+
 host_camera_path :: proc() -> string {
 	return fmt.tprintf("/tmp/shoji-display-camera_%d", os.get_uid())
+}
+
+// Lay `widths` left to right separated by `gap`, writing each column's left
+// edge into xs; return the strip's total content width (no trailing gap). Pure.
+strip_layout :: proc(widths: []f64, gap: f64, xs: []f64) -> (content_width: f64) {
+	running: f64 = 0
+	for w, i in widths {
+		if i < len(xs) {xs[i] = running}
+		running += w + gap
+	}
+	if len(widths) > 0 {running -= gap}
+	return running
+}
+
+// The camera x that centres a column (left `col_x`, width `col_w`) on a display
+// of width `display_w`. The scene translation shifts world->screen by +x, so to
+// land the column's centre at the screen centre: display_w/2 - column centre.
+// Pure.
+focus_camera_x :: proc(col_x, col_w, display_w: f64) -> f64 {
+	return display_w / 2 - (col_x + col_w / 2)
 }
 
 // Move the camera. The scene's translation is set inside a CATransaction; with
@@ -151,6 +183,16 @@ host_camera_apply :: proc(x, y: f64, animate: bool, duration: f64) {
 	host_camera_y = y
 }
 
+// Glide the camera to centre column n of the strip. Out-of-range is ignored;
+// a repeat of the current column does not re-glide.
+host_focus_column :: proc(n: int) {
+	if n < 0 || n >= host_col_count {return}
+	if n == host_focused_col {return}
+	c := host_cols[n]
+	host_focused_col = n
+	host_camera_apply(focus_camera_x(c.x, c.w, host_display.w), host_camera_y, true, HOST_CAMERA_DURATION)
+}
+
 // Parse "x y" (display points, whitespace-separated) from text. ok is false
 // unless both numbers are present. Pure, so it is unit-tested.
 host_camera_parse :: proc(text: string) -> (x, y: f64, ok: bool) {
@@ -162,8 +204,17 @@ host_camera_parse :: proc(text: string) -> (x, y: f64, ok: bool) {
 	return px, py, true
 }
 
-// Read the camera target from the control file and, when it has moved, glide to
-// it. One line, "x y" in display points; a missing or malformed file is ignored.
+// Parse a column focus: a lone integer ("2") or "col 2". ok is false otherwise,
+// so a raw "x y" camera target falls through to host_camera_parse. Pure.
+host_focus_parse :: proc(text: string) -> (n: int, ok: bool) {
+	fields := strings.fields(text, context.temp_allocator)
+	if len(fields) == 1 {return strconv.parse_int(fields[0])}
+	if len(fields) == 2 && fields[0] == "col" {return strconv.parse_int(fields[1])}
+	return 0, false
+}
+
+// Read the control file each loop tick. "col N" or a lone "N" focuses a strip
+// column; "x y" sets the raw camera. A missing or malformed file is ignored.
 host_camera_poll :: proc() {
 	buf: [128]u8
 	fd, oerr := os.open(host_camera_path())
@@ -171,9 +222,15 @@ host_camera_poll :: proc() {
 	defer os.close(fd)
 	count, rerr := os.read(fd, buf[:])
 	if rerr != nil || count <= 0 {return}
-	x, y, ok := host_camera_parse(string(buf[:count]))
+	text := string(buf[:count])
+	if n, ok := host_focus_parse(text); ok {
+		host_focus_column(n)
+		return
+	}
+	x, y, ok := host_camera_parse(text)
 	if !ok {return}
 	if x == host_camera_x && y == host_camera_y {return}
+	host_focused_col = -1
 	host_camera_apply(x, y, true, HOST_CAMERA_DURATION)
 }
 
@@ -210,6 +267,10 @@ open_host_window :: proc() -> bool {
 	host_offset_x = read_env_f64("SHOJI_DISPLAY_OFFSET_X")
 	host_offset_y = read_env_f64("SHOJI_DISPLAY_OFFSET_Y")
 	if lvl, ok := read_env_int("SHOJI_DISPLAY_LEVEL"); ok {host_level = lvl}
+	// get_env_buf writes the key name into buf, so it must hold the key (not just
+	// the value); the key here is 19 bytes.
+	strip_buf: [64]u8
+	host_strip = os.get_env_buf(strip_buf[:], "SHOJI_DISPLAY_STRIP") != ""
 	host_display = CGDisplayBounds(CGMainDisplayID())
 	if host_display.w <= 0 || host_display.h <= 0 {return false}
 	app := intrinsics.objc_send(^objc.Object, Host_Application, "sharedApplication")
@@ -339,6 +400,17 @@ host_sync :: proc(endpoint: ^Endpoint) -> (changed: bool) {
 	intrinsics.objc_send(nil, Host_Transaction, "setDisableActions:", bool(true))
 	next: [CAP]Host_Slot
 	kept := 0
+
+	// In strip mode, lay the columns out left to right before placing them, so
+	// each copy's frame comes from the strip geometry rather than the app.
+	strip_x: [CAP]f64
+	if host_strip {
+		widths: [CAP]f64
+		for place, index in layers[:count] {widths[index] = f64(place.w)}
+		_ = strip_layout(widths[:count], HOST_STRIP_GAP, strip_x[:count])
+		host_col_count = count
+	}
+
 	for place, index in layers[:count] {
 		slot := Host_Slot{place = place}
 		bound: u32
@@ -356,13 +428,15 @@ host_sync :: proc(endpoint: ^Endpoint) -> (changed: bool) {
 			intrinsics.objc_send(nil, slot.layer, "setContextId:", place.ctx)
 			write_line(fmt.tprintf("hosted_context: %d\n", place.ctx))
 		}
-		// Copies sit at the app's absolute positions; the camera (the scene's
-		// translation, E2) is what moves them on screen.
-		frame := Host_Rect {
-			f64(place.x),
-			f64(place.y),
-			f64(place.w),
-			f64(place.h),
+		// Default: copies sit at the app's absolute positions, and the camera
+		// (the scene's translation, E2) moves them on screen. Strip mode instead
+		// places each copy in its laid-out column, vertically centred, and
+		// records the column rect so a focus can centre it.
+		frame := Host_Rect{f64(place.x), f64(place.y), f64(place.w), f64(place.h)}
+		if host_strip {
+			frame.x = strip_x[index]
+			frame.y = (host_display.h - f64(place.h)) / 2
+			host_cols[index] = frame
 		}
 		intrinsics.objc_send(nil, slot.layer, "setFrame:", frame)
 		intrinsics.objc_send(nil, slot.layer, "setZPosition:", f64(index))

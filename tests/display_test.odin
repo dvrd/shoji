@@ -1092,3 +1092,39 @@ display_camera_path_is_per_uid :: proc(t: ^testing.T) {
 	testing.expect(t, len(p) > 0)
 	testing.expect(t, strings.has_prefix(p, "/tmp/shoji-display-camera_"))
 }
+
+// E2 strip: columns are laid left to right separated by the gap, no trailing
+// gap, and content width is the span from the first left edge to the last right.
+@(test)
+display_strip_layout_places_columns :: proc(t: ^testing.T) {
+	widths := []f64{480, 360, 300}
+	xs: [3]f64
+	content := display.strip_layout(widths, 40, xs[:])
+	testing.expect_value(t, xs[0], f64(0))
+	testing.expect_value(t, xs[1], f64(520)) // 480 + 40
+	testing.expect_value(t, xs[2], f64(920)) // 520 + 360 + 40
+	testing.expect_value(t, content, f64(1220)) // 920 + 300, no trailing gap
+}
+
+// Focusing a column lands its centre at the display centre: for a 480-wide
+// column at x=0 on a 2240 display, the camera is 1120 - 240 = 880.
+@(test)
+display_focus_centres_a_column :: proc(t: ^testing.T) {
+	testing.expect_value(t, display.focus_camera_x(0, 480, 2240), f64(880))
+	// a column whose centre is already at the display centre needs camera 0
+	testing.expect_value(t, display.focus_camera_x(1000, 240, 2240), f64(0))
+}
+
+// The control file distinguishes a column focus from a raw camera target:
+// "col N" or a lone integer is a column; "x y" is raw and falls through.
+@(test)
+display_focus_parse_reads_columns :: proc(t: ^testing.T) {
+	n, ok := display.host_focus_parse("col 2")
+	testing.expect(t, ok); testing.expect_value(t, n, 2)
+	n1, ok1 := display.host_focus_parse("3")
+	testing.expect(t, ok1); testing.expect_value(t, n1, 3)
+	_, two := display.host_focus_parse("600 0") // raw camera, not a column
+	testing.expect(t, !two)
+	_, junk := display.host_focus_parse("row 2")
+	testing.expect(t, !junk)
+}
