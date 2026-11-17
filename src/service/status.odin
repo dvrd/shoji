@@ -188,6 +188,24 @@ status_render_health :: proc(b: ^strings.Builder, style: Status_Style, h: health
 		status_row(b, style, "gate", paint(style, code, fmt.tprintf("● %s", h.gate)))
 		if h.gate_cause != "" {status_detail(b, style, h.gate_cause)}
 	}
+	if h.compositor_enabled {
+		code = DIM
+		switch h.compositor {
+		case "serving":
+			code = GREEN
+		case "starting", "restarting":
+			code = YELLOW
+		case "failed":
+			code = RED
+		}
+		comp := paint(style, code, fmt.tprintf("● %s", h.compositor))
+		if h.compositor_failures > 0 {
+			crashes := fmt.tprintf("%d crashes", h.compositor_failures)
+			comp = fmt.tprintf("%s  %s", comp, paint(style, DIM, crashes))
+		}
+		status_row(b, style, "comp", comp)
+		if h.compositor_cause != "" {status_detail(b, style, h.compositor_cause)}
+	}
 }
 
 // `health_error` is set when the daemon could not answer; the launchd part

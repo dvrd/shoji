@@ -304,6 +304,12 @@ run :: proc(config_path: string, payload_path: string = "", validation_pid: i32 
 	}
 	defer health_stop(&runtime_health)
 	health_start(&runtime_health, &state.manager)
+	if self, self_err := os.get_executable_path(context.temp_allocator); self_err == nil {
+		compositor_configure(&runtime_health.compositor, self)
+		if runtime_health.compositor.enabled {
+			fmt.eprintln("shoji: supervising the display compositor (SHOJI_COMPOSITOR set)")
+		}
+	}
 	if !startup_config_start(config, &reload, &config_started, run = &runtime_health.config) {
 		return 1
 	}
@@ -429,10 +435,11 @@ run :: proc(config_path: string, payload_path: string = "", validation_pid: i32 
 
 
 Runtime_Health :: struct {
-	reload:   ^Addition_Reload,
-	config:   Config_Run,
-	notifier: Notifier,
-	attach:   ^Ws_Attach_Runtime, // nil outside the daemon
+	reload:     ^Addition_Reload,
+	config:     Config_Run,
+	notifier:   Notifier,
+	attach:     ^Ws_Attach_Runtime, // nil outside the daemon
+	compositor: Compositor_Run, // I6: supervised display relay
 }
 
 health_start :: proc(h: ^Runtime_Health, m: ^Manager) {
@@ -446,6 +453,7 @@ health_start :: proc(h: ^Runtime_Health, m: ^Manager) {
 health_stop :: proc(h: ^Runtime_Health) {
 	config_run_stop(&h.config)
 	notifier_stop(&h.notifier)
+	compositor_stop(&h.compositor)
 }
 
 health_tick :: proc(h: ^Runtime_Health, now: time.Time) {
@@ -457,6 +465,8 @@ health_tick :: proc(h: ^Runtime_Health, now: time.Time) {
 		cause := health.bounded_get(&h.attach.cause)
 		notify(&h.notifier, "Shoji: WindowServer gate unavailable", cause, now)
 	}
+	compositor_run_drain(&h.compositor)
+	compositor_supervise(&h.compositor, now)
 }
 
 // Routes a reaped child to its owner by process ID.
@@ -468,7 +478,9 @@ health_child_finished :: proc(h: ^Runtime_Health, pid, status: i32, now: time.Ti
 	}
 	if config_run_finished(&h.config, pid, exit) {
 		notify_config_failures(&h.notifier, &h.config, now)
+		return
 	}
+	compositor_finished(&h.compositor, pid, status, now)
 }
 
 health_report :: proc(user: rawptr) -> string {
@@ -493,6 +505,10 @@ health_report :: proc(user: rawptr) -> string {
 		notifications            = health_notifier_name(&h.notifier),
 		notifications_suppressed = h.notifier.suppressed,
 		gate                     = "off",
+		compositor               = compositor_state_name(h.compositor.state),
+		compositor_enabled       = h.compositor.enabled,
+		compositor_failures      = h.compositor.failures,
+		compositor_cause         = health.bounded_get(&h.compositor.cause),
 	}
 	if h.attach != nil {
 		value.gate = ws_attach_state_name(h.attach.state)

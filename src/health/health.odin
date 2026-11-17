@@ -358,4 +358,8 @@ Health_JSON :: struct {
 	notifications_suppressed: int,
 	gate: string,
 	gate_cause: string,
+	compositor: string,
+	compositor_enabled: bool,
+	compositor_failures: u32,
+	compositor_cause: string,
 }
