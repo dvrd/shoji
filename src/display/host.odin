@@ -113,6 +113,7 @@ host_slot_count: int
 // pixels are the hosted copy. A later camera model replaces the env read.
 host_offset_x: f64
 host_offset_y: f64
+host_level: int = 3 // window level of the host surface; see SHOJI_DISPLAY_LEVEL
 
 read_env_f64 :: proc(key: string) -> f64 {
 	buf: [64]u8
@@ -121,6 +122,13 @@ read_env_f64 :: proc(key: string) -> f64 {
 	parsed, ok := strconv.parse_f64(value)
 	if !ok {return 0}
 	return parsed
+}
+
+read_env_int :: proc(key: string) -> (value: int, ok: bool) {
+	buf: [64]u8
+	s := os.get_env_buf(buf[:], key)
+	if s == "" {return 0, false}
+	return strconv.parse_int(s)
 }
 
 cg_color :: proc(red, green, blue: f64) -> rawptr {
@@ -139,6 +147,7 @@ open_host_window :: proc() -> bool {
 	if !NSApplicationLoad() {return false}
 	host_offset_x = read_env_f64("SHOJI_DISPLAY_OFFSET_X")
 	host_offset_y = read_env_f64("SHOJI_DISPLAY_OFFSET_Y")
+	if lvl, ok := read_env_int("SHOJI_DISPLAY_LEVEL"); ok {host_level = lvl}
 	host_display = CGDisplayBounds(CGMainDisplayID())
 	if host_display.w <= 0 || host_display.h <= 0 {return false}
 	app := intrinsics.objc_send(^objc.Object, Host_Application, "sharedApplication")
@@ -191,10 +200,12 @@ open_host_window :: proc() -> bool {
 	intrinsics.objc_send(nil, backing, "setBackgroundColor:", cg_color(HOST_RED, HOST_GREEN, HOST_BLUE))
 
 	if HOST_FULL_DISPLAY {
-		// Float above the relayed originals (normal level 0) so the composited
-		// copies are what shows, while staying below the Dock (20) and menu
-		// bar (24).
-		intrinsics.objc_send(nil, window, "setLevel:", int(3))
+		// Float above the relayed originals so the composited copies are what
+		// shows. Default level 3 (just above normal windows, below Dock 20 and
+		// menu bar 24). SHOJI_DISPLAY_LEVEL raises it to a covering level so the
+		// opaque surface hides the originals outright — a crash-safe hide: a
+		// dead host closes its window and reveals the untouched originals.
+		intrinsics.objc_send(nil, window, "setLevel:", host_level)
 	}
 	intrinsics.objc_send(nil, window, "setFrame:display:", host_frame_rect, bool(true))
 	intrinsics.objc_send(nil, window, "orderFrontRegardless")
