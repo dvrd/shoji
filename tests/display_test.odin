@@ -539,6 +539,38 @@ display_transaction_stops_at_an_unknown_op :: proc(t: ^testing.T) {
 }
 
 @(test)
+display_app_scope_gates_suppression_to_open_apps :: proc(t: ^testing.T) {
+	// No flags: an ad-hoc or development-signed app, hosted and suppressed.
+	testing.expect_value(t, display.app_class_from_flags(0), display.App_Class.Open)
+	// Hardened runtime, third party: untested against the port-array rule (I-c).
+	testing.expect_value(
+		t,
+		display.app_class_from_flags(display.CS_RUNTIME),
+		display.App_Class.Hardened,
+	)
+	// Apple platform binary: killed by the rule, left native.
+	testing.expect_value(
+		t,
+		display.app_class_from_flags(display.CS_PLATFORM_BINARY),
+		display.App_Class.Platform,
+	)
+	// Platform wins when both bits are set.
+	testing.expect_value(
+		t,
+		display.app_class_from_flags(display.CS_PLATFORM_BINARY | display.CS_RUNTIME),
+		display.App_Class.Platform,
+	)
+	testing.expect(t, display.app_class_supported(.Open))
+	testing.expect(t, !display.app_class_supported(.Hardened))
+	testing.expect(t, !display.app_class_supported(.Platform))
+	// Fail-open: pid 0 is never supported and never cached.
+	testing.expect(t, !display.app_relay_supported(0))
+	cache: display.Scope_Cache
+	testing.expect(t, !display.scope_supported(&cache, 0))
+	testing.expect(t, !cache.known[0])
+}
+
+@(test)
 display_suppress_zeroes_the_forwarded_alpha :: proc(t: ^testing.T) {
 	profile := display_profile("26B123")
 	// SetWindowAlpha (0x03, shape "iff"): window 7831, then two f32 alphas. The

@@ -29,6 +29,7 @@ Endpoint :: struct {
 	interests:          Interests,
 	profile:            txn.Txn_Profile, // zero on a build with no profile: no transaction is read
 	suppress:           bool, // hide the forwarded originals, so only the hosted copies show
+	scope:              Scope_Cache, // which apps may be suppressed (I7)
 }
 
 listen :: proc(endpoint: ^Endpoint, name: cstring) -> bool {
@@ -710,8 +711,10 @@ note_forward :: proc(msg_id, bits, size, reply: u32, nulled: int) {
 // its own alpha on (0x03), and an alpha-0 window still takes clicks; the
 // complete, input-passing hide (system alpha 0x0e plus an empty event shape
 // 0x45) is the Dock conceal path folded in at I6.
-suppress_transaction :: proc(endpoint: ^Endpoint, buf: []u8, size: u32) {
+suppress_transaction :: proc(endpoint: ^Endpoint, buf: []u8, size: u32, pid: u32) {
 	if !endpoint.suppress || endpoint.profile.message == 0 || int(size) > len(buf) {return}
+	// I7: leave an app Shoji cannot safely drive on the native path, unhidden.
+	if !scope_supported(&endpoint.scope, pid) {return}
 	msg := buf[:size]
 	id, id_ok := load_u32(msg, 20)
 	if !id_ok || id != endpoint.profile.message {return}
@@ -728,7 +731,7 @@ forward :: proc(endpoint: ^Endpoint, upstream: u32, reply_port: ^u32, buf: []u8,
 	// Read the app context before prepare_forward rewrites the message.
 	note_window_layer_context(endpoint, buf, size, pid)
 	note_transaction(endpoint, buf, size, pid)
-	suppress_transaction(endpoint, buf, size)
+	suppress_transaction(endpoint, buf, size, pid)
 	note_terminate_window(endpoint, buf, size)
 	sync.mutex_lock(&endpoint.interests_mu)
 	size, _ = merge_process_interests(&endpoint.interests, buf, size, pid)
