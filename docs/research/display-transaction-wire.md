@@ -61,6 +61,19 @@ Its other render-server ids were `40202`, `40254`, `40273`, `40208`, `40209`,
 and `40003`. 26B123 sent `40255` and `40274` where 26A434 sent `40254` and
 `40273`.
 
+**Correction (live 26B123 guest, 2026-11-17).** A standard AppKit window on a
+running 26B123 guest sent its `SLSTxn` commits in wire `msgh_id` **`40002`**, not
+`40004`: a relay that matched `40002` and parsed under `TXN_SHAPES_26B123`
+recovered the exact window rect (`260 758 440 292`, flags placed+shaped+visible+
+ordered) and hosted the window, while `40004` never appeared on the wire (71×
+`40002`, 0× `40004` over one window's life). So `40004` above is the server-side
+routine id (what static analysis of the CARenderServer demux names); the client
+`msgh_id` the relay actually receives is `40002`, the same on 26A434 and 26B123.
+`src/txn/transaction.odin` now uses `40002` for both profiles; the builds still
+differ by op shape table (the op inserted at `0x8c`), not by message id. Why the
+earlier 26B123 capture logged `40004` on the wire is not reconciled; a future
+spelunker pass should confirm the client subsystem base and routine number.
+
 ## SLSTxn framing
 
 The `40004` body holds keyed records. A key record is

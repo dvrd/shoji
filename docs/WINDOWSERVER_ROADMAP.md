@@ -278,6 +278,96 @@ builds.
 | H2 | Block-out-from-capture (investigate 0x08/0x76). Detect cast targets (new). | A capture shows the blocked window as black or excluded. Otherwise record a negative result. |
 | H3 | Recent-windows switcher and screenshot UI with owned windows and capture | Feature parity checks are documented. |
 
+### Phase I: display ownership (hosted-context compositor)
+
+This phase is a different axis from E–H. E–H make the running WindowServer do
+Shoji's bidding through the gate and the Dock payload. Phase I is Shoji
+compositing foreign window content itself, in a window tree it owns, so motion,
+transform, filter and order run on live app pixels instead of being asked of
+WindowServer one op at a time. Research: `docs/research/display-*.md`.
+Prototype: `src/display/` (the `shoji display` entry, `serve_cli`; service
+`com.shoji.display`). Build basis: 26B123 host and 26A434 guest, both with
+`kern.bootargs` empty.
+
+**Two routes, one feasible.** Owning a screen can mean either hosting foreign
+content in windows the running WindowServer still composites, or replacing the
+process that presents to the display. Only the first is feasible on current
+evidence.
+
+What the research established:
+
+- **Hosting a foreign context needs no privilege [live].** A second process put
+  a `CALayerHost` with another app's `contextId` into a window it owns; the
+  guest's live content appeared under the host's own transform and offset
+  (26B123 host, green window at (20,20); repeated on 26A434). Any context, any
+  transform or filter, in a layer tree Shoji owns.
+- **Learning a foreign window's context id needs privilege [live].** The
+  `display` entry proxies the session port and the window connection and reads
+  wire `30264 SetWindowLayerContext` (window at byte `0x20`, context at byte
+  `0x24`; `src/display/layer_context.odin`). `SLSGetWindowLayerContext`
+  (`0x1829a9e44`) reads only the caller's own window and cannot name another
+  process's context.
+- **A live id draws; a dead id draws nothing [live, 26B123].** A hosted live
+  wire id put the guest mark on screen (green field, black square). An id that
+  was already dead, and `CARenderContextById` of a wire id the host process did
+  not create, contributed no pixel.
+- **The relay carries several apps at once [live, 26A434].** Three apps' windows
+  showed in one host, placed and stacked as on the display, after merging each
+  app's `SetProcessNotifyInterests` list (`src/display/interests.odin`) and
+  giving each proxy port a no-senders lifecycle (`src/display/server.odin`).
+  Apple's own apps do not relay: sandboxed apps fail `bootstrap_look_up` 1100;
+  hardened platform binaries are killed with `EXC_GUARD` on their first
+  `CA::Context::commit_transaction` (`docs/research/display-multi-app.md`).
+- **Replacing the presenter is blocked [live/static].** `context_created`
+  (`0x18e043970`) attaches a context as a display root only with
+  `com.apple.QuartzCore.displayable-context`; self-granting it is SIGKILL'd by
+  AMFI and the accepting boot-arg was not set. The external-update path does not
+  check that flag, but `finish_update` returns nonzero and presents nothing: the
+  side `IOMFBServer` display starts blanked, head 0, no framebuffer, and
+  `setEnabled:`/`setBlanked:` and the software-renderer bit (`0x800` into
+  display `+0x428`) do not allocate one. `CGDisplayCreateImage` copies window
+  backing stores, so a covering white capture is the host window, not a present.
+  WindowServer keeps the `com.apple.windowserver.active` receive right; no
+  session took it (`docs/research/display-compositor-pipeline.md`, "Live guest
+  26B123").
+
+**Classification.** Hosted-context compositing is **ALT**: Shoji-owned windows
+plus the privileged MIG proxy, no table op. Replacing the presenter (swap
+present, a `CAWindowServerDisplay` root of Shoji's own) is **NF** on current
+evidence; it is documented after the task table, not scheduled.
+
+| # | Task | Acceptance |
+| --- | --- | --- |
+| I1 | **Done 2026-11-17 (live, 26B123 guest).** The relay forwarded the window path (`30264`, `NewConnectionPort`, transaction commits) but parsed 0 transactions, because the 26B123 transaction profile used wire id `40004`; the running build sends commits in `40002` (71× vs 0× over one window). Fixed `src/txn/transaction.odin` to `40002` (both builds; see `display-transaction-wire.md` correction). Session and `30264` addresses re-pinned on 26B123 (`display-session-messages.md`). Single window then hosted (geometry `260 758 440 292`, flags 15, `shown:1`); three rounds of three apps: `incomplete=0`, ports stable at 193, no abort, 25 windows hosted; `screencapture` shows a hosted copy inside the host window. | Met: apps' windows appear in the host, placed and stacked; 0 incomplete transactions; proxy port count stable across rounds; no abort. |
+| I2 | **Full-display host surface.** The host window is held fixed-size and off to one side, because a resizable window tiled over the display captured the guest's own window (`host_content`, `src/display/host.odin`). A product compositor needs a desktop-level surface covering the display that hosts every window. | One Shoji window covers the display bounds and hosts ≥2 app contexts at their layout positions, without the capture/anti-tiling regression. |
+| I3 | **Suppress the originals.** Hosting duplicates each app: the WindowServer-composited original and Shoji's hosted copy. Hide the original (system alpha 0 plus empty event shape through the Dock payload, E3; or order-out through the gate) while its context keeps rendering into the hosted layer. | With the original hidden, the hosted copy still updates live (animating the app moves the hosted layer); reveal restores the original in place. Resolves open question I-a. |
+| I4 | **Shoji-driven geometry and transform.** `host_sync` mirrors the app's own placement from the wire table. Drive each hosted `CALayerHost` frame, order and `CATransform3D` from the scroll/camera model instead, animated on the display link (shares E2/F1). | A scroll-camera frame moves the hosted copies on one coordinated trajectory; a scale/translate transform applies to live foreign content at the display refresh. |
+| I5 | **Input to hosted content.** Shoji's window owns the pixels, so clicks and the key window land on Shoji, not the app. Route input to the app: keep the hidden original (I3) as the hit target under the hosted visual, or event-tap and re-dispatch. | Clicking a hosted window focuses and reaches the app; keyboard goes to the intended app; the focus ring tracks the hosted copy. Resolves open question I-b. |
+| I6 | **Daemon integration and safety.** Fold the standalone `shoji display` entry into the service with the gate's guarantees: exact-build gated, fail-open on error, journaled host/connection state for restoration, per-feature degrade (as C4). | The compositor starts and stops with the service without leaving apps hung or windows hidden; a crash restores every suppressed original. |
+| I7 | **Supported-app scope.** Sandboxed and hardened platform apps cannot be relayed; third-party hardened apps versus the out-of-line port-array rule are untested. Name the supported set and fall back to the gate/Dock path (E–H) per window for the rest. | An unsupported app is detected and left on the gate path without aborting; the supported set is documented. Resolves open question I-c. |
+
+**Not pursued: replacing the presenter.** A Shoji-owned context cannot become a
+`CAWindowServerDisplay` root without `com.apple.QuartzCore.displayable-context`,
+which AMFI will not accept self-granted, and the external-update path on a side
+display allocates no framebuffer and presents nothing (evidence above). This
+stays NF until an accepted route to that entitlement, or a framebuffer the side
+display will swap, is found. Shoji composites on top of the running
+WindowServer; it does not replace it.
+
+Open questions (live):
+
+- **I-a.** Does hiding the original window (alpha 0 / empty event shape, or
+  order-out) stop the app's backing or Core Animation context updating? If it
+  does, hosting and suppression cannot both hold, and I3 needs a different hide.
+- **I-b.** Can the hidden original keep its event shape as the hit target under
+  the hosted visual, so clicks reach the app without an event tap?
+- **I-c.** Is a third-party hardened app (hardened runtime, not an Apple
+  platform binary) held to the out-of-line port-array rule that kills platform
+  binaries on commit (`EXC_GUARD`, flavor 67)?
+- **I-d.** With the originals suppressed, does `CGDisplayCreateImage` /
+  ScreenCaptureKit capture Shoji's hosted composite correctly, for F1 frame
+  measurement and for screenshots (H3)?
+
 ## Open questions that need live tests
 
 1. Do Dock-connection *transactions* that set alpha, clip, event shape,

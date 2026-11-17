@@ -38,3 +38,22 @@ The CARenderServer connection, while relayed separately, sent `40202`, `40255`, 
 The full 26B123 routine list, tag bits, and event integers are in `display-mig-map.md`.
 
 None of these requests is a window rectangle. `GetDisplayShmem`'s reply is a shared-memory handoff. Replacing only the single-descriptor reply and leaving the multi-descriptor replies in place stalled the guest: no `windowNumber`, no scene frame. That replacement is not in the server. The relay of the original session port is unchanged.
+
+## Relay handler addresses on 26B123 (static)
+
+The symbols the relay depends on resolve in the carved 26B123 SkyLight
+(`artifacts/macos_versions/26B123/extracted/SkyLight`, `nm -n`):
+
+| symbol | wire id | 26B123 | prior build |
+| --- | --- | --- | --- |
+| `__XGetSessionPort` | 29010 | `0x182b1eea8` | — |
+| `__XSetWindowLayerContext` | 30264 | `0x182b437f4` | — |
+| `__XSetProcessNotifyInterests` | 30378 | `0x182b4b620` | 26A434 `0x187540a80` |
+
+The first two match the addresses already used by `src/display/session.odin`
+and `src/display/layer_context.odin`. The third was only pinned for 26A434
+(`src/display/interests.odin`, `docs/research/display-multi-app.md`); `0x182b4b620`
+is its 26B123 address. This is a symbol-table lookup only: the handler's
+per-process interest-list logic has not been re-disassembled on 26B123, and the
+multi-app relay has not been run live on 26B123 (the guest is 26A434). Both are
+roadmap task I1.

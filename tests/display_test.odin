@@ -565,9 +565,14 @@ display_wire_note_reads_the_transaction_out_of_the_render_message :: proc(t: ^te
 	testing.expect(t, index >= 0)
 	if index >= 0 {testing.expect_value(t, wire.windows[index].y, i32(455))}
 
-	// The same bytes are not a transaction under another build's message id,
-	// or on a build with no profile.
-	_, _, other := txn.wire_note(&wire, display_profile("26A434"), msg[:size])
+	// The wire commit id is 40002 on both 26A434 and 26B123 (live 26B123
+	// guest, 2026-11-17): builds differ by op shape table, not message id, so
+	// a sibling build's id no longer distinguishes. The id gate still holds: a
+	// profile whose message id does not match the wire id, or an empty profile,
+	// is not a transaction.
+	wrong := display_profile("26B123")
+	wrong.message += 1
+	_, _, other := txn.wire_note(&wire, wrong, msg[:size])
 	testing.expect(t, !other)
 	_, _, unknown := txn.wire_note(&wire, txn.Txn_Profile{}, msg[:size])
 	testing.expect(t, !unknown)
