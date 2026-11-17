@@ -561,7 +561,7 @@ display_app_scope_gates_suppression_to_open_apps :: proc(t: ^testing.T) {
 		display.App_Class.Platform,
 	)
 	testing.expect(t, display.app_class_supported(.Open))
-	testing.expect(t, !display.app_class_supported(.Hardened))
+	testing.expect(t, display.app_class_supported(.Hardened)) // survives the relay (I-c, live)
 	testing.expect(t, !display.app_class_supported(.Platform))
 	// Fail-open: pid 0 is never supported and never cached.
 	testing.expect(t, !display.app_relay_supported(0))

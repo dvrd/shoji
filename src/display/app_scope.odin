@@ -24,7 +24,7 @@ CS_PLATFORM_BINARY :: u32(0x04000000) // an Apple platform binary
 
 App_Class :: enum u8 {
 	Open, // neither platform nor hardened: safe to host and suppress
-	Hardened, // hardened runtime, third party: untested against I-c
+	Hardened, // hardened runtime, third party: survives the relay (I-c, live)
 	Platform, // Apple platform binary: killed by the port-array rule (I-c)
 }
 
@@ -36,10 +36,12 @@ app_class_from_flags :: proc "contextless" (flags: u32) -> App_Class {
 	return .Open
 }
 
-// Only Open apps are hosted and suppressed. Platform and Hardened stay on the
-// native path until I-c is settled live.
+// Open and Hardened apps are hosted and suppressed. Only an Apple platform
+// binary stays on the native path: it is killed by the out-of-line port-array
+// rule on commit through the relay. A hardened third-party app was shown live
+// (26B123) to survive that path and host normally, so it is supported (I-c).
 app_class_supported :: proc "contextless" (class: App_Class) -> bool {
-	return class == .Open
+	return class != .Platform
 }
 
 app_flags :: proc "contextless" (pid: u32) -> (flags: u32, ok: bool) {
