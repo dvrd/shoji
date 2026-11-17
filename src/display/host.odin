@@ -4,6 +4,7 @@ import txn "../txn"
 import "base:intrinsics"
 import "core:fmt"
 import "core:os"
+import "core:strconv"
 import "core:sync"
 import objc "core:sys/darwin/Foundation"
 
@@ -105,6 +106,23 @@ host_display: Display_Bounds
 host_slots: [CAP]Host_Slot
 host_slot_count: int
 
+// I4 seed: a Shoji-owned translation applied to every hosted copy, so the copy
+// is placed where Shoji decides rather than only where the app put the window.
+// Read once from SHOJI_DISPLAY_OFFSET_X / _Y. With the originals suppressed
+// (I3), moving the copy while the original stays put proves the on-screen
+// pixels are the hosted copy. A later camera model replaces the env read.
+host_offset_x: f64
+host_offset_y: f64
+
+read_env_f64 :: proc(key: string) -> f64 {
+	buf: [64]u8
+	value := os.get_env_buf(buf[:], key)
+	if value == "" {return 0}
+	parsed, ok := strconv.parse_f64(value)
+	if !ok {return 0}
+	return parsed
+}
+
 cg_color :: proc(red, green, blue: f64) -> rawptr {
 	color := intrinsics.objc_send(
 		^objc.Object,
@@ -119,6 +137,8 @@ cg_color :: proc(red, green, blue: f64) -> rawptr {
 open_host_window :: proc() -> bool {
 	_ = CACurrentMediaTime()
 	if !NSApplicationLoad() {return false}
+	host_offset_x = read_env_f64("SHOJI_DISPLAY_OFFSET_X")
+	host_offset_y = read_env_f64("SHOJI_DISPLAY_OFFSET_Y")
 	host_display = CGDisplayBounds(CGMainDisplayID())
 	if host_display.w <= 0 || host_display.h <= 0 {return false}
 	app := intrinsics.objc_send(^objc.Object, Host_Application, "sharedApplication")
@@ -255,7 +275,12 @@ host_sync :: proc(endpoint: ^Endpoint) -> (changed: bool) {
 			intrinsics.objc_send(nil, slot.layer, "setContextId:", place.ctx)
 			write_line(fmt.tprintf("hosted_context: %d\n", place.ctx))
 		}
-		frame := Host_Rect{f64(place.x), f64(place.y), f64(place.w), f64(place.h)}
+		frame := Host_Rect {
+			f64(place.x) + host_offset_x,
+			f64(place.y) + host_offset_y,
+			f64(place.w),
+			f64(place.h),
+		}
 		intrinsics.objc_send(nil, slot.layer, "setFrame:", frame)
 		intrinsics.objc_send(nil, slot.layer, "setZPosition:", f64(index))
 		write_line(
