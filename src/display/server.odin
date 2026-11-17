@@ -720,7 +720,11 @@ suppress_transaction :: proc(endpoint: ^Endpoint, buf: []u8, size: u32, pid: u32
 	if !id_ok || id != endpoint.profile.message {return}
 	ops, ops_ok := txn.transaction_ops(msg)
 	if !ops_ok {return}
-	_ = txn.transaction_hide_windows(endpoint.profile, ops)
+	// Hold the wire lock: transaction_hide_windows reads the wire's per-window
+	// context to hide only windows Shoji can host.
+	sync.mutex_lock(&endpoint.wire_mu)
+	_ = txn.transaction_hide_windows(endpoint.profile, ops, &endpoint.wire)
+	sync.mutex_unlock(&endpoint.wire_mu)
 }
 
 forward :: proc(endpoint: ^Endpoint, upstream: u32, reply_port: ^u32, buf: []u8, pid: u32) -> bool {

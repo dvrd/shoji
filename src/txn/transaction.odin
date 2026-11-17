@@ -713,16 +713,24 @@ zero_number_in_place :: proc "contextless" (buf: []u8, pos: int) -> (next: int, 
 // real WindowServer stops drawing the window while the app's Core Animation
 // context keeps rendering into the hosted copy. Only the value bytes of the
 // two floats are zeroed, so the length and structure stay valid. The caller
-// reads the wire table before this runs. Returns the number of ops changed.
-transaction_hide_windows :: proc "contextless" (profile: Txn_Profile, ops: []u8) -> (hidden: int) {
+// reads the wire table before this runs.
+//
+// A window is hidden only when the wire table already knows a Core Animation
+// context for it (`ctx != 0`), i.e. one Shoji can host: an original is never
+// hidden unless there is a copy to show in its place. Returns the ops changed.
+transaction_hide_windows :: proc "contextless" (
+	profile: Txn_Profile,
+	ops: []u8,
+	wire: ^Wire,
+) -> (hidden: int) {
 	pos := 0
 	for pos < len(ops) {
 		op := ops[pos]
 		fields, known := txn_fields(profile, op)
 		if !known {return}
 		if op == TXN_SET_ALPHA {
-			// Shape "iff": the two alpha floats follow the window-id packed int.
-			if _, at, ok := packed_int(ops, pos + 1); ok {
+			// Shape "iff": the window id, then the two alpha floats.
+			if window, at, ok := packed_int(ops, pos + 1); ok && window_hostable(wire, window) {
 				if at2, ok2 := zero_number_in_place(ops, at); ok2 {
 					if _, ok3 := zero_number_in_place(ops, at2); ok3 {hidden += 1}
 				}
@@ -733,6 +741,14 @@ transaction_hide_windows :: proc "contextless" (profile: Txn_Profile, ops: []u8)
 		pos = next
 	}
 	return
+}
+
+// Whether the wire table holds a Core Animation context for this window, so a
+// hosted copy can stand in for the hidden original. A nil wire hosts nothing.
+window_hostable :: proc "contextless" (wire: ^Wire, window: i64) -> bool {
+	if wire == nil || window < 0 || window > i64(max(u32)) {return false}
+	index := wire_find(wire, u32(window))
+	return index >= 0 && wire.windows[index].ctx != 0
 }
 
 // Apply the SLSTxn of one message. found is false when the message carries none.

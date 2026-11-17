@@ -576,7 +576,17 @@ display_suppress_zeroes_the_forwarded_alpha :: proc(t: ^testing.T) {
 	// SetWindowAlpha (0x03, shape "iff"): window 7831, then two f32 alphas. The
 	// first is 1.0 (0x48 tag + big-endian f32 bits), the second a packed int 1.
 	ops := [?]u8{0x03, 0x20, 0x1e, 0x97, 0x48, 0x3f, 0x80, 0x00, 0x00, 0x10, 0x01}
-	testing.expect_value(t, txn.transaction_hide_windows(profile, ops[:]), 1)
+	// A window with no known context is not hostable, so its alpha is left alone.
+	wire: txn.Wire
+	txn.wire_apply(&wire, {kind = .Move, window = 7831, x = 10, y = 10})
+	testing.expect_value(t, txn.transaction_hide_windows(profile, ops[:], &wire), 0)
+	testing.expect_value(t, ops[4], u8(0x48))
+	testing.expect_value(t, ops[5], u8(0x3f)) // alpha float still 1.0
+	// Give the window a Core Animation context: now Shoji can host it, so hide it.
+	index := txn.wire_find(&wire, 7831)
+	testing.expect(t, index >= 0)
+	wire.windows[index].ctx = 0x1234
+	testing.expect_value(t, txn.transaction_hide_windows(profile, ops[:], &wire), 1)
 	// The f32 value bytes are zeroed, the 0x48 tag kept, so the length is intact.
 	testing.expect_value(t, ops[4], u8(0x48))
 	for i in 5 ..= 8 {testing.expect_value(t, ops[i], u8(0))}
