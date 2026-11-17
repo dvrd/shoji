@@ -28,6 +28,7 @@ Endpoint :: struct {
 	interests_mu:       sync.Mutex,
 	interests:          Interests,
 	profile:            txn.Txn_Profile, // zero on a build with no profile: no transaction is read
+	suppress:           bool, // hide the forwarded originals, so only the hosted copies show
 }
 
 listen :: proc(endpoint: ^Endpoint, name: cstring) -> bool {
@@ -703,6 +704,22 @@ note_forward :: proc(msg_id, bits, size, reply: u32, nulled: int) {
 // reply is not placed in the local slot: that send-once is immovable there.
 // Shoji makes its own reply port, then moves the client's send-once only as
 // the destination of WindowServer's answer.
+// Zero the alpha of each forwarded window on the real WindowServer so only the
+// hosted copies show. The wire table was already read, so the host still places
+// each copy where the app asked. Partial: this hides only windows the app sets
+// its own alpha on (0x03), and an alpha-0 window still takes clicks; the
+// complete, input-passing hide (system alpha 0x0e plus an empty event shape
+// 0x45) is the Dock conceal path folded in at I6.
+suppress_transaction :: proc(endpoint: ^Endpoint, buf: []u8, size: u32) {
+	if !endpoint.suppress || endpoint.profile.message == 0 || int(size) > len(buf) {return}
+	msg := buf[:size]
+	id, id_ok := load_u32(msg, 20)
+	if !id_ok || id != endpoint.profile.message {return}
+	ops, ops_ok := txn.transaction_ops(msg)
+	if !ops_ok {return}
+	_ = txn.transaction_hide_windows(endpoint.profile, ops)
+}
+
 forward :: proc(endpoint: ^Endpoint, upstream: u32, reply_port: ^u32, buf: []u8, pid: u32) -> bool {
 	if upstream == 0 || reply_port == nil || len(buf) < HEADER_SIZE {return false}
 	bits, bits_ok := load_u32(buf, 0)
@@ -711,6 +728,7 @@ forward :: proc(endpoint: ^Endpoint, upstream: u32, reply_port: ^u32, buf: []u8,
 	// Read the app context before prepare_forward rewrites the message.
 	note_window_layer_context(endpoint, buf, size, pid)
 	note_transaction(endpoint, buf, size, pid)
+	suppress_transaction(endpoint, buf, size)
 	note_terminate_window(endpoint, buf, size)
 	sync.mutex_lock(&endpoint.interests_mu)
 	size, _ = merge_process_interests(&endpoint.interests, buf, size, pid)
@@ -806,6 +824,13 @@ serve_cli :: proc() -> int {
 		endpoint.profile = profile
 	} else {
 		fmt.eprintln("display: no transaction profile for build", build)
+	}
+	// The buffer must hold the key name (get_env_buf writes it in to call
+	// getenv) and then the value, so it is sized past the longest of either.
+	env_buf: [64]u8
+	if os.get_env_buf(env_buf[:], "SHOJI_DISPLAY_SUPPRESS") != "" {
+		endpoint.suppress = true
+		fmt.eprintln("display: suppressing forwarded originals")
 	}
 	if !listen(&endpoint, SERVICE_NAME) {
 		fmt.eprintln("display: could not register", SERVICE_NAME)

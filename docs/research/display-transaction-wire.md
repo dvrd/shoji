@@ -490,6 +490,19 @@ background alone, without the hosted contexts.
 The 26B123 profile is checked only by unit tests over the borderless capture.
 A titled window has not been run through this code on 26B123.
 
+## Showing a window: which ops (live, 26B123 guest, 2026-11-17)
+
+Over a relay run of the `shoji-display-rich`/`-steps` fixtures, the distinct op
+codes per transaction were dumped. **`OrderWindow` (0x01) and `OrderWindowGroup`
+(0x02) never appear.** A window is brought on screen with
+`OrderWindowGroupFrontConditionally` (0x5d), `SetWindowTags` (0x76, the visible
+bit) and, for windows that carry their own opacity, `SetWindowAlpha` (0x03).
+Consequence for suppression: rewriting 0x01's order byte does nothing;
+zeroing 0x03's alpha floats drops the window to alpha 0 on the real
+WindowServer and is what `txn.transaction_hide_windows` does. That hide reaches
+only the windows that send 0x03; a complete hide needs system alpha (0x0e) or
+the tags/front ops, through the Dock conceal path (roadmap I3/I6).
+
 ## Still unknown
 
 - The `40004` (26A434: `40002`) routine name and the rest of its body.

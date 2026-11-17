@@ -34,6 +34,7 @@ TXN_KEY := [?]u8{0x02, 0x01, 0x07, 0, 0, 0, 0, 0, 0, 0, 'S', 'L', 'S', 'T', 'x',
 // two builds' tables name the same handlers.
 TXN_ORDER_WINDOW :: u8(0x01)
 TXN_ORDER_GROUP :: u8(0x02)
+TXN_SET_ALPHA :: u8(0x03)
 TXN_SET_PROPERTY :: u8(0x08)
 TXN_SET_SHAPE :: u8(0x0b)
 TXN_SET_WARP :: u8(0x11)
@@ -681,6 +682,57 @@ wire_apply :: proc "contextless" (wire: ^Wire, event: Txn_Event, owner: u32 = 0)
 		if event.low & TAG_VISIBLE != 0 {window.visible = !event.clear}
 		if event.high & TAG_HIGH_MINIATURIZED != 0 {window.miniaturized = !event.clear}
 	}
+}
+
+// Zero the value bytes of one packed number in place, keeping its encoding
+// length so the SLSTxn framing is unchanged. 0x48 is an f32 tag and four bytes;
+// 0x88 an f64 tag and eight; otherwise it is a packed int whose tag's high
+// nibble counts the big-endian value bytes that follow.
+zero_number_in_place :: proc "contextless" (buf: []u8, pos: int) -> (next: int, ok: bool) {
+	if pos < 0 || pos >= len(buf) {return}
+	switch buf[pos] {
+	case 0x48:
+		if pos + 5 > len(buf) {return}
+		for i in 1 ..= 4 {buf[pos + i] = 0}
+		return pos + 5, true
+	case 0x88:
+		if pos + 9 > len(buf) {return}
+		for i in 1 ..= 8 {buf[pos + i] = 0}
+		return pos + 9, true
+	case:
+		count := int(buf[pos] >> 4)
+		if count > 8 || pos + 1 + count > len(buf) {return}
+		for i in 1 ..= count {buf[pos + i] = 0}
+		// The low nibble is the sign fill; clearing it makes the value exactly 0.
+		buf[pos] &= 0xf0
+		return pos + 1 + count, true
+	}
+}
+
+// Rewrite every SetWindowAlpha op in an op stream to alpha 0, in place, so the
+// real WindowServer stops drawing the window while the app's Core Animation
+// context keeps rendering into the hosted copy. Only the value bytes of the
+// two floats are zeroed, so the length and structure stay valid. The caller
+// reads the wire table before this runs. Returns the number of ops changed.
+transaction_hide_windows :: proc "contextless" (profile: Txn_Profile, ops: []u8) -> (hidden: int) {
+	pos := 0
+	for pos < len(ops) {
+		op := ops[pos]
+		fields, known := txn_fields(profile, op)
+		if !known {return}
+		if op == TXN_SET_ALPHA {
+			// Shape "iff": the two alpha floats follow the window-id packed int.
+			if _, at, ok := packed_int(ops, pos + 1); ok {
+				if at2, ok2 := zero_number_in_place(ops, at); ok2 {
+					if _, ok3 := zero_number_in_place(ops, at2); ok3 {hidden += 1}
+				}
+			}
+		}
+		_, next, ok := txn_args(ops, pos + 1, fields)
+		if !ok {return}
+		pos = next
+	}
+	return
 }
 
 // Apply the SLSTxn of one message. found is false when the message carries none.

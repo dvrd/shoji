@@ -539,6 +539,26 @@ display_transaction_stops_at_an_unknown_op :: proc(t: ^testing.T) {
 }
 
 @(test)
+display_suppress_zeroes_the_forwarded_alpha :: proc(t: ^testing.T) {
+	profile := display_profile("26B123")
+	// SetWindowAlpha (0x03, shape "iff"): window 7831, then two f32 alphas. The
+	// first is 1.0 (0x48 tag + big-endian f32 bits), the second a packed int 1.
+	ops := [?]u8{0x03, 0x20, 0x1e, 0x97, 0x48, 0x3f, 0x80, 0x00, 0x00, 0x10, 0x01}
+	testing.expect_value(t, txn.transaction_hide_windows(profile, ops[:]), 1)
+	// The f32 value bytes are zeroed, the 0x48 tag kept, so the length is intact.
+	testing.expect_value(t, ops[4], u8(0x48))
+	for i in 5 ..= 8 {testing.expect_value(t, ops[i], u8(0))}
+	// The packed-int 1 becomes a packed-int 0: tag byte sign cleared, value 0.
+	testing.expect_value(t, ops[9], u8(0x10))
+	testing.expect_value(t, ops[10], u8(0))
+	// The op still decodes as a SetWindowAlpha of the same window (emits nothing).
+	events: [4]txn.Txn_Event
+	_, parsed, complete := txn.transaction_events(profile, ops[:], events[:])
+	testing.expect(t, complete)
+	testing.expect_value(t, parsed, len(ops))
+}
+
+@(test)
 display_wire_note_reads_the_transaction_out_of_the_render_message :: proc(t: ^testing.T) {
 	// Header, one port descriptor, bytes that are not decoded, the SLSTxn key
 	// record, its byte count, the ops, and trailing bytes.
