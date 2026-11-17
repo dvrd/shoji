@@ -168,6 +168,12 @@ open_host_window :: proc() -> bool {
 		// canJoinAllSpaces(1<<0) | stationary(1<<4) | fullScreenNone(1<<9), so a
 		// screen-sized window is not promoted to its own fullscreen Space.
 		intrinsics.objc_send(nil, window, "setCollectionBehavior:", uint(1 | 1 << 4 | 1 << 9))
+		// I5: the surface shows the copies but must not eat input. Let clicks
+		// pass through to the windows below, where the suppressed original (I3),
+		// still at its true position when unoffset, catches them for the app.
+		// A transform (I4) that moves the copy still needs the event shape moved
+		// to match (Dock path, I6); plain hosting is click-through here.
+		intrinsics.objc_send(nil, window, "setIgnoresMouseEvents:", bool(true))
 	}
 	// The frame adds the title bar to the content rect the layers are placed in.
 	host_frame_rect = intrinsics.objc_send(Host_Rect, window, "frameRectForContentRect:", host_content())
