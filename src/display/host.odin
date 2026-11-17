@@ -451,8 +451,14 @@ host_sync :: proc(endpoint: ^Endpoint) -> (changed: bool) {
 	}
 	if !changed {return}
 
+	// In strip mode the layout animates: columns glide to their new positions
+	// when the set changes and new columns fade in, the Niri/Hyprland feel. The
+	// default (app-position) path stays instant, so I5 input routing is unchanged.
 	intrinsics.objc_send(nil, Host_Transaction, "begin")
-	intrinsics.objc_send(nil, Host_Transaction, "setDisableActions:", bool(true))
+	intrinsics.objc_send(nil, Host_Transaction, "setDisableActions:", bool(!host_strip))
+	if host_strip {
+		intrinsics.objc_send(nil, Host_Transaction, "setAnimationDuration:", f64(HOST_CAMERA_DURATION))
+	}
 	next: [CAP]Host_Slot
 	kept := 0
 
@@ -474,10 +480,12 @@ host_sync :: proc(endpoint: ^Endpoint) -> (changed: bool) {
 			slot.layer, bound = old.layer, old.place.ctx
 			old.layer = nil
 		}
+		is_new := false
 		if slot.layer == nil {
 			slot.layer = new_layer_host()
 			if slot.layer == nil {continue}
 			intrinsics.objc_send(nil, host_scene_obj, "addSublayer:", slot.layer)
+			is_new = true
 		}
 		if bound != place.ctx {
 			intrinsics.objc_send(nil, slot.layer, "setContextId:", place.ctx)
@@ -493,7 +501,20 @@ host_sync :: proc(endpoint: ^Endpoint) -> (changed: bool) {
 			frame.y = (host_display.h - f64(place.h)) / 2
 			host_cols[index] = frame
 		}
-		intrinsics.objc_send(nil, slot.layer, "setFrame:", frame)
+		if host_strip && is_new {
+			// Place a new column at its spot instantly (so it does not slide in
+			// from the origin), transparent, then fade it in on the outer
+			// animated transaction.
+			intrinsics.objc_send(nil, Host_Transaction, "begin")
+			intrinsics.objc_send(nil, Host_Transaction, "setDisableActions:", bool(true))
+			intrinsics.objc_send(nil, slot.layer, "setFrame:", frame)
+			intrinsics.objc_send(nil, slot.layer, "setOpacity:", f32(0))
+			intrinsics.objc_send(nil, Host_Transaction, "commit")
+			intrinsics.objc_send(nil, slot.layer, "setOpacity:", f32(1))
+		} else {
+			// Existing column: the frame change glides on the outer transaction.
+			intrinsics.objc_send(nil, slot.layer, "setFrame:", frame)
+		}
 		intrinsics.objc_send(nil, slot.layer, "setZPosition:", f64(index))
 		write_line(
 			fmt.tprintf(
