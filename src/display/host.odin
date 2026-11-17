@@ -82,6 +82,17 @@ HOST_BLUE :: 0.45
 // is the window's frame.
 HOST_VIEW_W :: 960.0
 
+// I2: when true, the host is a borderless window covering the whole display at
+// 1:1, so each hosted window sits at its true position and size. When false,
+// the host is the small scaled preview used for the first relay bring-up.
+HOST_FULL_DISPLAY :: true
+
+// The scene's transform.scale: 1.0 at full display, else the preview shrink.
+host_scene_scale :: proc "contextless" () -> f64 {
+	if HOST_FULL_DISPLAY {return 1.0}
+	return HOST_VIEW_W / host_display.w
+}
+
 Host_Slot :: struct {
 	place: txn.Wire_Layer,
 	layer: ^objc.Object,
@@ -115,17 +126,29 @@ open_host_window :: proc() -> bool {
 	intrinsics.objc_send(bool, app, "setActivationPolicy:", int(0))
 	intrinsics.objc_send(nil, app, "finishLaunching")
 
+	// styleMask 7 (titled) for the preview; 0 (borderless) for the full-display
+	// surface, so the content rect is the whole display with no title bar.
+	style := uint(7)
+	if HOST_FULL_DISPLAY {style = uint(0)}
 	window := intrinsics.objc_send(^objc.Object, Host_Window, "alloc")
 	window = intrinsics.objc_send(
 		^objc.Object,
 		window,
 		"initWithContentRect:styleMask:backing:defer:",
 		host_content(),
-		uint(7),
+		style,
 		uint(2),
 		bool(false),
 	)
 	if window == nil {return false}
+	// A borderless window exactly the size of the display is otherwise promoted
+	// to its own fullscreen Space, where it is off the active Space and not in a
+	// desktop capture. Keep it on every Space, stationary, and never fullscreen.
+	if HOST_FULL_DISPLAY {
+		// canJoinAllSpaces(1<<0) | stationary(1<<4) | fullScreenNone(1<<9), so a
+		// screen-sized window is not promoted to its own fullscreen Space.
+		intrinsics.objc_send(nil, window, "setCollectionBehavior:", uint(1 | 1 << 4 | 1 << 9))
+	}
 	// The frame adds the title bar to the content rect the layers are placed in.
 	host_frame_rect = intrinsics.objc_send(Host_Rect, window, "frameRectForContentRect:", host_content())
 	intrinsics.objc_send(nil, window, "setReleasedWhenClosed:", bool(false))
@@ -141,6 +164,12 @@ open_host_window :: proc() -> bool {
 	if backing == nil {return false}
 	intrinsics.objc_send(nil, backing, "setBackgroundColor:", cg_color(HOST_RED, HOST_GREEN, HOST_BLUE))
 
+	if HOST_FULL_DISPLAY {
+		// Float above the relayed originals (normal level 0) so the composited
+		// copies are what shows, while staying below the Dock (20) and menu
+		// bar (24).
+		intrinsics.objc_send(nil, window, "setLevel:", int(3))
+	}
 	intrinsics.objc_send(nil, window, "setFrame:display:", host_frame_rect, bool(true))
 	intrinsics.objc_send(nil, window, "orderFrontRegardless")
 	intrinsics.objc_send(nil, app, "activateIgnoringOtherApps:", bool(true))
@@ -150,7 +179,7 @@ open_host_window :: proc() -> bool {
 	// The scene: display points, y up, scaled about its bottom-left corner.
 	scene := intrinsics.objc_send(^objc.Object, Host_Layer, "layer")
 	path := intrinsics.objc_send(^objc.Object, Host_String, "stringWithUTF8String:", cstring("transform.scale"))
-	scale := intrinsics.objc_send(^objc.Object, Host_Number, "numberWithDouble:", HOST_VIEW_W / host_display.w)
+	scale := intrinsics.objc_send(^objc.Object, Host_Number, "numberWithDouble:", host_scene_scale())
 	if scene == nil || path == nil || scale == nil {return false}
 	intrinsics.objc_send(nil, scene, "setAnchorPoint:", Host_Point{0, 0})
 	intrinsics.objc_send(nil, scene, "setBounds:", Host_Rect{0, 0, host_display.w, host_display.h})
@@ -170,6 +199,9 @@ write_line :: proc(text: string) {
 // Fixed size. A resizable standard window is tiled over the whole display,
 // which puts the guest's own window inside the capture.
 host_content :: proc() -> Host_Rect {
+	if HOST_FULL_DISPLAY {
+		return Host_Rect{host_display.x, host_display.y, host_display.w, host_display.h}
+	}
 	height := HOST_VIEW_W * host_display.h / host_display.w
 	return Host_Rect{host_display.w - HOST_VIEW_W - 40, 200, HOST_VIEW_W, height}
 }
@@ -276,7 +308,7 @@ host_until_quit :: proc(endpoint: ^Endpoint) {
 		display := CGMainDisplayID()
 		bounds := host_display
 		write_line(fmt.tprintf("host_window: %d\n", number))
-		write_line(fmt.tprintf("host_scale: %.4f\n", HOST_VIEW_W / host_display.w))
+		write_line(fmt.tprintf("host_scale: %.4f\n", host_scene_scale()))
 		write_line(fmt.tprintf("display_id: %d\n", display))
 		write_line(fmt.tprintf("display_bounds: %v %v %v %v\n", bounds.x, bounds.y, bounds.w, bounds.h))
 		write_line("path: CALayerHost.contextId = SetWindowLayerContext context at offset 0x24; [NSWindow orderFrontRegardless]\n")
