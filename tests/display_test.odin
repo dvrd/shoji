@@ -2,6 +2,7 @@ package tests
 
 import display "../src/display"
 import txn "../src/txn"
+import "core:strings"
 import "core:testing"
 import "core:thread"
 import "core:sys/posix"
@@ -1061,4 +1062,33 @@ display_wire_places_a_follower_against_its_parent :: proc(t: ^testing.T) {
 	x, y = txn.wire_origin(wire, wire.windows[txn.wire_find(wire, 484)])
 	testing.expect_value(t, x, i32(10))
 	testing.expect_value(t, y, i32(20))
+}
+
+// E2 camera: the control-file target parser. "x y" in display points; anything
+// without two numbers is ignored, so a half-written file never moves the camera.
+@(test)
+display_camera_parse_reads_two_points :: proc(t: ^testing.T) {
+	x, y, ok := display.host_camera_parse("600 -120")
+	testing.expect(t, ok)
+	testing.expect_value(t, x, f64(600))
+	testing.expect_value(t, y, f64(-120))
+
+	_, _, ws := display.host_camera_parse("  42\t7\n")
+	testing.expect(t, ws)
+
+	_, _, one := display.host_camera_parse("600")
+	testing.expect(t, !one)
+	_, _, empty := display.host_camera_parse("")
+	testing.expect(t, !empty)
+	_, _, junk := display.host_camera_parse("left right")
+	testing.expect(t, !junk)
+}
+
+// The camera control file is per-uid, like the other display sockets, so two
+// users' relays never read each other's target.
+@(test)
+display_camera_path_is_per_uid :: proc(t: ^testing.T) {
+	p := display.host_camera_path()
+	testing.expect(t, len(p) > 0)
+	testing.expect(t, strings.has_prefix(p, "/tmp/shoji-display-camera_"))
 }

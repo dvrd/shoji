@@ -5,6 +5,7 @@ import "base:intrinsics"
 import "core:fmt"
 import "core:os"
 import "core:strconv"
+import "core:strings"
 import "core:sync"
 import objc "core:sys/darwin/Foundation"
 
@@ -106,14 +107,75 @@ host_display: Display_Bounds
 host_slots: [CAP]Host_Slot
 host_slot_count: int
 
-// I4 seed: a Shoji-owned translation applied to every hosted copy, so the copy
-// is placed where Shoji decides rather than only where the app put the window.
-// Read once from SHOJI_DISPLAY_OFFSET_X / _Y. With the originals suppressed
-// (I3), moving the copy while the original stays put proves the on-screen
-// pixels are the hosted copy. A later camera model replaces the env read.
+// E2 camera: the whole hosted world scrolls as one. Every copy is a sublayer of
+// the scene container, so the camera is the scene's own translation — one value
+// CoreAnimation interpolates on the display link, so panning is GPU-smooth and
+// independent of how often the host loop ticks. The copies keep their absolute
+// positions; moving the camera moves all of them together, Niri/Hyprland-style.
+//
+// SHOJI_DISPLAY_OFFSET_X / _Y seed the camera's starting position (the old I4
+// static offset). At runtime the target is read from a control file
+// (host_camera_path) each loop tick, so a scroll can be scripted or, later,
+// driven by the daemon's scroll model.
 host_offset_x: f64
 host_offset_y: f64
+host_camera_x: f64 // the camera position last committed
+host_camera_y: f64
 host_level: int = 3 // window level of the host surface; see SHOJI_DISPLAY_LEVEL
+HOST_CAMERA_DURATION :: 0.28 // seconds for a camera move to settle
+
+host_camera_path :: proc() -> string {
+	return fmt.tprintf("/tmp/shoji-display-camera_%d", os.get_uid())
+}
+
+// Move the camera. The scene's translation is set inside a CATransaction; with
+// animation on, CA interpolates from the current presentation value over
+// `duration`, so the hosted world glides to the new position. The scene's scale
+// (set at open) is preserved: KVC on transform.translation.x/.y touches only the
+// translation components of the layer's transform.
+host_camera_apply :: proc(x, y: f64, animate: bool, duration: f64) {
+	if host_scene_obj == nil {return}
+	intrinsics.objc_send(nil, Host_Transaction, "begin")
+	intrinsics.objc_send(nil, Host_Transaction, "setDisableActions:", bool(!animate))
+	if animate {
+		intrinsics.objc_send(nil, Host_Transaction, "setAnimationDuration:", duration)
+	}
+	nx := intrinsics.objc_send(^objc.Object, Host_Number, "numberWithDouble:", x)
+	ny := intrinsics.objc_send(^objc.Object, Host_Number, "numberWithDouble:", y)
+	px := intrinsics.objc_send(^objc.Object, Host_String, "stringWithUTF8String:", cstring("transform.translation.x"))
+	py := intrinsics.objc_send(^objc.Object, Host_String, "stringWithUTF8String:", cstring("transform.translation.y"))
+	if nx != nil && px != nil {intrinsics.objc_send(nil, host_scene_obj, "setValue:forKeyPath:", nx, px)}
+	if ny != nil && py != nil {intrinsics.objc_send(nil, host_scene_obj, "setValue:forKeyPath:", ny, py)}
+	intrinsics.objc_send(nil, Host_Transaction, "commit")
+	host_camera_x = x
+	host_camera_y = y
+}
+
+// Parse "x y" (display points, whitespace-separated) from text. ok is false
+// unless both numbers are present. Pure, so it is unit-tested.
+host_camera_parse :: proc(text: string) -> (x, y: f64, ok: bool) {
+	fields := strings.fields(text, context.temp_allocator)
+	if len(fields) < 2 {return 0, 0, false}
+	px, okx := strconv.parse_f64(fields[0])
+	py, oky := strconv.parse_f64(fields[1])
+	if !okx || !oky {return 0, 0, false}
+	return px, py, true
+}
+
+// Read the camera target from the control file and, when it has moved, glide to
+// it. One line, "x y" in display points; a missing or malformed file is ignored.
+host_camera_poll :: proc() {
+	buf: [128]u8
+	fd, oerr := os.open(host_camera_path())
+	if oerr != nil {return}
+	defer os.close(fd)
+	count, rerr := os.read(fd, buf[:])
+	if rerr != nil || count <= 0 {return}
+	x, y, ok := host_camera_parse(string(buf[:count]))
+	if !ok {return}
+	if x == host_camera_x && y == host_camera_y {return}
+	host_camera_apply(x, y, true, HOST_CAMERA_DURATION)
+}
 
 read_env_f64 :: proc(key: string) -> f64 {
 	buf: [64]u8
@@ -225,6 +287,8 @@ open_host_window :: proc() -> bool {
 	intrinsics.objc_send(nil, backing, "setMasksToBounds:", bool(true))
 	intrinsics.objc_send(nil, backing, "addSublayer:", scene)
 	host_scene_obj = scene
+	// Seed the camera at the SHOJI_DISPLAY_OFFSET start position (no animation).
+	host_camera_apply(host_offset_x, host_offset_y, false, 0)
 	return true
 }
 
@@ -292,9 +356,11 @@ host_sync :: proc(endpoint: ^Endpoint) -> (changed: bool) {
 			intrinsics.objc_send(nil, slot.layer, "setContextId:", place.ctx)
 			write_line(fmt.tprintf("hosted_context: %d\n", place.ctx))
 		}
+		// Copies sit at the app's absolute positions; the camera (the scene's
+		// translation, E2) is what moves them on screen.
 		frame := Host_Rect {
-			f64(place.x) + host_offset_x,
-			f64(place.y) + host_offset_y,
+			f64(place.x),
+			f64(place.y),
 			f64(place.w),
 			f64(place.h),
 		}
@@ -341,6 +407,7 @@ host_until_quit :: proc(endpoint: ^Endpoint) {
 		defer intrinsics.objc_send(nil, pool, "drain")
 		CFRunLoopRunInMode(mode, 0.05, true)
 		if host_window_obj == nil {continue}
+		host_camera_poll()
 		intrinsics.objc_send(nil, host_window_obj, "setFrame:display:", host_frame_rect, bool(true))
 		if !host_sync(endpoint) || host_slot_count == 0 {continue}
 		intrinsics.objc_send(nil, host_window_obj, "orderFrontRegardless")
