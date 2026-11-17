@@ -55,6 +55,7 @@ configuration :: proc(
 	binary, logs: string,
 	config: string = "",
 	dock_payload := false,
+	compositor := false,
 ) -> (
 	string,
 	string,
@@ -89,10 +90,21 @@ configuration :: proc(
 			fmt.tprintf("<string>%s</string>", escape(arg)),
 		)
 	}
+	// The compositor is opt-in; the daemon reads SHOJI_COMPOSITOR from its own
+	// environment, which launchd supplies only from the plist (a domain-level
+	// launchctl setenv does not reach an already-defined agent).
+	if compositor {
+		strings.write_string(
+			&b,
+			`</array><key>EnvironmentVariables</key><dict><key>SHOJI_COMPOSITOR</key><string>1</string></dict><key>RunAtLoad</key>`,
+		)
+	} else {
+		strings.write_string(&b, `</array><key>RunAtLoad</key>`)
+	}
 	strings.write_string(
 		&b,
 		fmt.tprintf(
-			`</array><key>RunAtLoad</key><true/><key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict><key>ThrottleInterval</key><integer>10</integer><key>ProcessType</key><string>Interactive</string><key>StandardOutPath</key><string>%s</string><key>StandardErrorPath</key><string>%s</string></dict></plist>`,
+			`<true/><key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict><key>ThrottleInterval</key><integer>10</integer><key>ProcessType</key><string>Interactive</string><key>StandardOutPath</key><string>%s</string><key>StandardErrorPath</key><string>%s</string></dict></plist>`,
 			escape(support.join(support.abs(logs), "shoji.out.log")),
 			escape(support.join(support.abs(logs), "shoji.err.log")),
 		),
@@ -132,8 +144,9 @@ install :: proc(
 	binary: string,
 	config: string = "",
 	dock_payload := false,
+	compositor := false,
 ) -> string {
-	data, err := configuration(binary, logs_path(m), config, dock_payload)
+	data, err := configuration(binary, logs_path(m), config, dock_payload, compositor)
 	if err != "" {
 		return err
 	}
@@ -167,9 +180,10 @@ service_start_configured :: proc(
 	m: Service_Manager,
 	binary, config: string,
 	dock_payload: bool,
+	compositor := false,
 ) -> string {
 	if !support.exists(plist_path(m)) {
-		if err := install(m, binary, config, dock_payload); err != "" {
+		if err := install(m, binary, config, dock_payload, compositor); err != "" {
 			return err
 		}
 	}
@@ -323,13 +337,13 @@ service_cli :: proc(args: []string, default_binary: string) -> int {
 	support.configure_signals()
 	if len(args) == 0 || args[0] == "--help" {
 		fmt.println(
-			"Usage: shoji service plist|install|start|stop|restart|status|uninstall [--binary PATH] [--config PATH] [--sa] [--verbose]",
+			"Usage: shoji service plist|install|start|stop|restart|status|uninstall [--binary PATH] [--config PATH] [--sa] [--compositor] [--verbose]",
 		); return 0
 	}
 	if os.get_euid() == 0 {
 		fmt.eprintln("service: run as the logged-in user, not root"); return 1
 	}
-	o, err := support.parse(args[1:], []string{"binary", "config"}, []string{"sa", "verbose"})
+	o, err := support.parse(args[1:], []string{"binary", "config"}, []string{"sa", "compositor", "verbose"})
 	if err != "" || len(o.positionals) != 0 {
 		fmt.eprintln("service:", err, "unexpected arguments"); return 1
 	}
@@ -344,6 +358,7 @@ service_cli :: proc(args: []string, default_binary: string) -> int {
 			logs_path(m),
 			support.get(o, "config"),
 			o.flags["sa"],
+			o.flags["compositor"],
 		); err = e; if err == "" {
 			fmt.println(text)
 		}
@@ -353,12 +368,19 @@ service_cli :: proc(args: []string, default_binary: string) -> int {
 			support.get(o, "binary", default_binary),
 			support.get(o, "config"),
 			o.flags["sa"],
+			o.flags["compositor"],
 		)
 	case "start":
 		binary := support.get(o, "binary", default_binary)
 		err = service_accessibility(m, default_binary, binary)
 		if err == "" {
-			err = service_start_configured(m, binary, support.get(o, "config"), o.flags["sa"])
+			err = service_start_configured(
+				m,
+				binary,
+				support.get(o, "config"),
+				o.flags["sa"],
+				o.flags["compositor"],
+			)
 		}
 	case "stop":
 		err = stop(m)
