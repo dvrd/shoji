@@ -324,6 +324,8 @@ open_host_window :: proc() -> bool {
 	// the value); the key here is 19 bytes.
 	strip_buf: [64]u8
 	host_strip = os.get_env_buf(strip_buf[:], "SHOJI_DISPLAY_STRIP") != ""
+	scroll_buf: [64]u8
+	host_scroll = os.get_env_buf(scroll_buf[:], "SHOJI_DISPLAY_SCROLL") != ""
 	host_display = CGDisplayBounds(CGMainDisplayID())
 	if host_display.w <= 0 || host_display.h <= 0 {return false}
 	app := intrinsics.objc_send(^objc.Object, Host_Application, "sharedApplication")
@@ -405,6 +407,7 @@ open_host_window :: proc() -> bool {
 	// position, no animation.
 	host_scale_cur = host_scene_scale()
 	host_camera_apply(host_offset_x, host_offset_y, false, 0)
+	if host_scroll {host_scroll_start()}
 	return true
 }
 

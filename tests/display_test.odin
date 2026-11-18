@@ -1148,3 +1148,32 @@ display_overview_fits_and_centres :: proc(t: ^testing.T) {
 	testing.expect_value(t, display.overview_translate_y(0.5, 1260), f64(315))
 	testing.expect_value(t, display.overview_translate_y(1, 1260), f64(0))
 }
+
+// E2 scroll input: a scroll delta maps to a horizontal camera delta. A
+// horizontal wheel wins when present; otherwise the vertical wheel drives the
+// strip sideways. Sign and factor are preserved.
+@(test)
+display_scroll_to_camera :: proc(t: ^testing.T) {
+	// vertical-only wheel drives the strip, scaled by the factor
+	testing.expect_value(t, display.scroll_to_camera_delta(0, 10, 2), f64(20))
+	// a horizontal wheel takes precedence over the vertical
+	testing.expect_value(t, display.scroll_to_camera_delta(-5, 10, 2), f64(-10))
+	// no scroll, no movement
+	testing.expect_value(t, display.scroll_to_camera_delta(0, 0, 2), f64(0))
+}
+
+// E2 scroll input: the camera clamps to the strip's bounds. When the content
+// fits the display there is nothing to scroll (camera home); otherwise the
+// camera is held between the left end (0) and the right end
+// (display_w - content_width), so the strip never flies off screen.
+@(test)
+display_scroll_clamps_to_bounds :: proc(t: ^testing.T) {
+	// content fits the display: no scroll, camera stays home
+	testing.expect_value(t, display.scroll_clamp_x(-500, 800, 2240), f64(0))
+	// content wider than display: left end is 0 (cannot scroll past it right)
+	testing.expect_value(t, display.scroll_clamp_x(300, 3000, 2240), f64(0))
+	// right end is display_w - content_width
+	testing.expect_value(t, display.scroll_clamp_x(-9999, 3000, 2240), f64(2240 - 3000))
+	// a value within range is kept as-is
+	testing.expect_value(t, display.scroll_clamp_x(-400, 3000, 2240), f64(-400))
+}
