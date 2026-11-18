@@ -142,3 +142,41 @@ Findings from the live bring-up:
 When the full daemon drives the compositor it already owns a scroll event tap
 and scroll model (`src/input.odin`); that feeds the camera instead and this
 relay tap is disabled.
+
+## Production path is app-position hosting + the daemon's scroll layout [26B123, 2026-11-18]
+
+The relay has two placement modes in `host_sync` (`src/display/host.odin`):
+
+- **app-position** (default, what I5 click-through uses): each hosted copy sits
+  at the app's true frame (`place.x/y/w/h` from the wire layers, which are the
+  window positions the daemon/WindowServer hold). When the daemon's layout moves
+  a window, the wire frame moves and the copy follows. Instant (no CA animation).
+- **strip** (`SHOJI_DISPLAY_STRIP`, the E2 demo): the relay lays out its *own*
+  columns (`strip_layout`) and pans them with the scene-translation camera.
+
+For a production Niri/Hyprland compositor the single source of truth must be the
+**daemon's scroll layout**, so the production path is **app-position**: the
+daemon owns columns, widths and scroll; it moves the real (suppressed) windows;
+the relay mirrors their frames. The relay's own strip layout + camera is a
+standalone approximation in a *different* coordinate space and is not the
+production path — it was useful to prove the motion feel, not to ship.
+
+Consequences for the remaining work:
+
+- The daemon→relay camera control-file (commit 4c0ee4e) drives the *strip*
+  camera. In the app-position path the camera is not needed — scroll is the
+  window frames moving. Keep it for the standalone strip; the integrated path
+  does not use it.
+- Smoothness: the daemon animates scroll at its loop rate and moves windows each
+  frame; the relay samples frames at its own host-loop rate (0.05 s ≈ 20 fps in
+  `host_until_quit`). To make the integrated scroll smooth, raise the relay loop
+  to display rate, or CA-animate each copy's frame change (mind I5 hit-testing,
+  which wants the copy at the true position).
+- The daemon's scroll layout stacks each added window into the *focused column*
+  (`windows.odin`: `vertical := v.layout == .Scroll …`); a column holds a
+  vertical stack. Separate columns come from the open/focus path (the niri unit
+  tests get N columns by add+focus per window) or `scroll_move_column`
+  (west/east, exposed as a window op in `windows.odin:200`). Switching an
+  existing space to scroll collapses its windows into one column. Live column
+  bring-up needs the space in scroll layout *before* windows open, and the
+  compositor hosting verified separately from column creation.
