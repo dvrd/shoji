@@ -346,6 +346,7 @@ run :: proc(config_path: string, payload_path: string = "", validation_pid: i32 
 				return 1
 			}
 			health_tick(&runtime_health, time.now())
+			compositor_camera_tick(&runtime_health.compositor, &state.manager)
 			ws_attach_tick(&attach, time.now())
 			ws_watch_tick(&ws_watch, &state, time.now())
 			focus_ring_hold_tick(&state, &runtime_health.config, ring_hold_start, time.now())

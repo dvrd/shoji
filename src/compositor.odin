@@ -45,6 +45,10 @@ Compositor_Run :: struct {
 	cause:       health.Bounded_Text(health.HEALTH_TEXT_BYTES),
 	started_at:  time.Time, // when the current child was spawned
 	restart_at:  time.Time, // earliest next spawn after a crash
+	// I-motion: the last scroll camera written to the relay's control file, so a
+	// tick only rewrites it when the visible space's scroll moves.
+	camera:      f64,
+	camera_set:  bool,
 }
 
 // The opt-in gate: the compositor runs only when SHOJI_COMPOSITOR holds a
@@ -58,6 +62,49 @@ compositor_configure :: proc(run: ^Compositor_Run, binary: string) {
 	run.enabled = compositor_gate_enabled(os.get_env("SHOJI_COMPOSITOR", context.temp_allocator))
 	run.binary = strings.clone(binary)
 	run.state = .Off
+}
+
+// I-motion: the visible scrolling space's live camera offset — the animated
+// position while momentum runs, else the settled offset — so the relay strip
+// tracks what the daemon's own scroll is doing. ok is false when no visible
+// space is in scroll layout. Pure, so it is unit tested.
+compositor_visible_offset :: proc(m: ^Manager) -> (offset: f64, ok: bool) {
+	for s in m.spaces {
+		if !s.visible || s.view.layout != .Scroll {continue}
+		if m.scroll_animate && s.view.scroll.motion.active {
+			return s.view.scroll.motion.position, true
+		}
+		return s.view.scroll.offset, true
+	}
+	return 0, false
+}
+
+// The control-file line the relay parses as a raw "x y" camera target (y is
+// unused; the strip pans horizontally). Pure, so it is unit tested.
+compositor_camera_text :: proc(offset: f64) -> string {
+	return fmt.tprintf("%f 0", offset)
+}
+
+// Each daemon frame: when the compositor is running, mirror the visible space's
+// scroll camera into the relay's control file, but only when it moved, so the
+// relay pans its hosted strip in step with the daemon's own scroll.
+compositor_camera_tick :: proc(run: ^Compositor_Run, m: ^Manager) {
+	if !run.enabled {return}
+	offset, ok := compositor_visible_offset(m)
+	if !ok {return}
+	if run.camera_set && run.camera == offset {return}
+	run.camera, run.camera_set = offset, true
+	compositor_camera_write(offset)
+}
+
+// Write the camera line atomically (temp + rename) so the relay, which polls the
+// file each of its own ticks, never reads a half-written line.
+compositor_camera_write :: proc(offset: f64) {
+	uid := os.get_uid()
+	path := fmt.tprintf("/tmp/shoji-display-camera_%d", uid)
+	tmp := fmt.tprintf("/tmp/shoji-display-camera_%d.tmp", uid)
+	if os.write_entire_file(tmp, transmute([]u8)compositor_camera_text(offset)) != nil {return}
+	os.rename(tmp, path)
 }
 
 // Spawns `binary display` with its stderr on a nonblocking pipe. The relay
