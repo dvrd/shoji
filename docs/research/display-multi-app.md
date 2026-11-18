@@ -88,6 +88,25 @@ collides with I5's click-through host (both pass input, the click reaches
 neither). Conceal would only fit a future model where the host receives input
 and forwards it, not the current click-through model.
 
+## Column width-resize needs the real window, not the copy [26B123, 2026-11-18]
+
+The E2 strip (`src/display/host.odin`, `SHOJI_DISPLAY_STRIP`) lays the hosted
+copies out as columns. A Niri-style per-column width (⅓/½/⅔/full) was tried in
+the relay alone: pin a column to a fraction of the display, keyed by window id,
+and scale its `CALayerHost` frame to fill. It works mechanically but not
+visually — a `CALayerHost` renders a *frozen* remote context, so scaling the
+frame either stretches the content (distorted) or, keeping aspect, makes a wide
+column very tall. The app does not reflow to the new width, because the relay
+cannot make it re-render at a new size.
+
+So true column width-resize belongs with the daemon, not the relay: the daemon
+resizes the *real* window through Accessibility, the app reflows and re-renders,
+and the hosted copy follows because it mirrors the app's own live content at its
+new size. The relay-only attempt was removed; width-resize is deferred to the
+daemon integration. The relay's own working motion primitives are the camera
+(pan), the scene scale (overview zoom) and the strip layout — all of which move
+or scale the copies without needing the app to re-render.
+
 ## Unknown
 
 - Whether WindowServer keeps other per-process state that two relayed apps can break.
