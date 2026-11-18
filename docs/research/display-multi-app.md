@@ -215,3 +215,22 @@ Operational findings that make this repeatable:
   and blanked every earlier hosting capture; caffeinate kept the session
   unlocked through setup. Combined with a reboot to clear an existing lock, this
   finally makes live compositor verification repeatable.
+
+## Open gap: hosted windows won't split into scroll columns [26B123, 2026-11-18]
+
+With the stable harness (caffeinate holding the session), nine hosted windows
+(three interpose-launched fixtures) land tiled but all in **one column**
+(`columns {0: 9}`), and `--expel` on that stacked column does not split any out —
+the column count stays 1, and with everything in one column the content fits the
+viewport so the scroll offset stays 0 (the daemon writes no camera line). So the
+daemon's column primitives (`--expel`, and by extension `--move-column`,
+`--consume`) do not rearrange *hosted/held* windows the way they do ordinary
+tiled windows in the unit tests.
+
+This is the real remaining blocker for a production multi-column Niri scroll of
+hosted apps: held-through-WindowServer windows (AX cannot list them) appear to
+have a placement path that the scroll-tree column operations do not fully drive.
+Resolving it is daemon work — make held windows first-class in the scroll layout
+tree so expel/consume/column-move and therefore horizontal scroll apply to them
+— and belongs in a focused daemon-layout session, not the relay. The relay side
+(mirror the daemon's frames; a move of one window moves its copy) is proven.
