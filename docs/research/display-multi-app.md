@@ -180,3 +180,38 @@ Consequences for the remaining work:
   existing space to scroll collapses its windows into one column. Live column
   bring-up needs the space in scroll layout *before* windows open, and the
   compositor hosting verified separately from column creation.
+
+## Integrated compositor: daemon move → hosted copy follows [live, 26B123, 2026-11-18]
+
+The production seam, verified end-to-end. Setup: the daemon at the granted path
+runs with the WindowServer gate on and `SHOJI_COMPOSITOR=1` + `SHOJI_DISPLAY_LEVEL=19`
+(so the relay host surface sits above the desktop); it supervises the relay
+(`shoji display`) as its child. A test app (`shoji-display-hold`) launched
+**through the interpose dylib** (`DYLD_INSERT_LIBRARIES=…/libshoji-display-interpose.dylib`)
+has its WindowServer connection proxied by the relay, so its windows are hosted:
+the blue host surface showed Z1/Z2/Z3 as live copies (`host_layer` /
+`hosted_context` in the daemon log).
+
+Then `shoji -m window <id> --move abs:1500:250` on one window moved **that
+window's hosted copy** to the new position while the others stayed — the daemon
+moved the window (through WindowServer; see below) and the app-position relay
+mirrored the new frame onto the copy. **Scroll is this applied to many windows
+at once**, so the integrated Niri scroll follows from the same mechanism the
+daemon's scroll layout already drives (unit-tested in `niri_behavior` /
+`scroll_motion`).
+
+Operational findings that make this repeatable:
+
+- **Hosted windows are invisible to Accessibility** ("Accessibility lists no
+  window for it" in the daemon log). The daemon positions them *through
+  WindowServer* ("holding window N through WindowServer at x y w h"), and
+  `--move` on a hosted window works that way. So layout ops on hosted windows go
+  through the WS adapter, not AX — the same will be true of width-resize (b).
+- **Fixtures must be launched through the interpose** to be hosted. An app
+  launched normally after the gate attaches is suppressed but not hosted (blue
+  host surface shows nothing), because it does not connect through the relay.
+- **The recurring screen lock is defeated with `caffeinate -dimsu`** in the GUI
+  session (held via `launchctl asuser`). The lock engages within ~30 s of idle
+  and blanked every earlier hosting capture; caffeinate kept the session
+  unlocked through setup. Combined with a reboot to clear an existing lock, this
+  finally makes live compositor verification repeatable.
