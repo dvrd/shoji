@@ -110,3 +110,35 @@ or scale the copies without needing the app to re-render.
 ## Unknown
 
 - Whether WindowServer keeps other per-process state that two relayed apps can break.
+
+## Scroll input: a relay CGEventTap pans the camera [live, 26B123, 2026-11-18]
+
+The standalone relay can own its own navigation input. A CoreGraphics event
+tap (`src/display/scroll_input.odin`, `SHOJI_DISPLAY_SCROLL`) on
+`kCGEventScrollWheel`, added to the main run loop in step with the host loop,
+turns scroll gestures into camera pans — scroll-between-columns, Niri-style.
+
+Findings from the live bring-up:
+
+- The tap needs **Input Monitoring** (or Accessibility) granted to the relay
+  binary; without it `CGEventTapCreate` returns nil. For the grant to survive
+  rebuilds, sign the relay with a stable identity (`tech.shoji.display.vm27`,
+  the "Shoji Local Development" cert) — the grant is keyed by cdhash, so the
+  same signed binary keeps it. Ad-hoc signing loses it every build.
+- Read **both** delta kinds: trackpads populate the point-delta fields (96/97),
+  mice only the line-delta fields (11/12). Reading point only made a mouse do
+  nothing; reading line only made a trackpad do nothing.
+- **Clamp** the camera to the strip's content bounds (`[display_w -
+  content_width, 0]`). Unbounded accumulation flew the whole strip off screen
+  in a few hundred events. When the strip fits the display there is nothing to
+  scroll, so the camera stays home — correct Niri behaviour.
+- The verification fixture must be **long-lived**: `rich.m` animates and calls
+  `[app terminate]` at 8 s, so its windows vanish mid-test. A plain hold
+  fixture (`bin/scratch/hold/hold.m`: open N titled windows, `[app run]`
+  forever) gives a stable, wide, labelled strip to scroll.
+- Synthesised scroll is blocked headless, so this needs a real gesture at the
+  VM GUI to verify — the same constraint as the I5 click-through test.
+
+When the full daemon drives the compositor it already owns a scroll event tap
+and scroll model (`src/input.odin`); that feeds the camera instead and this
+relay tap is disabled.
