@@ -939,7 +939,9 @@ admit_window :: proc(m: ^Manager, w: ^Window, backend: Opening_Backend = {}) -> 
 	vertical := v.layout == .Scroll || n.parent == nil || n.parent.split == .Vertical
 	trailing := !joins_tabs && (v.layout == .Scroll || n.parent == nil || n == n.parent.right)
 	seed := target
-	if joins_tabs {
+	if joins_tabs || m.compositor_hosting {
+		// A hosted window has no conceal guard to animate the grow-in, so it is
+		// placed at its final frame directly, like a window joining a tab stack.
 	} else if vertical {
 		seed.w = max(1, target.w * 0.5)
 	} else {
@@ -1271,6 +1273,13 @@ opening_native_prepare :: proc(m: ^Manager, w: ^Window, seed: Rect) -> (Rect, bo
 	state := (^State)(m.backend_user)
 	element := state.windows[w.id]
 	guard, exists := state.opening_guards[w.id]
+	if m.compositor_hosting && !exists {
+		// A hosted window had no conceal taken (the relay owns its surface), so
+		// there is no guard to drive the grow-in. Accept its seed at once — the
+		// seed is already the final frame for hosted windows — and let the layout
+		// flush place it, so admission tiles it rather than waiting forever.
+		return seed, true, ""
+	}
 	if element == nil || !exists || !guard.hidden {
 		return {}, false, ""
 	}
