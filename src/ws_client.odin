@@ -1089,7 +1089,22 @@ ws_unheld :: proc(state: ^State, out: []Ws_Window) -> (count: int, ok: bool) {
 					x, y := gate.placement_unpack(brief.data1)
 					w, h := gate.placement_unpack(size.data1)
 					frame := Rect{f64(x), f64(y), f64(w), f64(h)}
-					if frame != held.frame {
+					// When a tiled layout owns this window, its position comes from
+					// the layout, not the app: keep the laid-out x/y and take only
+					// the size, which the daemon cannot change through WindowServer.
+					// A floating window (or one in a float space) is owned by its
+					// app, so take the whole frame as before.
+					tiled := false
+					if s := space_by_id(&state.manager, held.space);
+					   s != nil && s.view.layout != .Float {
+						tiled = layout.find(s.view.root, held.id) != nil
+					}
+					if tiled {
+						if held.frame.w != frame.w || held.frame.h != frame.h {
+							held.frame.w, held.frame.h = frame.w, frame.h
+							state.dirty = true
+						}
+					} else if frame != held.frame {
 						held.frame = frame
 						state.dirty = true
 					}

@@ -307,6 +307,7 @@ run :: proc(config_path: string, payload_path: string = "", validation_pid: i32 
 	if self, self_err := os.get_executable_path(context.temp_allocator); self_err == nil {
 		compositor_configure(&runtime_health.compositor, self)
 		if runtime_health.compositor.enabled {
+			state.manager.compositor_hosting = true
 			fmt.eprintln("shoji: supervising the display compositor (SHOJI_COMPOSITOR set)")
 		}
 	}

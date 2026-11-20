@@ -1188,6 +1188,13 @@ opening_conceal :: proc(m: ^Manager, w: ^Window) -> string {
 		owner, known := animation_recovery_query_owner(state.connection, w.id)
 		pid: i32
 		if !known || SLSConnectionGetPID(owner, &pid) != 0 || pid != w.pid {
+			// A window the display relay composites is owned by the relay, not its
+			// app, so the daemon cannot take it over to run the open animation.
+			// Skip the conceal and let admission tile it for app-position hosting;
+			// the reveal path no-ops cleanly when no guard was created.
+			if m.compositor_hosting {
+				return ""
+			}
 			return "opening window ownership is unavailable"
 		}
 		surface, err := surface_create(

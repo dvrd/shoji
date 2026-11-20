@@ -164,6 +164,10 @@ Manager :: struct {
 	resize_fade:                                                  bool,
 	motion_trace:                                                 Motion_Trace,
 	scroll_animate:                                               bool,
+	// I6: the display relay composites hosted windows, so when it runs the daemon
+	// skips its own open-conceal (the relay owns those surfaces) and tiles the
+	// windows for app-position hosting instead of deferring them forever.
+	compositor_hosting:                                           bool,
 	// B02: conceal inactive tabs instead of only ordering them behind.
 	tab_conceal:                                                  bool,
 	scroll_frame_pacing:                                          bool,
