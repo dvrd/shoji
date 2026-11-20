@@ -283,3 +283,38 @@ scroll, and an ordinary fixed-size window still floating. `task test` green (567
 The relay/mirror side is already proven (a daemon `--move` moves the hosted
 copy); what is left is getting hosted windows *tiled* so scroll drives many at
 once, which is now one code change plus the SIP/Dock-SA environment.
+
+## Live: real app windows scroll as a Niri column strip [26B123, 2026-11-20]
+
+With the server-held tiling fix in and the Dock scripting addition loaded, the
+daemon tiles and horizontally scrolls real app windows as a Niri strip —
+demonstrated live, on screen.
+
+The earlier `--load-sa` failure ("cannot obtain Dock task port (5)") was not a
+SIP problem (SIP is disabled on the VM); it was privilege. `task_for_pid` on
+Dock needs root. Run as root — `sudo <granted-path>/shoji --load-sa` under the
+NOPASSWD rule — it injects, "Dock loaded the payload", and
+`/tmp/shoji-sa_<uid>.socket` appears. An earlier run that ran `--load-sa` as the
+desktop user failed for exactly this reason.
+
+With the SA loaded, admission (`stage_opening`) succeeds, so hosted-intent
+windows reach Admitted and `sync_window_membership` adopts them. Nine fixture
+windows tiled into **nine columns** (`col dist {2..10: 1}`); focusing across them
+drove the daemon's scroll camera `740 → 4100 → 8580`, and each focused column's
+frame sat on screen (x 0 / 1120) while the rest scrolled off. Set to fixed
+`--column-width abs:520` and run without the compositor host surface, the real
+windows are directly visible as a side-by-side column strip, and the strip pans
+as focus moves west/east — Niri's scrollable tiling, on real macOS windows.
+
+Caveats / still open:
+- The **copy-hosting compositor layer** (suppress real windows, composite copies
+  on the relay's host surface) did **not** fire in the integrated scroll run
+  (`host_layer: 0`): the interpose fixtures connected to the real WindowServer
+  (AX-visible, not server-held), so the relay hosted nothing and its opaque
+  level-19 surface merely covered the real strip. The move→copy hosting was
+  proven earlier for server-held windows; wiring it into the scroll run (ensuring
+  the relay claims the service before the apps look it up) is the remaining
+  compositor plumbing.
+- Scroll here was driven by focus changes, not continuous scroll-wheel input
+  (the input tap exists but was not exercised), and animation smoothness, width
+  policy for hosted copies, and click-to-focus-column are still open.
