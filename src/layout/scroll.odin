@@ -196,12 +196,23 @@ scroll_before_remove :: proc(v: ^View, id: u32) {
 		return
 	}
 	if n.count > 1 {
-		if v.scroll.anchor == id {
-			for i in 0 ..< n.count {
-				if n.windows[i] != id {
-					v.scroll.anchor = n.windows[i]; break
-				}
+		// Removing one row of a stacked column; the column survives. Move the
+		// anchor and the layout focus off the row that is about to vanish, onto a
+		// surviving sibling, so neither keeps pointing at a dead window.
+		sibling: u32
+		for i in 0 ..< n.count {
+			if n.windows[i] != id {
+				sibling = n.windows[i]; break
 			}
+		}
+		if v.scroll.anchor == id {
+			v.scroll.anchor = sibling
+		}
+		if v.scroll.focused == id {
+			v.scroll.focused = sibling
+		}
+		if v.scroll.opened == id || v.scroll.return_to == id {
+			v.scroll.opened, v.scroll.return_to = 0, 0
 		}
 		return
 	}
@@ -220,6 +231,17 @@ scroll_before_remove :: proc(v: ^View, id: u32) {
 		if target != nil {
 			scroll_anchor(v, target.order[0])
 		}
+	}
+	// The whole column is about to vanish; never leave the layout focus pointing
+	// at it. If the restore branch did not already re-home the focus, move it to
+	// the surviving neighbour (0 when the strip becomes empty), so no reader —
+	// anchoring, size-feedback's "preferred", a later id reuse — sees a dead id.
+	if v.scroll.focused == id {
+		target := next(n)
+		if target == nil {
+			target = previous(n)
+		}
+		v.scroll.focused = target != nil ? target.order[0] : 0
 	}
 	if v.scroll.opened == id || v.scroll.return_to == id {
 		v.scroll.opened, v.scroll.return_to = 0, 0
