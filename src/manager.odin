@@ -400,6 +400,14 @@ managed :: proc(w: ^Window) -> bool {
 	if override, ok := w.manage_override.?; ok {
 		return override
 	}
+	// A server-held window is one WindowServer's table lists but Accessibility
+	// does not: a gate-hosted app whose context the relay composites. The daemon
+	// positions it through WindowServer, so it is as tileable as a standard
+	// window — it just carries WindowServer's generic AXUnknown subrole. Treat it
+	// as managed so a tiled layout (scroll) adopts it into the column tree.
+	if w.server_held {
+		return true
+	}
 	return w.role == "AXWindow" && w.subrole == "AXStandardWindow"
 }
 
@@ -417,8 +425,12 @@ add_window :: proc(m: ^Manager, window: Window) -> ^Window {
 	w.subrole = strings.clone(window.subrole)
 	w.scratchpad = strings.clone(window.scratchpad)
 	// A confirmed fixed-size window must keep its native geometry. Unknown
-	// capabilities remain eligible; explicit management rules run afterward.
-	if resizable, known := w.can_resize.?; w.application_accessory || (known && !resizable) {
+	// capabilities remain eligible; explicit management rules run afterward. A
+	// server-held window reports can_resize=false (WindowServer places, never
+	// resizes, it), but it is still tiled: the column honours its native width
+	// rather than floating it out of the layout.
+	if resizable, known := w.can_resize.?;
+	   !w.server_held && (w.application_accessory || (known && !resizable)) {
 		w.floating = true
 	}
 	m.windows[w.id] = w
