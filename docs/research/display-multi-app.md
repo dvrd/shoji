@@ -318,3 +318,43 @@ Caveats / still open:
 - Scroll here was driven by focus changes, not continuous scroll-wheel input
   (the input tap exists but was not exercised), and animation smoothness, width
   policy for hosted copies, and click-to-focus-column are still open.
+
+## Unified: hosted copies that tile and scroll together (2026-11-20)
+
+The caveat above — hosting that did not fire in the scroll run — is closed. With
+the compositor supervised (`SHOJI_COMPOSITOR=1`, host surface at level 19) and
+the interpose fixtures connected to the relay, nine hosted windows launched into
+a scroll space now **auto-tile into nine columns** on the relay's host surface
+(`host_layer` active, `distinct cols: 9`), and focusing across them drives the
+scroll camera (0 → 360) — hosted copies, tiled, scrolling, with no manual layout
+toggle. App-position hosting and the daemon's Niri scroll finally coincide.
+
+What was blocking it was ownership, in two places, both resolved behind a new
+`Manager.compositor_hosting` flag (set when the daemon supervises the relay):
+
+1. **Open-conceal took ownership the relay already held.** `opening_conceal`
+   verifies the window's surface owner PID equals the app's PID before taking the
+   window over to animate the open. A hosted window's surface is owned by the
+   relay, so the check returned "opening window ownership is unavailable" and
+   `stage_opening` deferred the window forever — it never entered the tree. When
+   `compositor_hosting`, the daemon skips its conceal (the relay composites the
+   window); the reveal path no-ops cleanly because no guard was created.
+
+2. **Native prepare waited on a guard that would never exist.** With the conceal
+   skipped there is no `Opening_Guard`, so `opening_native_prepare` returned
+   not-ready on every tick and discovery never admitted the window. Only a
+   float→scroll toggle, which re-adopts settled managed windows through
+   `set_layout`, tiled them. When `compositor_hosting` and no guard, prepare
+   accepts the window's seed at once and places it at its final frame (the
+   half-size grow-in is skipped, as for a window joining a tab stack), so
+   discovery admits and tiles it directly.
+
+A third change keeps a tiled server-held window from fighting its own layout:
+in the gate PLACED/SHAPED handler the daemon now takes only the app's *size*
+from the report and keeps the laid-out x/y, because the scroll layout owns a
+tiled window's position; a floating window (or one in a float space) still takes
+the whole frame.
+
+Still open (polish, not architecture): hosted-copy width policy, continuous
+scroll-wheel input and click-to-focus-column (the daemon code exists and needs
+live exercise rather than new design), and a multi-space / real-application soak.
