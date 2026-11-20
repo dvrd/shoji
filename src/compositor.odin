@@ -49,6 +49,12 @@ Compositor_Run :: struct {
 	// tick only rewrites it when the visible space's scroll moves.
 	camera:      f64,
 	camera_set:  bool,
+	// Strip mode (SHOJI_DISPLAY_STRIP): the relay lays its own column strip, so
+	// the daemon drives the camera by focused-column index ("col N") instead of
+	// the scroll offset, whose coordinate system the relay's strip does not share.
+	strip:       bool,
+	col:         int,
+	col_set:     bool,
 }
 
 // The opt-in gate: the compositor runs only when SHOJI_COMPOSITOR holds a
@@ -60,6 +66,8 @@ compositor_gate_enabled :: proc "contextless" (value: string) -> bool {
 // Reads the opt-in gate and records the executable to re-run.
 compositor_configure :: proc(run: ^Compositor_Run, binary: string) {
 	run.enabled = compositor_gate_enabled(os.get_env("SHOJI_COMPOSITOR", context.temp_allocator))
+	// Matches the relay's own non-empty gate on SHOJI_DISPLAY_STRIP (host.odin).
+	run.strip = os.get_env("SHOJI_DISPLAY_STRIP", context.temp_allocator) != ""
 	run.binary = strings.clone(binary)
 	run.state = .Off
 }
@@ -90,6 +98,17 @@ compositor_camera_text :: proc(offset: f64) -> string {
 // relay pans its hosted strip in step with the daemon's own scroll.
 compositor_camera_tick :: proc(run: ^Compositor_Run, m: ^Manager) {
 	if !run.enabled {return}
+	if run.strip {
+		// The relay owns the strip's geometry; centre the focused column in its
+		// coordinates by index, which stays correct across the whole strip where
+		// sharing the daemon's scroll offset would scroll the copies off-screen.
+		col, ok := compositor_focus_column(m)
+		if !ok {return}
+		if run.col_set && run.col == col {return}
+		run.col, run.col_set = col, true
+		compositor_camera_write_column(col)
+		return
+	}
 	offset, ok := compositor_visible_offset(m)
 	if !ok {return}
 	if run.camera_set && run.camera == offset {return}
@@ -104,6 +123,16 @@ compositor_camera_write :: proc(offset: f64) {
 	path := fmt.tprintf("/tmp/shoji-display-camera_%d", uid)
 	tmp := fmt.tprintf("/tmp/shoji-display-camera_%d.tmp", uid)
 	if os.write_entire_file(tmp, transmute([]u8)compositor_camera_text(offset)) != nil {return}
+	os.rename(tmp, path)
+}
+
+// Strip mode: write a "col N" focus line atomically, so the relay glides to
+// centre that strip column in its own coordinates. See compositor_camera_write.
+compositor_camera_write_column :: proc(col: int) {
+	uid := os.get_uid()
+	path := fmt.tprintf("/tmp/shoji-display-camera_%d", uid)
+	tmp := fmt.tprintf("/tmp/shoji-display-camera_%d.tmp", uid)
+	if os.write_entire_file(tmp, transmute([]u8)fmt.tprintf("col %d", col)) != nil {return}
 	os.rename(tmp, path)
 }
 

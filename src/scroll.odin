@@ -90,6 +90,28 @@ scroll_direction :: proc(m: ^Manager, s: ^Space, w: ^Window, direction: string) 
 }
 
 
+// I-motion/strip: the 0-based index, among the visible scrolling space's columns
+// left to right, of the column holding the focused window — the same order the
+// relay lays its strip in. ok is false when no visible scroll space holds the
+// focus. In strip mode the relay centres this column in its own coordinates, so
+// the daemon drives the camera by column index instead of the raw scroll offset,
+// whose coordinate system the relay's own strip layout does not share. Mirrors
+// compositor_visible_offset's choice of space. Pure, so it is unit tested.
+compositor_focus_column :: proc(m: ^Manager) -> (col: int, ok: bool) {
+	for s in m.spaces {
+		if !s.visible || s.view.layout != .Scroll {continue}
+		idx := 0
+		for c := layout.first(s.view.root); c != nil; c = layout.next(c) {
+			for i in 0 ..< c.count {
+				if c.windows[i] == m.focused {return idx, true}
+			}
+			idx += 1
+		}
+		return 0, false
+	}
+	return 0, false
+}
+
 scroll_config :: proc(m: ^Manager, s: ^Space, name, value: string, setting: bool) -> Response {
 	o := s != nil ? s.view.scroll_options : m.scroll_options
 	switch name {
