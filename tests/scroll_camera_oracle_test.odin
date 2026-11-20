@@ -58,6 +58,30 @@ scroll_camera_never_tracks_insert_close_and_active_neighbor :: proc(t: ^testing.
 	expect_xs(t, &m, []u32{1, 2, 4, 3}, []f64{-616, 16, 648, 1280})
 }
 
+// docs/NIRI_PORT_REFERENCE.md (minimal scroll illustration): opening a column
+// right of the active one saves a close-and-return offset, so closing it
+// immediately restores the prior view — covered by
+// scroll_camera_never_tracks_insert_close_and_active_neighbor (remove 3 returns
+// the camera to -16). But an intervening focus change clears that saved state,
+// so a later close of the same column does NOT return: the camera holds where it
+// is. This intentionally differs from the immediate close.
+@(test)
+scroll_camera_intervening_focus_clears_close_return :: proc(t: ^testing.T) {
+	m: e.Manager; r: Recorder; niri_fixture(&m, &r)
+	defer e.manager_destroy(&m); defer delete(r.actions)
+	niri_open(&m, 2); niri_open(&m, 3) // A,B,C with C active; the camera parks C
+	testing.expect_value(t, camera(&m), f64(616))
+	// Focus away to B and back to C: the detour clears the close-return offset.
+	e.focus_window(&m, 2); e.flush(&m, m.spaces[0])
+	e.focus_window(&m, 3); e.flush(&m, m.spaces[0])
+	testing.expect_value(t, m.spaces[0].view.scroll.opened, u32(0))
+	// Closing C now holds the camera at 616 instead of returning it to -16,
+	// leaving B at screen X 16 with A scrolled off to -616.
+	e.remove_window(&m, 3); e.flush(&m, m.spaces[0])
+	testing.expect_value(t, camera(&m), f64(616))
+	expect_xs(t, &m, []u32{1, 2}, []f64{-616, 16})
+}
+
 @(test)
 scroll_camera_heterogeneous_widths_anchor_the_focused_column :: proc(t: ^testing.T) {
 	m: e.Manager; r: Recorder; niri_fixture(&m, &r)
