@@ -234,3 +234,52 @@ Resolving it is daemon work — make held windows first-class in the scroll layo
 tree so expel/consume/column-move and therefore horizontal scroll apply to them
 — and belongs in a focused daemon-layout session, not the relay. The relay side
 (mirror the daemon's frames; a move of one window moves its copy) is proven.
+
+## Hosted windows and the scroll tree: fixed, and the live blockers [26B123, 2026-11-20]
+
+Earlier this gap was recorded as "hosted windows won't split into scroll
+columns". The root cause is now understood, with a code fix landed and the
+remaining blockers precisely located.
+
+**Why they would not tile.** The column ops (`--expel`/`--consume`/
+`--move-column`) and horizontal scroll only touch windows that are in the scroll
+column tree. A window reaches the tree through `sync_window_membership`, gated on
+`layout_admitted` = `managed()` && opening phase ∈ {Admitted, Opening}. A
+*server-held* window — one WindowServer's table lists but Accessibility does not
+(a gate-hosted app's window) — failed `managed()` twice: it carries
+WindowServer's generic `AXUnknown` subrole (not `AXStandardWindow`), and
+`add_window` floats out anything reporting `can_resize=false`, which a server-held
+window does (WindowServer places it, never resizes it). So it was never adopted,
+and every column/scroll op returned "operation requires a scrolling column".
+
+**Fix (committed).** `managed()` now treats a server-held window as managed, and
+`add_window` no longer floats one for `can_resize=false`. The column honours its
+native width (WindowServer positions it; the layout does not resize it). Unit
+tests cover managed-and-not-floated, adoption into the tree on a switch to
+scroll, and an ordinary fixed-size window still floating. `task test` green (567).
+
+**Two live blockers remain, both outside that fix:**
+
+1. **Admitting AX-visible hosted windows needs the Dock scripting addition, which
+   needs a SIP/debugging config this VM lacks.** When the gate hosts an app whose
+   windows Accessibility *can* see (the interpose test app, subrole
+   `AXStandardWindow`), they are not server-held; they go through the normal
+   opening path, and `stage_opening` fails with "Dock scripting addition is not
+   loaded; use --load-sa". `shoji --load-sa` then fails: "cannot obtain Dock task
+   port (5); injection requires the documented SIP/debugging configuration". So
+   these windows never reach Admitted and never tile — an environment blocker,
+   not a code one. Loading the SA (configuring SIP/debugging on the test VM) is
+   the key to live-verifying tiled scroll of hosted apps.
+
+2. **A server-held window in the tree would still be fought by frame
+   re-adoption.** `ws_client.odin` (~L1092): when the gate reports a server-held
+   window PLACED/SHAPED, the daemon sets `held.frame` to the *app's own* frame.
+   That overrides a tiled position the scroll layout computed. For the server-held
+   path to scroll, the tiled position must win while the daemon owns the window
+   (adopt the app frame only when the window is floating, not tiled). Not yet
+   changed — it cannot be live-verified until a server-held window can be produced
+   on demand and blocker 1 or an equivalent hosting path is available.
+
+The relay/mirror side is already proven (a daemon `--move` moves the hosted
+copy); what is left is getting hosted windows *tiled* so scroll drives many at
+once, which is now one code change plus the SIP/Dock-SA environment.
