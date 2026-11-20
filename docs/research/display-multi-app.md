@@ -358,3 +358,40 @@ the whole frame.
 Still open (polish, not architecture): hosted-copy width policy, continuous
 scroll-wheel input and click-to-focus-column (the daemon code exists and needs
 live exercise rather than new design), and a multi-space / real-application soak.
+
+## Full-range strip scroll: the camera follows the focused column (2026-11-20)
+
+The strip-scroll proof above held only near the origin. Panning the hosted strip
+any real distance blanked the display: the daemon wrote the camera control file
+as a raw `x y` scroll offset from its own scroll model, but in strip mode the
+relay lays its own column strip in its own coordinates, so a non-zero offset
+translated every copy off-screen. At offset zero the two systems coincided, which
+is why the first screenshots looked right and `col 4` / `col 8` came back empty.
+
+The relay's control protocol already understood `col N` — centre strip column N
+in the relay's coordinates (`host_focus_column` → `focus_camera_x`). The fix is
+to drive the camera that way in strip mode: `compositor_focus_column` returns the
+0-based index of the focused window's column on the visible scroll space (the
+order the relay strips in), and `compositor_camera_tick` writes `col N` instead
+of the offset when `SHOJI_DISPLAY_STRIP` is set. App-position (1:1) mode keeps the
+raw offset, correct there because copy coordinates equal window coordinates.
+
+Live (nine hosted fixtures): focusing column 0, 4 and 8 now centres each column
+with its neighbours on either side, the whole way across the strip — no blanking.
+This is the scrollable-strip Niri model end to end: windows auto-tile on launch,
+the relay composites copies, and the camera tracks the focused column across the
+full strip. Column width here is the daemon's default (~half width); narrower
+Niri-style columns are `scroll_default_column_width` / per-column width, config
+not code.
+
+Remaining for the full experience:
+- **Continuous touchpad/wheel scroll** uses the same `scroll_gesture_pan` → camera
+  path, through an active `kCGSessionEventTap`. It is wired and enabled with
+  `scroll_gestures on`, but posting synthetic HID events to prove it needs the
+  injector to hold Accessibility, which an unsigned test binary on the VM does
+  not — so it is proven by the focus-driven camera, not yet by injected input.
+- **App-position (1:1) mode** blanks a hosted copy once the daemon scrolls its
+  real window off-screen, because WindowServer stops rendering an off-screen
+  window's surface. Keeping those windows rendering is a private-WindowServer-API
+  question that belongs in spelunker, not here; strip mode sidesteps it by never
+  depending on the real window's on-screen position.
