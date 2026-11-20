@@ -214,6 +214,11 @@ scroll_before_remove :: proc(v: ^View, id: u32) {
 		if v.scroll.opened == id || v.scroll.return_to == id {
 			v.scroll.opened, v.scroll.return_to = 0, 0
 		}
+		// The raised-tab id would otherwise dangle at the removed row until the
+		// next flush re-raises the active one; clear it so no id outlives its row.
+		if n.column_raised == id {
+			n.column_raised = 0
+		}
 		return
 	}
 	v.scroll.fill_after_removal = true
