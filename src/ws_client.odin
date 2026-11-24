@@ -2557,8 +2557,11 @@ frame_size_feedback_tick :: proc(state: ^State, now: time.Time) {
 			continue
 		}
 		s := space_by_id(m, w.space)
+		// A scroll strip settles only while it is shown. A BSP or stack tile
+		// on another Space is resized all the same, by a move there, and its
+		// app answers at once.
 		if s == nil ||
-		   !s.visible ||
+		   (!s.visible && s.view.layout == .Scroll) ||
 		   s.view.layout == .Float ||
 		   s.view.scroll.dragging ||
 		   s.view.scroll.motion.active ||
