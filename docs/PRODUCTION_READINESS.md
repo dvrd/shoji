@@ -54,8 +54,14 @@ fixture and run in the login session:
 
 Open defects found by those runs:
 
-- Two builds of the same commit produce different payload hashes, so a hash
-  cannot yet tie an installed payload to a revision.
+- Builds are not yet reproducible. The link no longer records the names
+  that changed on every build, and most builds of one commit are now
+  byte-identical, but about one build in eight lays its functions out in a
+  different order whatever the compiler's threading options. Until that is
+  fixed in the compiler, tie an installed payload to a release through the
+  archive's `SHA256SUMS` and the hash `--ws-report` prints.
+- `task test:amd64` failed once in six runs on 2026-11-24 and passed the
+  other five; the failing output was not captured.
 - The release archive carries neither `shoji-ws.dylib` nor `Shoji.app`, which
   the WindowServer gate setup needs.
 - `task install:windowserver` prints a sudoers rule for the `Shoji.app` in the

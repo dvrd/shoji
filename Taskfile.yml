@@ -13,7 +13,10 @@ vars:
   INSTALL_DIR: /usr/local/bin
   CPU_FLAGS:
     sh: 'test "$(uname -m)" != arm64 || echo -target-features:pauth'
-  LINK_FLAGS: -F/System/Library/PrivateFrameworks
+  # Odin names a procedure's static variable after a checker entity number
+  # that changes from build to build. tools/unstable-symbols.txt keeps those
+  # names out of the symbol table, so one revision links to the same bytes.
+  LINK_FLAGS: '-F/System/Library/PrivateFrameworks -Wl,-non_global_symbols_strip_list,{{.ROOT_DIR}}/tools/unstable-symbols.txt -Wl,-unexported_symbols_list,{{.ROOT_DIR}}/tools/unstable-symbols.txt'
   # One readable line per build step; failures print the command and output.
   STEP: bin/step
 
