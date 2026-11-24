@@ -43,6 +43,10 @@ fixture and run in the login session:
 - `harness-fixture memory-check`: 6 live blocks of growth at 2,000, 4,000 and
   10,000 Dock polls, so nothing is retained per poll. Earlier failures on the
   guest were the nano allocator's accounting, not a leak.
+- WindowServer killed with a daemon attached: it restarts without the
+  payload, `--ws-report` says the status file was left by an earlier
+  WindowServer, and `--ws-attach` injects into the new one, which keeps
+  running. The session is logged out, as after any WindowServer exit.
 - Accepted sizes in BSP: a fixture window that settles 4 points shorter than
   its tile is reported at the height it has, and the gate acceptance passed
   four runs in a row. Before that change it passed or failed with the Dock's
@@ -58,8 +62,7 @@ Open defects found by those runs:
   build directory. That path is writable by the user, so any process running
   as the user can replace the binary and gain root. `--load-sa` does not check
   who owns the payload it loads; `--ws-attach` does.
-- Not yet exercised: a WindowServer crash with a daemon attached, an
-  unsupported macOS build, sleep and wake, display changes, long soaks, and
+- Not yet exercised: an unsupported macOS build, sleep and wake, display changes, long soaks, and
   anything on a physical Mac at this revision.
 
 ## Release blockers

@@ -1692,7 +1692,16 @@ ws_report_cli :: proc(args: []string) -> int {
 	} else {
 		fmt.println("payload: not installed")
 	}
-	fmt.printf("payload resident: %v (status file %s)\n", ws_tgate_present(), WS_TGATE_STATUS_PATH)
+	// The status file outlives the WindowServer that wrote it. Only a status
+	// naming the running WindowServer means the payload is loaded, which is
+	// the test --ws-attach applies before it decides to inject.
+	_, resident := attach.ws_attach_read_status(attach.ws_attach_find_windowserver())
+	fmt.printf(
+		"payload resident: %v (status file %s%s)\n",
+		resident,
+		WS_TGATE_STATUS_PATH,
+		!resident && ws_tgate_present() ? ", left by an earlier WindowServer" : "",
+	)
 
 	self: [20]u8
 	self_ok := attach.csops(i32(posix.getpid()), 5, &self, len(self)) == 0
