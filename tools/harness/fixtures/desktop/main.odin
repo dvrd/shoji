@@ -7,6 +7,8 @@ import "core:fmt"
 import "core:mem"
 import "core:os"
 import "core:strconv"
+import "core:strings"
+import posix "core:sys/posix"
 import objc "core:sys/darwin/Foundation"
 import "core:time"
 
@@ -95,6 +97,23 @@ main :: proc() {
 		os.exit(2)
 	}
 	if os.args[1] == "memory-check" {
+		// The nano allocator keeps freed small blocks in per-CPU bands that
+		// malloc_zone_statistics counts as live, so its totals rise with no
+		// leak: thousands of blocks on a four-core guest, none on a ten-core
+		// Mac. The zone is chosen at process start, so run the check again
+		// under the scalable allocator, whose counts are exact.
+		if os.get_env("MallocNanoZone", context.temp_allocator) != "0" {
+			path, path_error := os.get_executable_path(context.allocator)
+			if path_error != nil || os.set_env("MallocNanoZone", "0") != nil {
+				fmt.eprintln("memory-check cannot select the scalable allocator")
+				os.exit(1)
+			}
+			argv := make([]cstring, len(os.args) + 1)
+			for arg, i in os.args {argv[i] = strings.clone_to_cstring(arg)}
+			posix.execv(strings.clone_to_cstring(path), raw_data(argv))
+			fmt.eprintln("memory-check cannot restart itself")
+			os.exit(1)
+		}
 		if !memory_check(os.args[2:]) {
 			os.exit(1)
 		}; return

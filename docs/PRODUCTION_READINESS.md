@@ -40,6 +40,9 @@ fixture and run in the login session:
   the journal, and the journal recovers the window after a Dock restart. The
   check reads the display, because no window query reports system alpha on
   26B123.
+- `harness-fixture memory-check`: 6 live blocks of growth at 2,000, 4,000 and
+  10,000 Dock polls, so nothing is retained per poll. Earlier failures on the
+  guest were the nano allocator's accounting, not a leak.
 - Accepted sizes in BSP: a fixture window that settles 4 points shorter than
   its tile is reported at the height it has, and the gate acceptance passed
   four runs in a row. Before that change it passed or failed with the Dock's
@@ -47,9 +50,6 @@ fixture and run in the login session:
 
 Open defects found by those runs:
 
-- `harness-fixture memory-check` fails on the guest (about 1,400 to 6,900
-  live blocks of growth over 2,000 to 8,000 polls, not proportional to the
-  poll count). It passed on the physical Mac earlier; the cause is unknown.
 - Two builds of the same commit produce different payload hashes, so a hash
   cannot yet tie an installed payload to a revision.
 - The release archive carries neither `shoji-ws.dylib` nor `Shoji.app`, which
