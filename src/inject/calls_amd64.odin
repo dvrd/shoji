@@ -85,3 +85,10 @@ call_move :: asm(source, destination, uuid, owner, function: rawptr) [
 }
 sign_function :: proc "contextless" (p: u64) -> u64 { return p }
 strip_function :: proc "contextless" (p: u64) -> u64 { return p }
+
+// Calls an entry point inside the target from the copied bootstrap. Intel has
+// no pointer authentication, so the key is unused.
+@(link_section = "__TEXT,__shoji_boot,regular,pure_instructions", no_instrumentation)
+remote_call_function :: proc "c" (function, key: u64) {
+	(cast(proc "c" ())rawptr(uintptr(function)))()
+}

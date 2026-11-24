@@ -121,35 +121,6 @@ Loaded_Image :: struct {
 }
 
 @(link_section = "__TEXT,__shoji_boot,regular,pure_instructions", no_instrumentation)
-@(enable_target_feature = "pauth")
-remote_call_function :: asm(function, key: u64) [
-	function = %x0,
-	key = %x17,
-	#clobber %x30,
-	#clobber %x1,
-	#clobber %x2,
-	#clobber %x3,
-	#clobber %x4,
-	#clobber %x5,
-	#clobber %x6,
-	#clobber %x7,
-	#clobber %x8,
-	#clobber %x9,
-	#clobber %x10,
-	#clobber %x11,
-	#clobber %x12,
-	#clobber %x13,
-	#clobber %x14,
-	#clobber %x15,
-	#clobber %x16,
-	#clobber %x17,
-	#clobber memory,
-	#volatile,
-] {
-	blraa function, key;
-}
-
-@(link_section = "__TEXT,__shoji_boot,regular,pure_instructions", no_instrumentation)
 remote_worker :: proc "c" (arg: rawptr) -> rawptr {
 	data := (^Bootstrap)(arg)
 	if data.detach != nil {

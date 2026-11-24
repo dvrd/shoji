@@ -337,6 +337,9 @@ windowserver_gate_mach_round_trip_reports_this_process :: proc(t: ^testing.T) {
 	if !token_ok {return}
 	testing.expect_value(t, gate.gate_audit_pid(&token), u32(posix.getpid()))
 	testing.expect(t, gate.gate_audit_pidversion(&token) != 0)
+	// The CDHash needs a signed image. The linker signs arm64 output ad hoc
+	// and leaves the Intel test binary unsigned, and the gate is arm64 only.
+	when ODIN_ARCH != .arm64 {return}
 	identity_hash: [20]u8
 	identity_status := gate.csops_audittoken(i32(posix.getpid()), 5, &identity_hash, len(identity_hash), &token)
 	testing.expect_value(t, identity_status, i32(0))
