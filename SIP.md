@@ -73,7 +73,15 @@ Supported on macOS 27.2 (26B123) only. Install the payload root-owned:
 task install:windowserver
 ```
 
-It prints the sudoers line for `shoji --ws-attach`, which also takes no
+From a release archive, which has no task runner, install the same file by
+hand from the unpacked directory:
+
+```sh
+sudo install -d -o root -g wheel -m 755 /Library/GPUBundles/ShojiWindowServerProbe
+sudo install -o root -g wheel -m 644 bin/shoji-ws.dylib /Library/GPUBundles/ShojiWindowServerProbe/shoji-ws.dylib
+```
+
+The task prints the sudoers line for `shoji --ws-attach`, which also takes no
 arguments. Add it to the same `/etc/sudoers.d/shoji` file:
 
 ```text

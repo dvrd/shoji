@@ -120,6 +120,7 @@ RELEASE_BINARIES := []string {
 	"shoji",
 	"shoji-loader",
 	"shoji-sa.dylib",
+	"shoji-ws.dylib",
 	"dev",
 	"inspector",
 	"harness",

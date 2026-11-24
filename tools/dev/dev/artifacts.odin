@@ -42,6 +42,7 @@ generated_directory :: proc(path, name: string) -> (bool, string) {
 			"shoji.new",
 			"shoji-loader",
 			"shoji-sa.dylib",
+			"shoji-ws.dylib",
 			"dev",
 			"inspector",
 			"harness",

@@ -442,7 +442,7 @@ tasks:
     cmds:
       - '{{.ODIN}} test tools/harness/tests -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true -out:bin/harness-tests -debug -warnings-as-errors {{.CPU_FLAGS}}'
   build:universal:
-    deps: [build, build:amd64, build:tools, build:tools:amd64]
+    deps: [build, build:amd64, build:tools, build:tools:amd64, build:windowserver-payload]
     desc: Assemble signed Intel and Apple Silicon release binaries on Apple Silicon
     preconditions:
       - sh: 'test "$(uname -m)" = arm64'
@@ -453,6 +453,8 @@ tasks:
       - lipo -create {{.BINARY}} bin/shoji-amd64 -output bin/universal/shoji.new
       - lipo -create bin/shoji-sa.dylib bin/shoji-sa-amd64.dylib -output bin/universal/shoji-sa.dylib
       - cp bin/shoji-loader bin/universal/shoji-loader
+      # The gate payload is arm64e only: WindowServer has no Intel gate.
+      - cp bin/shoji-ws.dylib bin/universal/shoji-ws.dylib
       - lipo -create bin/dev bin/dev-amd64 -output bin/universal/dev
       - '{{.CODESIGN}} --force --sign - --identifier tech.shoji.development bin/universal/dev'
       - lipo -create bin/inspector bin/inspector-amd64 -output bin/universal/inspector

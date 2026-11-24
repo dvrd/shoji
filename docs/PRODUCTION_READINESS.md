@@ -62,8 +62,10 @@ Open defects found by those runs:
   archive's `SHA256SUMS` and the hash `--ws-report` prints.
 - `task test:amd64` failed once in six runs on 2026-11-24 and passed the
   other five; the failing output was not captured.
-- The release archive carries neither `shoji-ws.dylib` nor `Shoji.app`, which
-  the WindowServer gate setup needs.
+- The release archive now carries `shoji-ws.dylib` with its hash in
+  `SHA256SUMS`, but not `Shoji.app`. The service, notifications and the
+  documented `--ws-attach` sudoers rule all use the app bundle, so an
+  archive install cannot yet follow SIP.md as written.
 - `task install:windowserver` prints a sudoers rule for the `Shoji.app` in the
   build directory. That path is writable by the user, so any process running
   as the user can replace the binary and gain root. `--load-sa` does not check
