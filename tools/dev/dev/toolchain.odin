@@ -6,7 +6,7 @@ import "core:os"
 import "core:time"
 import support "../../../src/support"
 
-ODIN_REVISION :: "37d8ab08f"
+ODIN_REVISION :: "ce22c12ae70e8f82bbeef58858ce63c108cc532c"
 ODIN_REMOTE :: "https://github.com/odin-lang/Odin.git"
 patch_assembly :: proc(c: tc.Context, source: string) -> string {
 	stage, err := support.temp("shoji-odin-patch"); if err != "" {

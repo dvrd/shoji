@@ -20,7 +20,7 @@ embeds a compiled loader binary as a byte array, extracts it under
 
 ## Build and verify
 
-Requires the Odin source revision used by this project (`37d8ab08f`), LLVM 22,
+Requires the Odin source revision used by this project (`ce22c12ae70e8f82bbeef58858ce63c108cc532c`), LLVM 22,
 and Apple's Xcode/Command Line Tools. Existing local target/linker changes are
 accepted if they exactly match the included patch. The source checkout is not
 modified; the compiler is built in a temporary directory.
@@ -32,7 +32,7 @@ task build         # payload + loader + executable
 task test:loader   # in-process self-test of the arm64e loader
 ```
 
-`build-arm64e` downloads commit `37d8ab08f`, applies the patches in a temporary
+`build-arm64e` downloads commit `ce22c12ae70e8f82bbeef58858ce63c108cc532c`, applies the patches in a temporary
 directory, writes `bin/odin-arm64e`, and deletes the download. Pass a git
 checkout that already contains that commit to skip the download. The kept
 library root is `core` and `base` under `.toolchain/Odin`.
