@@ -1128,6 +1128,8 @@ ws_unheld :: proc(state: ^State, out: []Ws_Window) -> (count: int, ok: bool) {
 ws_adopt :: proc(state: ^State, window: Ws_Window) {
 	m := &state.manager
 	if m.windows[window.id] != nil || state.read_only {return}
+	// A validation daemon manages its fixture only, whichever path finds a window.
+	if state.validation_pid != 0 && i32(window.owner) != state.validation_pid {return}
 	name := running_application_name(i32(window.owner))
 	if name == "" {name = fmt.tprintf("pid %d", window.owner)}
 	space := window_space(state, window.id)

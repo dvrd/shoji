@@ -18,6 +18,19 @@ desktop_validation_only_observes_the_owned_fixture_application :: proc(t: ^testi
 	testing.expect(t, mac.observe_application(&state, 42, 1))
 }
 
+// A window WindowServer lists and Accessibility does not is taken into the
+// manager through the gate. A validation daemon must leave such a window of
+// another application alone, as it does on every Accessibility path.
+@(test)
+desktop_validation_does_not_hold_another_applications_server_window :: proc(t: ^testing.T) {
+	state: mac.State
+	defer mac.manager_destroy(&state.manager)
+	state.validation_pid = 42
+	mac.ws_adopt(&state, {id = 53, x = 0, y = 30, w = 740, h = 1127, owner = 865})
+	testing.expect_value(t, len(state.manager.windows), 0)
+	testing.expect(t, !state.dirty)
+}
+
 @(test)
 desktop_validation_rejects_global_commands_and_unowned_windows :: proc(t: ^testing.T) {
 	state: mac.State;r: Recorder;fixture(&state.manager, &r)
