@@ -14,6 +14,10 @@ import "core:time"
 Application :: struct {
 	using _: objc.Object,
 }
+@(objc_class = "NSColor")
+Color :: struct {
+	using _: objc.Object,
+}
 @(objc_class = "NSWindow")
 Window :: struct {
 	using _: objc.Object,
@@ -325,6 +329,22 @@ main :: proc() {
 		os.exit(3)
 	}
 	defer intrinsics.objc_send(nil, window, "close")
+	// The harness reads the display to tell whether the real window is drawn:
+	// the real window is flat magenta, and the proxy is green and stands beside
+	// it so that it never covers the place the harness samples.
+	marker := intrinsics.objc_send(
+		^objc.Object,
+		Color,
+		"colorWithSRGBRed:green:blue:alpha:",
+		f64(mode == "real" ? 1 : 0),
+		f64(mode == "real" ? 0 : 1),
+		f64(mode == "real" ? 1 : 0),
+		f64(1),
+	)
+	intrinsics.objc_send(nil, window, "setBackgroundColor:", marker)
+	if mode != "real" {
+		intrinsics.objc_send(nil, window, "setFrameOrigin:", mac.Point{720, 180})
+	}
 	for _ in 0 ..< 10 { mac.CFRunLoopRunInMode(mac.kCFRunLoopDefaultMode, 0.02, true) }
 	id := u32(intrinsics.objc_send(int, window, "windowNumber"))
 	if id == 0 {

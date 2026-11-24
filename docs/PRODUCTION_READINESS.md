@@ -35,6 +35,11 @@ fixture and run in the login session:
   `--ws-attach` exits 3, nothing is injected, and the daemon keeps tiling
   through Accessibility with the cause in its log.
 - `harness live desktop` and `harness live spaces --load-payload`.
+- `harness live animation --reload-payload --dock-restart`: the payload
+  restores a hidden window when its proxy is killed, a fresh process replays
+  the journal, and the journal recovers the window after a Dock restart. The
+  check reads the display, because no window query reports system alpha on
+  26B123.
 - Accepted sizes in BSP: a fixture window that settles 4 points shorter than
   its tile is reported at the height it has, and the gate acceptance passed
   four runs in a row. Before that change it passed or failed with the Dock's
@@ -42,9 +47,6 @@ fixture and run in the login session:
 
 Open defects found by those runs:
 
-- `harness live animation --reload-payload --dock-restart` fails at its first
-  step: the proxy swap returns no error and the real window's alpha stays 1.
-  Recovery after a Dock restart is therefore still unverified.
 - `harness-fixture memory-check` fails on the guest (about 1,400 to 6,900
   live blocks of growth over 2,000 to 8,000 polls, not proportional to the
   poll count). It passed on the physical Mac earlier; the cause is unknown.

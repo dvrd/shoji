@@ -1,8 +1,10 @@
 package harness
 
 import tc "../../common"
+import "core:bytes"
 import "core:encoding/json"
 import "core:fmt"
+import "core:image/bmp"
 import "core:math"
 import "core:os"
 import "core:strconv"
@@ -229,10 +231,60 @@ parse_alpha :: proc(text: string, window: u32) -> (f64, string) {
 	}
 	return alpha, ""
 }
-query_alpha :: proc(l: ^Live, id: u32) -> (f64, string) {
-	text, err := live_helper(l, "query", fmt.tprintf("%d", id)); if err != "" {
-		return 0, err
-	}; return parse_alpha(text, id)
+// The Dock payload hides a window through its system alpha. No window query
+// reports that value on 26B123: the window's own alpha and the query's alpha
+// stay at one while nothing is drawn. The fixture's real window is flat
+// magenta, so the display itself says whether it is shown.
+MARKER_SAMPLE :: 24
+marker_shown :: proc(pixels: []u8, channels, depth: int) -> bool {
+	if channels < 3 || depth != 8 {
+		return false
+	}
+	step := channels
+	total, marked := 0, 0
+	// Magenta is the same with red and blue exchanged, so the loader's
+	// channel order does not matter. Only 8-bit samples are expected.
+	for i := 0; i + step <= len(pixels); i += step {
+		r, g, b := pixels[i], pixels[i + 1], pixels[i + 2]
+		total += 1
+		if r > 178 && b > 178 && g < 90 {
+			marked += 1
+		}
+	}
+	return total > 0 && marked * 10 >= total * 9
+}
+window_shown :: proc(l: ^Live, id: u32) -> (bool, string) {
+	text, err := live_helper(l, "frame", fmt.tprintf("%d", id)); if err != "" {
+		return false, err
+	}
+	frame: Live_Rect
+	if json.unmarshal(transmute([]u8)text, &frame, .JSON) != nil {
+		return false, "invalid native-frame JSON"
+	}
+	if frame.w < 2 * MARKER_SAMPLE || frame.h < 3 * MARKER_SAMPLE {
+		return false, "owned window is too small to sample"
+	}
+	path := support.join(l.evidence, "shown.bmp")
+	region := fmt.tprintf(
+		"%d,%d,%d,%d",
+		int(frame.x + frame.w / 2) - MARKER_SAMPLE / 2,
+		int(frame.y + frame.h / 2) - MARKER_SAMPLE / 2,
+		MARKER_SAMPLE,
+		MARKER_SAMPLE,
+	)
+	if _, err = live_command(
+		l,
+		[]string{"/usr/sbin/screencapture", "-x", "-R", region, "-t", "bmp", path},
+	); err != "" {
+		return false, support.cat("display sample needs Screen Recording access: ", err)
+	}
+	// The PNG loader rejects screencapture's PNG; its BMP loads.
+	img, load_error := bmp.load_from_file(path, {}, context.allocator)
+	if load_error != nil || img == nil {
+		return false, "display sample is not a readable image"
+	}
+	defer bmp.destroy(img)
+	return marker_shown(bytes.buffer_to_bytes(&img.pixels), img.channels, img.depth), ""
 }
 Space :: struct {
 	id: u64,

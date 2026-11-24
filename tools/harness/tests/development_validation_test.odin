@@ -461,3 +461,35 @@ process_runner_reports_the_exit_of_a_setuid_child :: proc(t: ^testing.T) {
 	testing.expect_value(t, r.code, 1)
 	testing.expect(t, strings.contains(r.diagnostic, "usage: su"), r.diagnostic)
 }
+
+// The animation acceptance decides "drawn" from a display sample of the
+// fixture's flat magenta window. A sample of anything else, including the
+// green proxy and a half-covered window, is not that window.
+@(test)
+display_sample_recognizes_only_the_marker_window :: proc(t: ^testing.T) {
+	fill :: proc(pixels: []u8, r, g, b: u8, count: int) {
+		for i in 0 ..< count {
+			pixels[i * 4], pixels[i * 4 + 1], pixels[i * 4 + 2], pixels[i * 4 + 3] = r, g, b, 255
+		}
+	}
+	pixels: [16 * 4]u8
+	fill(pixels[:], 255, 0, 255, 16)
+	testing.expect(t, h.marker_shown(pixels[:], 4, 8))
+	// A wide-gamut display shifts the marker without changing what it is.
+	fill(pixels[:], 234, 51, 247, 16)
+	testing.expect(t, h.marker_shown(pixels[:], 4, 8))
+	fill(pixels[:], 0, 255, 0, 16)
+	testing.expect(t, !h.marker_shown(pixels[:], 4, 8))
+	fill(pixels[:], 214, 130, 84, 16)
+	testing.expect(t, !h.marker_shown(pixels[:], 4, 8))
+	fill(pixels[:], 255, 0, 255, 16); fill(pixels[:], 30, 30, 30, 8)
+	testing.expect(t, !h.marker_shown(pixels[:], 4, 8))
+	rgb: [4 * 3]u8
+	for i in 0 ..< 4 {
+		rgb[i * 3], rgb[i * 3 + 2] = 255, 255
+	}
+	testing.expect(t, h.marker_shown(rgb[:], 3, 8))
+	testing.expect(t, !h.marker_shown(rgb[:], 3, 16))
+	testing.expect(t, !h.marker_shown(nil, 4, 8))
+	testing.expect(t, !h.marker_shown(pixels[:], 1, 8))
+}

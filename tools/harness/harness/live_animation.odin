@@ -126,10 +126,10 @@ replay_journal :: proc(l: ^Live, journal: string, window: u32) -> string {
 	if _, err := live_helper(l, "recover", journal); err != "" {
 		return err
 	}
-	alpha, e := query_alpha(l, window); if e != "" {
+	shown, e := window_shown(l, window); if e != "" {
 		return e
-	}; if alpha < .99 {
-		return "journal did not restore owned-window opacity"
+	}; if !shown {
+		return "journal did not restore the owned real window"
 	}
 	text, err := support.read(journal); if err != "" {
 		return err
@@ -187,10 +187,10 @@ live_animation_run :: proc(
 		return e1
 	}; defer record_cleanup(l, "real window", stop_child(&real))
 	l.report.fixture_pid = real.process.pid
-	baseline, e2 := query_alpha(l, window); if e2 != "" {
+	baseline, e2 := window_shown(l, window); if e2 != "" {
 		return e2
-	}; if baseline < .99 {
-		return "owned-window baseline opacity is not one"
+	}; if !baseline {
+		return "the display does not show the owned real window before the test"
 	}
 	journal := support.join(l.evidence, "watchdog.json")
 	proxy, _, e3 := start_animation_fixture(
@@ -200,9 +200,9 @@ live_animation_run :: proc(
 	); if e3 != "" {
 		return e3
 	}; defer record_cleanup(l, "proxy", stop_child(&proxy))
-	hidden, e4 := query_alpha(l, window); if e4 != "" {
+	first_shown, e4 := window_shown(l, window); if e4 != "" {
 		return e4
-	}; if hidden > .01 {
+	}; if first_shown {
 		return "fixture did not hide its owned real window"
 	}
 	if cleanup_error := stop_child(&proxy, true); cleanup_error != "" {
@@ -210,9 +210,9 @@ live_animation_run :: proc(
 	}
 	start := time.tick_now(); restored := false
 	for time.tick_since(start) < 5 * time.Second {
-		alpha, alpha_error := query_alpha(l, window); if alpha_error != "" {
-			return alpha_error
-		}; if alpha >= .99 {
+		shown, shown_error := window_shown(l, window); if shown_error != "" {
+			return shown_error
+		}; if shown {
 			restored = true; break
 		}; time.sleep(50 * time.Millisecond)
 	}
@@ -231,9 +231,9 @@ live_animation_run :: proc(
 	); if e5 != "" {
 		return e5
 	}; defer record_cleanup(l, "replay", stop_child(&second))
-	second_alpha, e6 := query_alpha(l, window); if e6 != "" {
+	second_shown, e6 := window_shown(l, window); if e6 != "" {
 		return e6
-	}; if second_alpha > .01 {
+	}; if second_shown {
 		return "second fixture did not prove its hide"
 	}
 	if err = replay_journal(l, journal, window); err != "" {
@@ -252,9 +252,9 @@ live_animation_run :: proc(
 		); if e7 != "" {
 			return e7
 		}; defer record_cleanup(l, "restart fixture", stop_child(&third))
-		third_alpha, e8 := query_alpha(l, window); if e8 != "" {
+		third_shown, e8 := window_shown(l, window); if e8 != "" {
 			return e8
-		}; if third_alpha > .01 {
+		}; if third_shown {
 			return "Dock-restart fixture did not prove its hide"
 		}
 		if err = restart_dock(c, os.get_uid()); err != "" {
