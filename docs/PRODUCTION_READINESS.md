@@ -60,8 +60,9 @@ Open defects found by those runs:
   different order whatever the compiler's threading options. Until that is
   fixed in the compiler, tie an installed payload to a release through the
   archive's `SHA256SUMS` and the hash `--ws-report` prints.
-- `task test:amd64` failed once in six runs on 2026-11-24 and passed the
-  other five; the failing output was not captured.
+- Intel is untested on hardware. Under Rosetta the injector self-test timed
+  out or died inside Rosetta in two runs of ten, so translated runs now skip
+  it; the rest of the Intel suite passed eight runs in a row.
 - The release archive now carries `shoji-ws.dylib` with its hash in
   `SHA256SUMS`, but not `Shoji.app`. The service, notifications and the
   documented `--ws-attach` sudoers rule all use the app bundle, so an

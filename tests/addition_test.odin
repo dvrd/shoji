@@ -1,6 +1,7 @@
 package tests
 
 import dock "../src/dock"
+import e "../src"
 import "core:testing"
 import inject "../src/inject"
 
@@ -247,6 +248,14 @@ addition_bootstrap_worker_executes_after_relocation :: proc(t: ^testing.T) {
 // real dlopen of an existing system library. No desktop process is contacted.
 @(test)
 addition_injector_self_test :: proc(t: ^testing.T) {
+	// Rosetta emulates the Intel slice's raw Mach thread and its register
+	// state. About two runs in ten time out or die inside Rosetta itself, so
+	// a translated run says nothing about Intel hardware either way.
+	translated: i32
+	size := uintptr(size_of(translated))
+	if e.sysctlbyname("sysctl.proc_translated", &translated, &size, nil, 0) == 0 && translated == 1 {
+		return
+	}
 	testing.expect_value(t, inject.self_test(), "")
 }
 
