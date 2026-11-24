@@ -16,9 +16,11 @@ checkout), and [Task](https://taskfile.dev/). Then, from this repository:
 task install
 ```
 
-This builds and installs Shoji into `/usr/local/bin`, requesting administrator
-access if needed. It also creates a persistent local signing identity on first
-install; macOS may ask for Keychain access. See [setup](SETUP.md) for details.
+This builds Shoji and installs it as `/Library/Shoji/Shoji.app`, owned by
+root, with `/usr/local/bin/shoji` as the command. It asks for administrator
+access, and creates a persistent local signing identity on first install;
+macOS may ask for Keychain access. `task uninstall` removes the installed
+copy. See [setup](SETUP.md) for details.
 
 ## Start
 

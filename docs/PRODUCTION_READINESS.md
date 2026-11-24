@@ -81,12 +81,21 @@ Open defects found by those runs:
   `SHA256SUMS`, but not `Shoji.app`. The service, notifications and the
   documented `--ws-attach` sudoers rule all use the app bundle, so an
   archive install cannot yet follow SIP.md as written.
-- There is no supported way to install a root-owned `Shoji.app` for the
-  service to run, so every real setup today needs the development override.
-- Not yet exercised: an unsupported macOS build (it needs a guest on another
-  build), sleep and wake, display changes, soaks longer than
+- `task install` is untested on a Mac. Its script was run on the guest:
+  it installs a root-owned `/Library/Shoji/Shoji.app` with the command
+  symlinked from `/usr/local/bin`, both payload commands and a gate attach
+  work from there with no override, a second install replaces the first,
+  and uninstall removes both. A launchd service started from the installed
+  copy, and whether Accessibility approval follows the app to its new
+  place, have not been tried.
+- Not yet exercised: sleep and wake, display changes, soaks longer than
   20 minutes or with real applications, and anything on a physical Mac at
   this revision.
+
+Decided on 2026-11-24: Shoji states which macOS builds it supports and does
+not set out to stop anyone running it elsewhere, so behaviour on other builds
+is not an acceptance target and is not tested. The payloads still load only
+on builds whose addresses they know.
 
 ## Release blockers
 

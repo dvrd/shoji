@@ -121,7 +121,8 @@ tasks:
   default:
     cmds: [task build]
   install:
-    desc: Build and install Shoji and its Dock components
+    desc: Build Shoji and install it root-owned in /Library/Shoji, with the shoji command in INSTALL_DIR
+    interactive: true
     preconditions:
       - sh: 'test "$(uname -s)" = Darwin && test "$(uname -m)" = arm64'
         msg: Source installation currently requires macOS on Apple Silicon
@@ -135,29 +136,14 @@ tasks:
         if [ ! -x bin/odin-arm64e ]; then
           ./bin/dev build-arm64e
         fi
-      # The service and the --ws-attach sudoers rule run bin/Shoji.app, so
-      # install refreshes the bundle too (build:app builds the runtime first).
+      # The app bundle is the whole runtime: executable, loader and Dock payload.
       - task: build:app
-      - |
-        set -eu
-        dest="$SHOJI_INSTALL_DIR"
-        case "$dest" in /*) ;; *) echo "INSTALL_DIR must be an absolute path" >&2; exit 1;; esac
-        if [ -d "$dest" ] && [ -w "$dest" ]; then
-          run_install() { "$@"; }
-        else
-          echo "Administrator access is needed to install into $dest."
-          run_install() { sudo "$@"; }
-        fi
-        run_install mkdir -p "$dest"
-        for name in shoji shoji-loader shoji-sa.dylib; do
-          tmp="$dest/.$name.install.$$"
-          run_install install -m 755 "bin/$name" "$tmp"
-          run_install mv -f "$tmp" "$dest/$name"
-        done
-        echo "Shoji installed in $dest."
-        case ":${PATH}:" in *":$dest:"*) ;; *) echo "Add $dest to your PATH to run shoji by name.";; esac
-    env:
-      SHOJI_INSTALL_DIR: '{{.INSTALL_DIR}}'
+      - tools/macos/install.sh install bin "{{.INSTALL_DIR}}"
+  uninstall:
+    desc: Remove the system copy of Shoji (not the service, configuration or payloads)
+    interactive: true
+    cmds:
+      - tools/macos/install.sh uninstall "{{.INSTALL_DIR}}"
   build:
     deps: [build:step, addition, loader, dockscan, build:dev]
     desc: Build the native macOS executable
@@ -418,7 +404,9 @@ tasks:
         printf '  not restart WindowServer; a new payload needs: sudo killall -9 WindowServer\n'
         printf '  (this logs you out). Allow the daemon to attach\n'
         printf '  with this line in sudo visudo -f /etc/sudoers.d/shoji:\n\n'
-        printf '    %s ALL=(root) NOPASSWD: %s/bin/Shoji.app/Contents/MacOS/shoji --ws-attach\n\n' "$(id -un)" "$PWD"
+        printf '    %s ALL=(root) NOPASSWD: /Library/Shoji/Shoji.app/Contents/MacOS/shoji --ws-attach\n\n' "$(id -un)"
+        printf '  That is the copy task install puts in place. To attach from this\n'
+        printf '  checkout instead, name %s/bin/Shoji.app/Contents/MacOS/shoji.\n' "$PWD"
         printf '  Then add to shojirc: shoji -m config windowserver_gate on\n'
         if [ -w "$PWD/bin/Shoji.app/Contents/MacOS/shoji" ] || [ -w "$PWD/bin" ]; then
           printf '\n  You can write to %s/bin, so --ws-attach will refuse to run from\n' "$PWD"

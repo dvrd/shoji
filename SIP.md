@@ -40,15 +40,16 @@ and add a line in this form, replacing the username and path:
 YOUR_USERNAME ALL=(root) NOPASSWD: /absolute/path/to/shoji --load-sa
 ```
 
-Use a path without spaces. Verify the permission with `sudo -n -l`. With the
-default installation, the executable is `/usr/local/bin/shoji`. Whatever can
+Use a path without spaces, and the real path rather than a symlink: with
+`task install` that is `/Library/Shoji/Shoji.app/Contents/MacOS/shoji`, which
+the task prints with both rules filled in. Verify the permission with
+`sudo -n -l`. Whatever can
 replace the executable or the payload beside it gains root through this rule,
 and that includes every program running as you. Shoji therefore refuses to
 load a payload as root (exit status 3) unless the executable, its
 `shoji-loader` helper and the payload, and every directory above them, are
-owned by root and not writable by a group or by others. A root-owned
-`/usr/local/bin` qualifies; `/Applications` and anything in your home folder
-do not.
+owned by root and not writable by a group or by others. `/Library/Shoji`
+qualifies; `/Applications` and anything in your home folder do not.
 
 A build directory can never qualify. On a machine used for developing Shoji,
 accept the exposure once, as root:

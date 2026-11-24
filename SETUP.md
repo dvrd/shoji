@@ -5,10 +5,15 @@ Space operations have passed live checks. Experimental animations default off.
 
 ## Configuration
 
-Run `task install` to build and install Shoji into `/usr/local/bin`. The
-commands below also describe development builds in the checkout's `bin`
-directory; substitute `/usr/local/bin/shoji` when using the installed copy.
-Set `INSTALL_DIR` on the task to choose a different absolute installation path.
+Run `task install` to build Shoji and install it as
+`/Library/Shoji/Shoji.app`, owned by root, with a `shoji` symlink in
+`/usr/local/bin`. That location is fixed: the optional payloads only load as
+root from somewhere a user cannot write (see [SIP.md](SIP.md)), and
+`/Applications` is writable by the admin group. Set `INSTALL_DIR` on the task
+to put the symlink in another absolute directory. `task uninstall` removes the
+app and the symlink and leaves the service, your configuration and the
+payloads alone. The commands below also describe development builds in the
+checkout's `bin` directory; substitute `shoji` when using the installed copy.
 
 For a manual development build, run `task signing:setup` first.
 This creates a self-signed code-signing certificate in your default user keychain
