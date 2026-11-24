@@ -14,6 +14,54 @@ status. Some historical notes contain stale paths or point to local, untracked
 evidence; verify claims against the current source and preserve shareable release
 evidence before closing an item.
 
+## Status on 2026-11-24
+
+The intended configuration is SIP disabled with both payloads loaded; it is
+the primary acceptance target. Accessibility-only operation is the fallback
+and has to degrade cleanly. Nothing below closes a checklist item: each run
+was a single pass on one guest (VirtualBuddy, macOS 27.2 26B123, Apple
+Silicon, SIP disabled), and the evidence is local under
+`artifacts/acceptance/2026-11-24/`.
+
+Passed on that guest, with the build under test deployed beside a prebuilt
+fixture and run in the login session:
+
+- `harness live windowserver --move-space`: gate attach, C1 swap, C2 focus and
+  C4 Space move agree with WindowServer.
+- Cold start: after a guest restart the payload injects into a fresh
+  WindowServer and the Dock payload loads; WindowServer and Dock kept their
+  process IDs through both.
+- Kill switch: with `DISABLED` present on a fresh WindowServer,
+  `--ws-attach` exits 3, nothing is injected, and the daemon keeps tiling
+  through Accessibility with the cause in its log.
+- `harness live desktop` and `harness live spaces --load-payload`.
+
+Open defects found by those runs:
+
+- A window that settles shorter than the layout asked for is not adopted.
+  With two tiled fixture windows the daemon reports 1130 points of height
+  while WindowServer and Accessibility report 1126, indefinitely, and
+  `resize-transitioning` can stay true. It reproduces with the gate off and
+  with a build from 2026-11-05. It appears when the Dock changes size as the
+  fixture launches, which also makes C1 pass or fail from run to run.
+- `harness live animation --reload-payload --dock-restart` fails at its first
+  step: the proxy swap returns no error and the real window's alpha stays 1.
+  Recovery after a Dock restart is therefore still unverified.
+- `harness-fixture memory-check` fails on the guest (about 1,400 to 6,900
+  live blocks of growth over 2,000 to 8,000 polls, not proportional to the
+  poll count). It passed on the physical Mac earlier; the cause is unknown.
+- Two builds of the same commit produce different payload hashes, so a hash
+  cannot yet tie an installed payload to a revision.
+- The release archive carries neither `shoji-ws.dylib` nor `Shoji.app`, which
+  the WindowServer gate setup needs.
+- `task install:windowserver` prints a sudoers rule for the `Shoji.app` in the
+  build directory. That path is writable by the user, so any process running
+  as the user can replace the binary and gain root. `--load-sa` does not check
+  who owns the payload it loads; `--ws-attach` does.
+- Not yet exercised: a WindowServer crash with a daemon attached, an
+  unsupported macOS build, sleep and wake, display changes, long soaks, and
+  anything on a physical Mac at this revision.
+
 ## Release blockers
 
 ### Supported systems and safe defaults

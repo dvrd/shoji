@@ -1,6 +1,7 @@
 # Privileged setup: SIP, Dock and WindowServer
 
-Shoji has two optional payloads. Basic window management needs neither.
+Shoji is built around two payloads, and the intended setup runs both. Neither
+loads until you enable it, and Shoji falls back to Accessibility without them.
 
 - The **Dock payload** provides native Space operations and some window effects.
 - The **WindowServer gate** lands layout changes in a single frame.

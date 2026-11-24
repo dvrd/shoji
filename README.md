@@ -119,11 +119,19 @@ for more configuration and troubleshooting details.
 
 ## Spaces and SIP
 
-Basic window management does not require disabling System Integrity Protection
-(SIP). Native Space operations and some window effects use an optional Dock
-payload, and single-frame layout changes use an optional WindowServer gate. Both
-require additional system setup; see [privileged setup](SIP.md) before enabling
-them.
+Shoji is built around two payloads, and the intended setup runs both:
+
+- The **Dock payload** provides native Space operations and window effects.
+- The **WindowServer gate** lands a layout change in a single frame.
+
+Loading them requires disabling System Integrity Protection (SIP), which
+reduces protections for the whole Mac, and each payload supports exact macOS
+builds only. Read [privileged setup](SIP.md) before enabling them; neither
+loads until you turn it on.
+
+Without the payloads, or on a build they do not support, Shoji falls back to
+Accessibility: tiling, focus and the layouts above still work, without native
+Space operations, payload window effects or single-frame layout.
 
 ## Project status
 
