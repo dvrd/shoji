@@ -47,6 +47,16 @@ fixture and run in the login session:
   payload, `--ws-report` says the status file was left by an earlier
   WindowServer, and `--ws-attach` injects into the new one, which keeps
   running. The session is logged out, as after any WindowServer exit.
+- A 20-minute soak with the gate on: 15 cycles of four fixture windows
+  opening and closing, alternating BSP and scroll, 14,267 commands with none
+  failing. The daemon, WindowServer and Dock kept their process IDs and the
+  gate was still serving at the end. Daemon ports (about 200), descriptors
+  (23) and threads (6 to 8) did not grow. Its resident memory rose from
+  138 MB to about 450 MB in the first 30 seconds and then stayed between
+  375 and 485 MB; a `vmmap` taken two minutes in showed 74 MB of that
+  dirty, the rest being mapped framework pages. One of 40
+  window queries took 1.25 s against a median of 114 ms. WindowServer's
+  resident memory rose from 178 MB to 232 MB over the run.
 - Accepted sizes in BSP: a fixture window that settles 4 points shorter than
   its tile is reported at the height it has, and the gate acceptance passed
   four runs in a row. Before that change it passed or failed with the Dock's
@@ -67,12 +77,16 @@ Open defects found by those runs:
   `SHA256SUMS`, but not `Shoji.app`. The service, notifications and the
   documented `--ws-attach` sudoers rule all use the app bundle, so an
   archive install cannot yet follow SIP.md as written.
-- `task install:windowserver` prints a sudoers rule for the `Shoji.app` in the
-  build directory. That path is writable by the user, so any process running
-  as the user can replace the binary and gain root. `--load-sa` does not check
-  who owns the payload it loads; `--ws-attach` does.
-- Not yet exercised: an unsupported macOS build, sleep and wake, display changes, long soaks, and
-  anything on a physical Mac at this revision.
+- The sudoers rules are only as safe as the directory holding the executable.
+  `task install:windowserver` prints a rule for the `Shoji.app` in the build
+  directory and now warns that the user can write to it, but nothing refuses
+  to run: `--ws-attach` checks who owns the payload and not its own
+  executable, and `--load-sa` checks neither. There is no supported way to
+  install a root-owned `Shoji.app` for the service to run.
+- Not yet exercised: an unsupported macOS build (it needs a guest on another
+  build), sleep and wake, display changes, soaks longer than
+  20 minutes or with real applications, and anything on a physical Mac at
+  this revision.
 
 ## Release blockers
 
