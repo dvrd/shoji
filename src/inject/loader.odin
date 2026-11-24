@@ -184,12 +184,23 @@ remote_entry :: proc "c" (arg: rawptr) {
 // 2026-10-10), so arm64 loading delegates to the spawned Odin arm64e helper
 // built by `task loader`. The helper runs the same in-process injector with
 // an arm64e personality. Upstream yabai spawns a separate arm64e loader too.
-run_arm64e_loader_command :: proc(arguments: []string) -> string {
+// The arm64e helper beside the executable. It runs with the caller's
+// privileges, so the privileged commands vet it like the executable itself.
+loader_helper_path :: proc() -> string {
+	// Intel injects from the executable itself and ships no helper.
+	when ODIN_ARCH != .arm64 {return ""}
 	binary, err := os.get_executable_path(context.temp_allocator)
 	if err != nil {
+		return ""
+	}
+	return strings.concatenate({filepath.dir(binary), "/shoji-loader"}, context.temp_allocator)
+}
+
+run_arm64e_loader_command :: proc(arguments: []string) -> string {
+	helper := loader_helper_path()
+	if helper == "" {
 		return "cannot resolve shoji executable path"
 	}
-	helper := strings.concatenate({filepath.dir(binary), "/shoji-loader"}, context.temp_allocator)
 	if !os.exists(helper) {
 		return "arm64e loader helper is missing; rebuild with task build"
 	}

@@ -421,9 +421,12 @@ tasks:
         printf '    %s ALL=(root) NOPASSWD: %s/bin/Shoji.app/Contents/MacOS/shoji --ws-attach\n\n' "$(id -un)" "$PWD"
         printf '  Then add to shojirc: shoji -m config windowserver_gate on\n'
         if [ -w "$PWD/bin/Shoji.app/Contents/MacOS/shoji" ] || [ -w "$PWD/bin" ]; then
-          printf '\n  Warning: you can write to %s/bin, so every program running as you\n' "$PWD"
-          printf '  can replace that executable and run it as root through this rule.\n'
-          printf '  Use it on a development machine only; see SIP.md.\n'
+          printf '\n  You can write to %s/bin, so --ws-attach will refuse to run from\n' "$PWD"
+          printf '  there: every program running as you could replace that executable and\n'
+          printf '  run it as root. On a development machine, allow it once with:\n\n'
+          printf '    sudo install -d -o root -g wheel -m 755 /Library/Shoji\n'
+          printf '    sudo touch /Library/Shoji/allow-development-binaries\n\n'
+          printf '  See SIP.md.\n'
         fi
   addition:amd64:
     desc: Cross-build the Intel Dock payload

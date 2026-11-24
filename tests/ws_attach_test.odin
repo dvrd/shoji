@@ -7,6 +7,10 @@ import "core:testing"
 import health "../src/health"
 import service "../src/service"
 import attach "../src/windowserver/attach"
+import "core:mem"
+import "core:os"
+import "core:sys/posix"
+import support "../src/support"
 
 @(private = "file")
 status_bytes :: proc(status: gate.Tgate_Status) -> []u8 {
@@ -142,4 +146,38 @@ barrier_parks_suspended_threads_that_are_off_core :: proc(t: ^testing.T) {
 	testing.expect(t, gate.barrier_run_state_parked(gate.TH_STATE_HALTED, 1))
 	testing.expect(t, !gate.barrier_run_state_parked(gate.TH_STATE_RUNNING, 1))
 	testing.expect(t, !gate.barrier_run_state_parked(gate.TH_STATE_WAITING, 0))
+}
+
+// A sudoers rule runs the named executable as root, so the privileged
+// commands accept only files that root alone can replace: root-owned, closed
+// to group and other writers, in directories that are the same all the way up.
+@(test)
+privileged_commands_accept_only_root_only_paths :: proc(t: ^testing.T) {
+	arena: mem.Dynamic_Arena; mem.dynamic_arena_init(&arena)
+	defer mem.dynamic_arena_destroy(&arena)
+	context.allocator = mem.dynamic_arena_allocator(&arena)
+	context.temp_allocator = context.allocator
+	testing.expect(t, support.root_only(0, 0o100755))
+	testing.expect(t, support.root_only(0, 0o040755))
+	testing.expect(t, !support.root_only(501, 0o100755))
+	testing.expect(t, !support.root_only(0, 0o100775))
+	testing.expect(t, !support.root_only(0, 0o100757))
+	// /Applications is root-owned and writable by the admin group.
+	testing.expect(t, !support.root_only(0, 0o040775))
+
+	testing.expect_value(t, support.root_only_path_error("/usr/bin/true"), "")
+	testing.expect(t, support.root_only_path_error("/nonexistent/shoji") != "")
+	stage, stage_error := support.temp("shoji-privilege-test")
+	testing.expect_value(t, stage_error, "")
+	defer os.remove_all(stage)
+	binary := support.join(stage, "shoji")
+	testing.expect_value(t, support.write(binary, "x"), "")
+	refusal := support.root_only_path_error(binary)
+	testing.expect(t, strings.contains(refusal, "can be changed without root"), refusal)
+
+	// Tests do not run as root, and a process that is not root has nothing
+	// to give away.
+	if posix.geteuid() != 0 {
+		testing.expect_value(t, support.privileged_paths_error(binary), "")
+	}
 }

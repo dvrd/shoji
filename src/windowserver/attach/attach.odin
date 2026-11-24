@@ -20,6 +20,7 @@ import "core:sys/posix"
 import "core:time"
 import gate "../gate"
 import inject "../../inject"
+import support "../../support"
 
 WS_ATTACH_PAYLOAD :: WS_PAYLOAD_DIR + "/shoji-ws.dylib"
 WS_ATTACH_START_WAIT :: 5 * time.Second
@@ -36,6 +37,7 @@ Ws_Attach_Error :: enum {
 	Disabled,
 	Unsupported_Build,
 	Payload_Unsafe,
+	Executable_Unsafe,
 	No_WindowServer,
 	Inject,
 	Not_Started,
@@ -71,7 +73,12 @@ ws_attach_cli :: proc(args: []string) -> int {
 		if result.detail != "" {fmt.eprintf(" (%s)", result.detail)}
 		fmt.eprintln()
 		#partial switch err {
-		case .Disabled, .Unsupported_Build, .Payload_Unsafe, .Stale_Payload, .Install_Failed:
+		case .Disabled,
+		     .Unsupported_Build,
+		     .Payload_Unsafe,
+		     .Executable_Unsafe,
+		     .Stale_Payload,
+		     .Install_Failed:
 			return WS_ATTACH_EXIT_REFUSED
 		}
 		return 1
@@ -124,6 +131,18 @@ ws_attach_preflight :: proc(result: ^Ws_Attach_Result) -> Ws_Attach_Error {
 		return .Unsupported_Build
 	}
 	if !ws_attach_payload_installed() {return .Payload_Unsafe}
+	// The sudoers rule names this executable; it and the loader it starts
+	// must be as far out of the user's reach as the payload.
+	binary, binary_error := os.get_executable_path(context.temp_allocator)
+	if binary_error != nil {
+		result.detail = "cannot resolve shoji executable path"
+		return .Executable_Unsafe
+	}
+	if refusal := support.privileged_paths_error(binary, inject.loader_helper_path());
+	   refusal != "" {
+		result.detail = refusal
+		return .Executable_Unsafe
+	}
 	return .None
 }
 

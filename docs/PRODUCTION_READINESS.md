@@ -57,9 +57,13 @@ fixture and run in the login session:
   dirty, the rest being mapped framework pages. One of 40
   window queries took 1.25 s against a median of 114 ms. WindowServer's
   resident memory rose from 178 MB to 232 MB over the run.
+- Root-only enforcement: `--load-sa` and `--ws-attach` exit 3 from a copy the
+  user can write, work from a root-owned copy under `/Library/Shoji` (gate
+  acceptance passed eight runs in a row there), work again once root creates
+  the development override, and ignore an override the user owns.
 - Accepted sizes in BSP: a fixture window that settles 4 points shorter than
-  its tile is reported at the height it has, and the gate acceptance passed
-  four runs in a row. Before that change it passed or failed with the Dock's
+  its tile is reported at the height it has, on a Space that is on screen
+  or not, and the gate acceptance passed four runs in a row. Before that change it passed or failed with the Dock's
   size at launch.
 
 Open defects found by those runs:
@@ -77,12 +81,8 @@ Open defects found by those runs:
   `SHA256SUMS`, but not `Shoji.app`. The service, notifications and the
   documented `--ws-attach` sudoers rule all use the app bundle, so an
   archive install cannot yet follow SIP.md as written.
-- The sudoers rules are only as safe as the directory holding the executable.
-  `task install:windowserver` prints a rule for the `Shoji.app` in the build
-  directory and now warns that the user can write to it, but nothing refuses
-  to run: `--ws-attach` checks who owns the payload and not its own
-  executable, and `--load-sa` checks neither. There is no supported way to
-  install a root-owned `Shoji.app` for the service to run.
+- There is no supported way to install a root-owned `Shoji.app` for the
+  service to run, so every real setup today needs the development override.
 - Not yet exercised: an unsupported macOS build (it needs a guest on another
   build), sleep and wake, display changes, soaks longer than
   20 minutes or with real applications, and anything on a physical Mac at

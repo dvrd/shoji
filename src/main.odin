@@ -9,6 +9,7 @@ import ipc "ipc"
 import service "service"
 import attach "windowserver/attach"
 import inject "inject"
+import support "support"
 
 HELP_MESSAGE :: `
 Usage: shoji [-c CONFIG] [--sa]
@@ -102,6 +103,12 @@ main :: proc() {
 			}
 			payload, payload_err := addition_payload_path()
 			if payload_err != "" {fmt.eprintln(payload_err); os.exit(1)}
+			// Exit 3, like --ws-attach: a refusal that a retry cannot fix.
+			binary, _ := os.get_executable_path(context.temp_allocator)
+			if err := support.privileged_paths_error(binary, inject.loader_helper_path(), payload);
+			   err != "" {
+				fmt.eprintln(err); os.exit(3)
+			}
 			if err := inject.inject(payload); err != "" {
         fmt.eprintln(err)
         os.exit(1)

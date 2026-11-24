@@ -43,9 +43,22 @@ YOUR_USERNAME ALL=(root) NOPASSWD: /absolute/path/to/shoji --load-sa
 Use a path without spaces. Verify the permission with `sudo -n -l`. With the
 default installation, the executable is `/usr/local/bin/shoji`. Whatever can
 replace the executable or the payload beside it gains root through this rule,
-and that includes every program running as you. Name a path only root can
-write, such as a root-owned `/usr/local/bin`; a build directory in your home
-folder is acceptable only on a machine used for developing Shoji.
+and that includes every program running as you. Shoji therefore refuses to
+load a payload as root (exit status 3) unless the executable, its
+`shoji-loader` helper and the payload, and every directory above them, are
+owned by root and not writable by a group or by others. A root-owned
+`/usr/local/bin` qualifies; `/Applications` and anything in your home folder
+do not.
+
+A build directory can never qualify. On a machine used for developing Shoji,
+accept the exposure once, as root:
+
+```sh
+sudo install -d -o root -g wheel -m 755 /Library/Shoji
+sudo touch /Library/Shoji/allow-development-binaries
+```
+
+Do not create that file on a machine you only use Shoji on.
 
 For a new service, start it with the payload:
 
@@ -90,9 +103,9 @@ arguments. Add it to the same `/etc/sudoers.d/shoji` file:
 YOUR_USERNAME ALL=(root) NOPASSWD: /absolute/path/to/Shoji.app/Contents/MacOS/shoji --ws-attach
 ```
 
-The same warning applies: `--ws-attach` checks that the payload is root-owned,
-not that its own executable is, so the rule is only as safe as the directory
-holding `Shoji.app`.
+The same rule applies: `--ws-attach` refuses with `Executable_Unsafe` unless
+`Shoji.app` is somewhere only root can write, or the development override
+above exists.
 
 Then enable it from shojirc:
 
