@@ -446,3 +446,18 @@ native_live_helper_emits_valid_json_without_windowserver :: proc(
 	alpha, err := h.parse_alpha(output.out, 123)
 	testing.expect_value(t, err, ""); testing.expect_value(t, alpha, f64(.5))
 }
+
+// A setuid child runs as root, so Darwin hides it from core:os. The runner
+// must still start it and report its own exit status; harness steps that go
+// through sudo depend on this. su exits 1 with a usage message for -h and
+// never authenticates.
+@(test)
+process_runner_reports_the_exit_of_a_setuid_child :: proc(t: ^testing.T) {
+	arena: mem.Dynamic_Arena; mem.dynamic_arena_init(&arena)
+	defer mem.dynamic_arena_destroy(&arena)
+	context.allocator = mem.dynamic_arena_allocator(&arena)
+	context.temp_allocator = context.allocator
+	r := support.process_run({}, []string{"/usr/bin/su", "-h"}, timeout = 15 * time.Second)
+	testing.expect_value(t, r.code, 1)
+	testing.expect(t, strings.contains(r.diagnostic, "usage: su"), r.diagnostic)
+}

@@ -110,7 +110,7 @@ process_run :: proc(
 	wait: os.Error
 	for {
 		remaining := timeout - time.tick_since(began)
-		state, wait = os.process_wait(
+		state, wait = process_wait(
 			child,
 			clamp(remaining, 0, 100 * time.Millisecond),
 		)
@@ -501,11 +501,55 @@ process_start :: proc(
 	}
 	child, err := os.process_open(int(pid))
 	group := isolated ? pid : posix.pid_t(0)
+	if err == .Permission_Denied {
+		// A setuid child such as sudo runs as root. Darwin refuses to describe
+		// it to its parent, so it gets no start-time handle; process_wait
+		// reaps it by PID.
+		return os.Process{pid = int(pid)}, group, nil
+	}
 	if err != nil {
 		_ = posix.kill(group > 1 ? -group : pid, .SIGKILL)
 		status: i32; _ = posix.waitpid(pid, &status, {})
 	}
 	return child, group, err
+}
+
+// Waits for a child returned by process_start. core:os identifies a process by
+// its start time, which Darwin hides for a root-owned child; that child has
+// handle 0 and is polled with waitpid instead.
+process_wait :: proc(
+	child: os.Process,
+	timeout: time.Duration,
+) -> (
+	state: os.Process_State,
+	err: os.Error,
+) {
+	if child.handle != 0 {
+		return os.process_wait(child, timeout)
+	}
+	state.pid = child.pid
+	began := time.tick_now()
+	for {
+		status: i32
+		got := posix.waitpid(posix.pid_t(child.pid), &status, {.NOHANG})
+		if got == posix.pid_t(child.pid) {
+			state.exited = true
+			if posix.WIFEXITED(status) {
+				state.exit_code = int(posix.WEXITSTATUS(status))
+				state.success = state.exit_code == 0
+			} else {
+				state.exit_code = 128 + int(posix.WTERMSIG(status))
+			}
+			return state, nil
+		}
+		if got < 0 {
+			return state, posix.errno()
+		}
+		if time.tick_since(began) >= timeout {
+			return state, .Timeout
+		}
+		time.sleep(5 * time.Millisecond)
+	}
 }
 
 // Only a group returned by start may be signalled. Never signal the caller's
@@ -525,7 +569,7 @@ stop_tree :: proc(
 	began := time.tick_now()
 	for {
 		if !reaped {
-			_, err := os.process_wait(child, 0)
+			_, err := process_wait(child, 0)
 			if err == nil {
 				reaped = true
 			} else if err != .Timeout {
@@ -550,7 +594,7 @@ stop_tree :: proc(
 	}
 	if !reaped {
 		_ = os.process_kill(child)
-		if _, err := os.process_wait(child, 3 * time.Second); err != nil {
+		if _, err := process_wait(child, 3 * time.Second); err != nil {
 			return fmt.tprintf(
 				"cannot reap owned process %d: %v",
 				child.pid,
