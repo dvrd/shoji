@@ -1046,6 +1046,20 @@ flush :: proc(m: ^Manager, s: ^Space, live_resize: bool = false) -> string {
 					}
 				}
 			}
+			if s.view.layout != .Scroll {
+				// The tile is the intent. An app that settles at another size
+				// keeps it: asking again for a size it refused would leave the
+				// model at a frame the window never had.
+				w.size_intent = {
+					w       = r.w,
+					h       = r.h,
+					space   = s.id,
+					display = s.display,
+					pid     = w.pid,
+				}
+				size_feedback_invalidate(w)
+				r = size_feedback_frame(w, r)
+			}
 			if math.abs(w.frame.x - r.x) < 1.5 &&
 			   math.abs(w.frame.y - r.y) < 1.5 &&
 			   math.abs(w.frame.w - r.w) < 1.5 &&

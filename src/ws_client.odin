@@ -2550,7 +2550,7 @@ frame_size_feedback_tick :: proc(state: ^State, now: time.Time) {
 		s := space_by_id(m, w.space)
 		if s == nil ||
 		   !s.visible ||
-		   s.view.layout != .Scroll ||
+		   s.view.layout == .Float ||
 		   s.view.scroll.dragging ||
 		   s.view.scroll.motion.active ||
 		   s.view.scroll.geometry_active ||

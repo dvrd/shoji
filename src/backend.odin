@@ -927,12 +927,15 @@ apply_frame_now :: proc(state: ^State, window: u32, frame: Rect) -> string {
 	   !math.is_inf(observed.h) {
 		previous = observed
 	}
-	scroll := false
+	// Every tiled layout learns the size an app settles at; only the scroll
+	// strip also tolerates a half-point size difference.
+	scroll, tiled := false, false
 	if s := space_by_id(&state.manager, w.space); s != nil {
-		scroll = s.view.layout == .Scroll && managed(w)
+		tiled = s.view.layout != .Float && managed(w)
+		scroll = s.view.layout == .Scroll && tiled
 	}
 	effective := frame
-	if scroll && previous != nil && size_feedback_duplicate(w, frame) {
+	if tiled && previous != nil && size_feedback_duplicate(w, frame) {
 		// Position updates remain live, but an outstanding identical size request
 		// is not resent while its settled native result is still being observed.
 		effective.w, effective.h = observed.w, observed.h
@@ -993,7 +996,7 @@ apply_frame_now :: proc(state: ^State, window: u32, frame: Rect) -> string {
 	if present != "" {
 		return present
 	}
-	if scroll && previous != nil {
+	if tiled && previous != nil {
 		size_feedback_request(
 			w,
 			frame,

@@ -35,15 +35,13 @@ fixture and run in the login session:
   `--ws-attach` exits 3, nothing is injected, and the daemon keeps tiling
   through Accessibility with the cause in its log.
 - `harness live desktop` and `harness live spaces --load-payload`.
+- Accepted sizes in BSP: a fixture window that settles 4 points shorter than
+  its tile is reported at the height it has, and the gate acceptance passed
+  four runs in a row. Before that change it passed or failed with the Dock's
+  size at launch.
 
 Open defects found by those runs:
 
-- A window that settles shorter than the layout asked for is not adopted.
-  With two tiled fixture windows the daemon reports 1130 points of height
-  while WindowServer and Accessibility report 1126, indefinitely, and
-  `resize-transitioning` can stay true. It reproduces with the gate off and
-  with a build from 2026-11-05. It appears when the Dock changes size as the
-  fixture launches, which also makes C1 pass or fail from run to run.
 - `harness live animation --reload-payload --dock-restart` fails at its first
   step: the proxy swap returns no error and the real window's alpha stays 1.
   Recovery after a Dock restart is therefore still unverified.

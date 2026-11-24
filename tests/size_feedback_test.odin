@@ -237,3 +237,37 @@ accepted_row_height_reallocates_other_rows_and_preserves_explicit_height :: proc
 		f64(16),
 	)
 }
+
+// A BSP tile is a request. An app that settles at another size keeps it: the
+// model reports the frame the window has, and the next flush does not ask
+// again for the size the app refused.
+@(test)
+tiled_window_keeps_the_size_its_app_settled_at :: proc(t: ^testing.T) {
+	m: e.Manager; r: Recorder; fixture(&m, &r)
+	defer e.manager_destroy(&m); defer delete(r.actions)
+	s := m.spaces[0]
+	testing.expect_value(t, e.flush(&m, s), "")
+	w := m.windows[1]
+	tile := w.frame
+	testing.expect_value(t, w.size_intent.h, tile.h)
+
+	settled := tile; settled.h -= 4
+	e.size_feedback_request(w, tile, {0, 0, 440, 260}, 0)
+	generation := w.size_feedback.generation
+	testing.expect(t, !e.size_feedback_observe(w, generation, settled, 0.2))
+	testing.expect(t, e.size_feedback_observe(w, generation, settled, 0.28))
+	testing.expect(t, w.size_feedback.height_valid)
+	testing.expect(t, !w.size_feedback.width_valid)
+
+	w.frame = settled
+	sent := len(r.actions)
+	testing.expect_value(t, e.flush(&m, s), "")
+	testing.expect_value(t, w.frame, settled)
+	testing.expect_value(t, len(r.actions), sent)
+
+	// A different tile is a new request, so the old answer no longer applies.
+	e.execute(&m, {"window", "1", "--toggle", "zoom-fullscreen"})
+	testing.expect_value(t, e.flush(&m, s), "")
+	testing.expect(t, !w.size_feedback.height_valid)
+	testing.expect_value(t, w.frame.h, w.size_intent.h)
+}
