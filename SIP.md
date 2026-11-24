@@ -41,9 +41,11 @@ YOUR_USERNAME ALL=(root) NOPASSWD: /absolute/path/to/shoji --load-sa
 ```
 
 Use a path without spaces. Verify the permission with `sudo -n -l`. With the
-default installation, the executable is `/usr/local/bin/shoji`. Anyone who can
+default installation, the executable is `/usr/local/bin/shoji`. Whatever can
 replace the executable or the payload beside it gains root through this rule,
-so keep both in directories only you (or root) can write.
+and that includes every program running as you. Name a path only root can
+write, such as a root-owned `/usr/local/bin`; a build directory in your home
+folder is acceptable only on a machine used for developing Shoji.
 
 For a new service, start it with the payload:
 
@@ -87,6 +89,10 @@ arguments. Add it to the same `/etc/sudoers.d/shoji` file:
 ```text
 YOUR_USERNAME ALL=(root) NOPASSWD: /absolute/path/to/Shoji.app/Contents/MacOS/shoji --ws-attach
 ```
+
+The same warning applies: `--ws-attach` checks that the payload is root-owned,
+not that its own executable is, so the rule is only as safe as the directory
+holding `Shoji.app`.
 
 Then enable it from shojirc:
 
