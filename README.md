@@ -94,7 +94,9 @@ For optional trackpad navigation, add these settings to `shojirc`:
 
 Horizontal three-finger swipes navigate scrolling columns; on a tabbed column
 each swipe moves one tab, continuing into the adjacent column past the first or
-last tab. In BSP they switch native Spaces when the Dock payload is enabled. Vertical three-finger swipes
+last tab. At the first or last tab/window, another swipe outward switches native
+Spaces on the same display. In BSP they switch native Spaces directly. Space
+switching requires the Dock payload. Vertical three-finger swipes
 navigate BSP stacks. Disable conflicting macOS trackpad gestures in System
 Settings if they take over the swipe.
 

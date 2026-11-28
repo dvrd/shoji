@@ -117,8 +117,11 @@ gate control reports `windowserver_gate needs the daemon`.
 runs it and keeps the spring timing. See [Scroll layout](SCROLL_LAYOUT.md).
 
 `three_finger_horizontal` and `stack_swipe` read the trackpad only on builds
-`24G84` and `26B123`. They stay off until set. While the focused column is
-tabbed, a new window joins it to the right of the active tab. See
+`24G84` and `26B123`. They stay off until set. Horizontal swipes navigate tabs
+and columns, then switch native Spaces on the same display when no further tab
+or column exists in that direction. Space switching requires the Dock payload
+and follows the existing Space order, wrapping at either end. While the focused
+column is tabbed, a new window joins it to the right of the active tab. See
 [Scroll layout](SCROLL_LAYOUT.md).
 
 `tab_indicator_active_color default` follows the focus ring.

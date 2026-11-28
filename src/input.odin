@@ -3,7 +3,6 @@ package shoji
 import "base:runtime"
 import "core:fmt"
 import "core:math"
-import "core:strings"
 import "core:sync"
 import "core:time"
 import layout "layout"
@@ -1842,6 +1841,9 @@ stack_touch_horizontal :: proc(state: ^State, delta, velocity: f64, ended: bool)
 		}
 		t.horizontal_active = false; return
 	}
+	if t.horizontal_switched {
+		return
+	}
 	if s.view.layout == .BSP {
 		t.horizontal_travel -= delta
 		if !t.horizontal_switched && math.abs(t.horizontal_travel) >= .08 {
@@ -1862,10 +1864,12 @@ stack_touch_horizontal :: proc(state: ^State, delta, velocity: f64, ended: bool)
 		if !t.horizontal_switched && math.abs(t.horizontal_travel) >= TOUCH_TAB_STEP_TRAVEL {
 			t.horizontal_switched = true
 			direction := t.horizontal_travel > 0 ? "east" : "west"
-			// Past the last tab of the edge column there is nothing to focus;
-			// that is the end of the strip, not an error.
-			if response := execute(m, {"window", "--focus", direction});
-			   response.failed && !strings.contains(response.text, "could not locate window") {
+			if select_window(m, direction) == nil {
+				if err := space_gesture_switch(m, s.id, t.horizontal_travel > 0 ? 1 : -1, true);
+				   err != "" {
+					fmt.eprintln("shoji: three-finger Space swipe:", err)
+				}
+			} else if response := execute(m, {"window", "--focus", direction}); response.failed {
 				fmt.eprintln("shoji: three-finger tab swipe:", response.text)
 			}
 		}
@@ -1875,6 +1879,27 @@ stack_touch_horizontal :: proc(state: ^State, delta, velocity: f64, ended: bool)
 		t.horizontal_travel -= delta
 		if math.abs(delta) >= .001 {
 			t.horizontal_direction = delta > 0 ? -1 : 1
+		}
+		// A swipe that starts at the end of the strip continues into Spaces.
+		// Latch before switching so later samples cannot pan the new Space.
+		direction := t.horizontal_travel > 0 ? "east" : "west"
+		current := layout.find(s.view.root, m.focused)
+		first := layout.first(s.view.root)
+		empty := first == nil || first.count == 0
+		if math.abs(t.horizontal_travel) >= TOUCH_TAB_STEP_TRAVEL &&
+		   (empty || current != nil && select_window(m, direction) == nil) {
+			t.horizontal_switched = true
+			if t.horizontal_active {
+				t.horizontal_active = false
+				if err := scroll_finish_pan(m, s, 0, true); err != "" {
+					fmt.eprintln("shoji: three-finger scroll release:", err); return
+				}
+			}
+			if err := space_gesture_switch(m, s.id, t.horizontal_travel > 0 ? 1 : -1, true);
+			   err != "" {
+				fmt.eprintln("shoji: three-finger Space swipe:", err)
+			}
+			return
 		}
 		if !t.horizontal_active {
 			scroll_begin_pan(m, s); t.horizontal_active = true
