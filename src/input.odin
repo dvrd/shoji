@@ -572,6 +572,37 @@ view_drag_tick :: proc(state: ^State) {
 	}
 }
 
+tab_focus_ready :: proc(state: ^State, id: u32, generation: u64) -> bool {
+	m := &state.manager
+	current := false
+	for i in 0 ..< state.tab_indicator.count {
+		tab := state.tab_indicator.tabs[i]
+		if tab.window == id &&
+		   tab.generation == generation &&
+		   state.tab_indicator.bars[i].surface.id != 0 {
+			current = true
+			break
+		}
+	}
+	if !current {
+		return false
+	}
+	focused := m.windows[m.focused]
+	if focused == nil {
+		return false
+	}
+	s := space_by_id(m, focused.space)
+	if s == nil || !s.visible || s.view.layout != .Scroll {
+		return false
+	}
+	n := layout.find(s.view.root, id)
+	if n == nil || !n.column_tabbed || n.count < 2 {
+		return false
+	}
+	w := m.windows[id]
+	return w != nil && w.generation == generation && !m.suspended && !m.gesture_active
+}
+
 mouse_tick :: proc(state: ^State, present_scroll: bool = true, scroll_now: time.Time = {}) {
 	mouse := &state.mouse; m := &state.manager
 	if present_scroll {
@@ -597,34 +628,34 @@ mouse_tick :: proc(state: ^State, present_scroll: bool = true, scroll_now: time.
 			}
 		}
 	}
-	if mouse.tab_pending != 0 {
+	// Tab focus Orders the window before Accessibility returns. Drain the run
+	// loop first so a burst of clicks keeps only the latest tab.
+	for _ in 0 ..< 8 {
+		if mouse.tab_pending == 0 {
+			break
+		}
+		if state.run_loop_drain != nil {
+			state.run_loop_drain(state)
+		}
+		if mouse.tab_pending == 0 {
+			break
+		}
 		id, generation := mouse.tab_pending, mouse.tab_pending_generation
 		mouse.tab_pending = 0
-		current := false
-		for i in 0 ..< state.tab_indicator.count {
-			tab := state.tab_indicator.tabs[i]
-			if tab.window == id &&
-			   tab.generation == generation &&
-			   state.tab_indicator.bars[i].surface.id != 0 {
-				current = true; break
-			}
+		if state.run_loop_drain != nil {
+			state.run_loop_drain(state)
 		}
-		focused := m.windows[m.focused]
-		if focused == nil {
-			current = false
-		} else if s := space_by_id(m, focused.space);
-		   s == nil || !s.visible || s.view.layout != .Scroll {
-			current = false
-		} else {
-			n := layout.find(s.view.root, id)
-			current = current && n != nil && n.column_tabbed && n.count >= 2
+		if mouse.tab_pending != 0 {
+			continue
 		}
-		if w := m.windows[id];
-		   current && w != nil && w.generation == generation && !m.suspended && !m.gesture_active {
+		if tab_focus_ready(state, id, generation) {
 			if response := execute(m, {"window", fmt.tprintf("%d", id), "--focus"});
 			   response.failed {
 				fmt.eprintln("shoji: tab focus:", response.text)
 			}
+		}
+		if state.run_loop_drain != nil {
+			state.run_loop_drain(state)
 		}
 	}
 	mouse_gesture_tick(state, time.now())

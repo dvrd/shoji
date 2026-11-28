@@ -16,6 +16,318 @@ feedback_create :: proc(
 	return {id = 100 + plan.window, frame = plan.frame}, ""
 }
 
+feedback_repaint :: proc(
+	state: ^mac.State,
+	surface: mac.Owned_Surface,
+	plan: mac.Feedback_Plan,
+) -> string {
+	r := (^Animation_Recorder)(state.event_user); r.applied += 1
+	return feedback_update(state, surface, plan.frame)
+}
+
+@(test)
+tab_focus_repaints_existing_surfaces :: proc(t: ^testing.T) {
+	state: mac.State; actions: Recorder; r: Animation_Recorder
+	niri_fixture(&state.manager, &actions)
+	defer mac.manager_destroy(&state.manager); defer delete(actions.actions)
+	state.event_user = &r
+	state.feedback_backend = {
+		create  = feedback_create,
+		destroy = feedback_destroy,
+		update  = feedback_update,
+		repaint = feedback_repaint,
+	}
+	defer mac.feedback_stop(&state)
+	niri_open(&state.manager, 2)
+	mac.execute(&state.manager, {"window", "1", "--stack", "2"})
+	mac.execute(&state.manager, {"window", "1", "--column-display", "tabbed"})
+	mac.execute(&state.manager, {"window", "1", "--focus"})
+	frame := mac.Rect{100, 50, 400, 600}
+	mac.tab_indicator_tick(&state, frame, 1)
+	mac.focus_window(&state.manager, 2)
+	mac.tab_indicator_tick(&state, frame, 2)
+	testing.expect_value(t, r.created, 2)
+	testing.expect_value(t, r.destroyed, 0)
+	testing.expect_value(t, r.applied, 2)
+	testing.expect_value(t, state.tab_indicator.bars[0].plan.color, u32(0xff505050))
+	testing.expect_value(t, state.tab_indicator.bars[1].plan.color, state.manager.focus_ring.color)
+	mac.tab_indicator_tick(&state, frame, 2)
+	testing.expect_value(t, r.applied, 2)
+}
+
+@(test)
+solid_tab_paint_covers_the_rounded_native_backing :: proc(t: ^testing.T) {
+	color := mac.CGColorSpaceCreateDeviceRGB()
+	defer mac.CGColorSpaceRelease(color)
+	// Fractional origin and extent round out to a 217 x 5 native backing.
+	pixels: [217 * 5 * 4]u8
+	for &pixel in pixels {pixel = 255}
+	ctx := mac.CGBitmapContextCreate(&pixels[0], 217, 5, 8, 217 * 4, color, 1)
+	if !testing.expect(t, ctx != nil) {
+		return
+	}
+	defer mac.CGContextRelease(ctx)
+	mac.native_feedback_paint(
+		ctx,
+		{frame = {200.75, 200.5, 215.5, 4}, color = 0xff112233, solid = true},
+	)
+	for i in 0 ..< 217 * 5 {
+		testing.expect_value(t, pixels[i * 4], u8(0x11))
+		testing.expect_value(t, pixels[i * 4 + 3], u8(255))
+	}
+}
+
+@(test)
+focus_notification_updates_known_tab_before_a_full_refresh :: proc(t: ^testing.T) {
+	state: mac.State; actions: Recorder; r: Animation_Recorder
+	niri_fixture(&state.manager, &actions)
+	defer mac.manager_destroy(&state.manager); defer delete(actions.actions)
+	defer mac.callback_scratch_destroy(&state.callback_scratch)
+	state.event_user = &r
+	state.feedback_backend = {
+		create  = feedback_create,
+		destroy = feedback_destroy,
+		update  = feedback_update,
+	}
+	defer mac.feedback_stop(&state)
+	niri_open(&state.manager, 2)
+	mac.execute(&state.manager, {"window", "1", "--stack", "2"})
+	mac.execute(&state.manager, {"window", "1", "--column-display", "tabbed"})
+	mac.execute(&state.manager, {"window", "1", "--focus"})
+	mac.focus_ring_tick(&state)
+	element := mac.cf_string("second tab"); defer mac.CFRelease(element)
+	state.windows = make(map[u32]mac.Ref); defer delete(state.windows)
+	state.windows[2] = element
+	notice := mac.cf_string("AXFocusedWindowChanged"); defer mac.CFRelease(notice)
+	mac.observer_callback(nil, element, notice, &state)
+	testing.expect_value(t, state.manager.focused, u32(2))
+	testing.expect_value(t, state.focus_ring.owner, u32(2))
+	testing.expect_value(t, state.tab_indicator.tabs[1].active, true)
+	testing.expect(t, !state.dirty)
+}
+@(test)
+known_app_activation_does_not_rescan_the_desktop :: proc(t: ^testing.T) {
+	state: mac.State
+	defer mac.callback_scratch_destroy(&state.callback_scratch)
+	state.applications = make(map[i32]mac.Application)
+	defer delete(state.applications)
+	app := mac.cf_string("known app"); defer mac.CFRelease(app)
+	state.applications[7] = {
+		element = app,
+	}
+	notice := mac.cf_string("AXApplicationActivated"); defer mac.CFRelease(notice)
+	mac.observer_callback(nil, app, notice, &state)
+	testing.expect(t, !state.dirty)
+	testing.expect(t, state.apps_dirty)
+	other := mac.cf_string("new app"); defer mac.CFRelease(other)
+	mac.observer_callback(nil, other, notice, &state)
+	testing.expect(t, state.dirty)
+}
+@(test)
+tab_focus_shows_the_window_before_accessibility :: proc(t: ^testing.T) {
+	m: mac.Manager; r: Recorder
+	niri_fixture(&m, &r)
+	defer mac.manager_destroy(&m); defer delete(r.actions)
+	niri_open(&m, 2)
+	mac.execute(&m, {"window", "1", "--stack", "2"})
+	mac.execute(&m, {"window", "1", "--column-display", "tabbed"})
+	mac.execute(&m, {"window", "1", "--focus"})
+	clear(&r.actions)
+	r.calls = 0
+	testing.expect(t, !mac.execute(&m, {"window", "2", "--focus"}).failed)
+	order_at, focus_at := -1, -1
+	for a, i in r.actions {
+		if a.kind == .Order && a.window == 2 && order_at < 0 {
+			order_at = i
+		}
+		if a.kind == .Focus && a.window == 2 && focus_at < 0 {
+			focus_at = i
+		}
+	}
+	testing.expect(t, order_at >= 0 && focus_at > order_at)
+	testing.expect_value(t, r.actions[order_at].relative, u32(1))
+	testing.expect_value(t, m.focused, u32(2))
+	clear(&r.actions)
+	r.calls = 0
+	r.fail_at = 2
+	testing.expect(t, mac.execute(&m, {"window", "1", "--focus"}).failed)
+	testing.expect_value(t, m.focused, u32(2))
+	if !testing.expect_value(t, len(r.actions), 2) {
+		return
+	}
+	testing.expect_value(t, r.actions[0].kind, mac.Action_Kind.Order)
+	testing.expect_value(t, r.actions[0].window, u32(1))
+	testing.expect_value(t, r.actions[0].relative, u32(2))
+	testing.expect_value(t, r.actions[1].kind, mac.Action_Kind.Order)
+	testing.expect_value(t, r.actions[1].window, u32(2))
+}
+
+tab_highlight_note :: proc(user: rawptr) {
+	r := (^Recorder)(user)
+	r.presented += 1
+	r.present_saw_focus = false
+	r.present_saw_order = false
+	for a in r.actions {
+		if a.kind == .Focus {
+			r.present_saw_focus = true
+		}
+		if a.kind == .Order && a.window == 2 && a.relative == 1 {
+			r.present_saw_order = true
+		}
+	}
+}
+
+@(test)
+tab_highlight_is_painted_before_accessibility_focus :: proc(t: ^testing.T) {
+	m: mac.Manager; r: Recorder
+	niri_fixture(&m, &r)
+	defer mac.manager_destroy(&m); defer delete(r.actions)
+	niri_open(&m, 2)
+	mac.execute(&m, {"window", "1", "--stack", "2"})
+	mac.execute(&m, {"window", "1", "--column-display", "tabbed"})
+	mac.execute(&m, {"window", "1", "--focus"})
+	clear(&r.actions)
+	r.calls = 0
+	m.focus_presented = tab_highlight_note
+	testing.expect(t, !mac.execute(&m, {"window", "2", "--focus"}).failed)
+	testing.expect_value(t, r.presented, 1)
+	testing.expect(t, r.present_saw_order)
+	testing.expect(t, !r.present_saw_focus)
+	testing.expect_value(t, m.focused, u32(2))
+}
+
+Tab_Burst :: struct {
+	steps: [8]u32,
+	count: int,
+	index: int,
+}
+
+tab_burst_create :: proc(_: ^mac.State, plan: mac.Feedback_Plan) -> (mac.Owned_Surface, string) {
+	return {id = 100 + plan.window, frame = plan.frame}, ""
+}
+
+tab_burst_destroy :: proc(_: ^mac.State, _: mac.Owned_Surface) {}
+
+tab_burst_update :: proc(_: ^mac.State, _: mac.Owned_Surface, _: mac.Rect) -> string {
+	return ""
+}
+
+tab_burst_drain :: proc(state: ^mac.State) {
+	burst := (^Tab_Burst)(state.event_user)
+	if burst.index >= burst.count {
+		return
+	}
+	id := burst.steps[burst.index]
+	burst.index += 1
+	if id == 0 {
+		return
+	}
+	generation: u64
+	for i in 0 ..< state.tab_indicator.count {
+		tab := state.tab_indicator.tabs[i]
+		if tab.window == id {
+			generation = tab.generation
+			break
+		}
+	}
+	state.mouse.tab_pending = id
+	state.mouse.tab_pending_generation = generation
+}
+
+tab_burst_prepare :: proc(state: ^mac.State, actions: ^Recorder, burst: ^Tab_Burst) {
+	niri_fixture(&state.manager, actions)
+	state.event_user = burst
+	state.feedback_backend = {
+		create  = tab_burst_create,
+		destroy = tab_burst_destroy,
+		update  = tab_burst_update,
+	}
+	niri_open(&state.manager, 2)
+	mac.execute(&state.manager, {"window", "1", "--stack", "2"})
+	mac.execute(&state.manager, {"window", "1", "--column-display", "tabbed"})
+	mac.execute(&state.manager, {"window", "1", "--focus"})
+	mac.tab_indicator_tick(state, {100, 50, 400, 600}, 1)
+	clear(&actions.actions)
+	actions.calls = 0
+	state.run_loop_drain = tab_burst_drain
+}
+
+tab_burst_focus_count :: proc(actions: []mac.Action, kind: mac.Action_Kind, window: u32) -> int {
+	n := 0
+	for a in actions {
+		if a.kind == kind && a.window == window {
+			n += 1
+		}
+	}
+	return n
+}
+
+@(test)
+fast_tab_clicks_focus_only_the_last :: proc(t: ^testing.T) {
+	state: mac.State; actions: Recorder; burst: Tab_Burst
+	defer mac.manager_destroy(&state.manager); defer delete(actions.actions)
+	tab_burst_prepare(&state, &actions, &burst)
+	defer mac.feedback_stop(&state)
+	// First click is already pending. The drain then delivers tab 1, then tab 2.
+	state.mouse.tab_pending = 2
+	state.mouse.tab_pending_generation = state.manager.windows[2].generation
+	burst.steps[0] = 1
+	burst.steps[1] = 2
+	burst.count = 2
+	mac.mouse_tick(&state, false)
+	testing.expect_value(t, state.manager.focused, u32(2))
+	testing.expect_value(t, tab_burst_focus_count(actions.actions[:], .Order, 1), 0)
+	testing.expect_value(t, tab_burst_focus_count(actions.actions[:], .Focus, 1), 0)
+	testing.expect(t, tab_burst_focus_count(actions.actions[:], .Order, 2) >= 1)
+	testing.expect_value(t, tab_burst_focus_count(actions.actions[:], .Focus, 2), 1)
+}
+
+@(test)
+tab_click_during_focus_keeps_only_the_newer_tab :: proc(t: ^testing.T) {
+	state: mac.State; actions: Recorder; burst: Tab_Burst
+	defer mac.manager_destroy(&state.manager); defer delete(actions.actions)
+	tab_burst_prepare(&state, &actions, &burst)
+	defer mac.feedback_stop(&state)
+	// Two empty drains let the in-flight focus of 2 start. The next drain is
+	// the click that arrived while that focus blocked.
+	state.mouse.tab_pending = 2
+	state.mouse.tab_pending_generation = state.manager.windows[2].generation
+	burst.steps[2] = 1
+	burst.count = 3
+	mac.mouse_tick(&state, false)
+	testing.expect_value(t, state.manager.focused, u32(1))
+	testing.expect_value(t, tab_burst_focus_count(actions.actions[:], .Focus, 2), 1)
+	testing.expect_value(t, tab_burst_focus_count(actions.actions[:], .Focus, 1), 1)
+	focus_2, focus_1 := -1, -1
+	for a, i in actions.actions {
+		if a.kind == .Focus && a.window == 2 && focus_2 < 0 {
+			focus_2 = i
+		}
+		if a.kind == .Focus && a.window == 1 && focus_1 < 0 {
+			focus_1 = i
+		}
+	}
+	testing.expect(t, focus_2 >= 0 && focus_1 > focus_2)
+}
+
+@(test)
+fast_tab_clicks_back_to_the_visible_tab_do_not_order :: proc(t: ^testing.T) {
+	state: mac.State; actions: Recorder; burst: Tab_Burst
+	defer mac.manager_destroy(&state.manager); defer delete(actions.actions)
+	tab_burst_prepare(&state, &actions, &burst)
+	defer mac.feedback_stop(&state)
+	state.mouse.tab_pending = 2
+	state.mouse.tab_pending_generation = state.manager.windows[2].generation
+	burst.steps[0] = 1
+	burst.count = 1
+	mac.mouse_tick(&state, false)
+	testing.expect_value(t, state.manager.focused, u32(1))
+	testing.expect_value(t, tab_burst_focus_count(actions.actions[:], .Order, 1), 0)
+	testing.expect_value(t, tab_burst_focus_count(actions.actions[:], .Order, 2), 0)
+	testing.expect_value(t, tab_burst_focus_count(actions.actions[:], .Focus, 1), 0)
+	testing.expect_value(t, tab_burst_focus_count(actions.actions[:], .Focus, 2), 0)
+}
+
 @(test)
 tab_indicator_surfaces_follow_geometry_and_focus_clicks :: proc(t: ^testing.T) {
 	state: mac.State; actions: Recorder; r: Animation_Recorder
@@ -309,7 +621,13 @@ focus_ring_reorders_after_opening_and_same_window_focus_without_idle_work :: pro
 	defer mac.manager_destroy(&state.manager); defer delete(actions.actions)
 	defer mac.callback_scratch_destroy(&state.callback_scratch)
 	state.event_user = &r
-	state.feedback_backend = {feedback_create, feedback_destroy, feedback_update, feedback_reorder}
+	state.feedback_backend = {
+		feedback_create,
+		feedback_destroy,
+		feedback_update,
+		feedback_reorder,
+		nil,
+	}
 	defer mac.feedback_stop(&state)
 	testing.expect_value(t, mac.flush(&state.manager, state.manager.spaces[0]), "")
 	w := state.manager.windows[state.manager.focused]
@@ -344,7 +662,13 @@ focus_ring_order_failure_releases_surfaces_and_bounds_retries :: proc(t: ^testin
 	fixture(&state.manager, &actions)
 	defer mac.manager_destroy(&state.manager); defer delete(actions.actions)
 	state.event_user = &r
-	state.feedback_backend = {feedback_create, feedback_destroy, feedback_update, feedback_reorder}
+	state.feedback_backend = {
+		feedback_create,
+		feedback_destroy,
+		feedback_update,
+		feedback_reorder,
+		nil,
+	}
 	defer mac.feedback_stop(&state)
 	testing.expect_value(t, mac.flush(&state.manager, state.manager.spaces[0]), "")
 	mac.focus_ring_tick(&state)

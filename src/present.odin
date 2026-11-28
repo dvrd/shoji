@@ -26,6 +26,7 @@ Feedback_Backend :: struct {
 	destroy: proc(state: ^State, surface: Owned_Surface),
 	update:  proc(state: ^State, surface: Owned_Surface, frame: Rect) -> string,
 	reorder: proc(state: ^State, owner: u32, surfaces: []Owned_Surface) -> string,
+	repaint: proc(state: ^State, surface: Owned_Surface, plan: Feedback_Plan) -> string,
 }
 
 Focus_Ring :: struct {
@@ -105,13 +106,19 @@ tab_indicator_tick :: proc(state: ^State, frame: Rect, relative: u32, at_rest :=
 		}
 		if plan != bar.plan {
 			indicator.order_dirty = true
-			if feedback_hold_origin(state, bar, plan) {
+			if bar.plan.color == plan.color && feedback_hold_origin(state, bar, plan) {
 				continue
 			}
-			// A new owner window only needs the reorder below; only a color
-			// change redraws. The replacement exists before the old bar goes, so
-			// a tab switch or a new tab never shows a gap in the bar.
-			if bar.surface.id != 0 && bar.plan.color == plan.color && backend.update != nil {
+			// Focus changes repaint the existing backing instead of allocating
+			// two WindowServer windows before the highlight can change.
+			if bar.surface.id != 0 && bar.plan.color != plan.color && backend.repaint != nil {
+				if err := backend.repaint(state, bar.surface, plan); err != "" {
+					fmt.eprintln("shoji: tab indicator:", err)
+					continue
+				}
+			} else if bar.surface.id != 0 &&
+			   bar.plan.color == plan.color &&
+			   backend.update != nil {
 				if err := backend.update(state, bar.surface, plan.frame); err != "" {
 					backend.destroy(state, bar.surface); bar.surface = {}
 					fmt.eprintln("shoji: tab indicator:", err)
@@ -616,6 +623,7 @@ foreign feedback_cg {
 	CGContextSaveGState :: proc(ctx: Ref) ---
 	CGContextRestoreGState :: proc(ctx: Ref) ---
 	CGContextGetCTM :: proc(ctx: Ref) -> Animation_Transform ---
+	CGContextGetClipBoundingBox :: proc(ctx: Ref) -> Rect ---
 	CGContextTranslateCTM :: proc(ctx: Ref, x, y: f64) ---
 	CGContextScaleCTM :: proc(ctx: Ref, x, y: f64) ---
 	CGContextBeginPath :: proc(ctx: Ref) ---
@@ -680,10 +688,14 @@ native_feedback_paint :: proc(ctx: Ref, plan: Feedback_Plan) {
 		255,
 		f64(plan.color >> 24) /
 		255
-	// WindowServer rounds a fractional surface out to whole pixels; the
-	// uncovered last column stayed white at the end of each tab segment.
+	// Native bounds round both origin and far edge outwards. ceil(size)
+	// alone can miss a row/column when the origin is fractional too.
+	backing := CGContextGetClipBoundingBox(ctx)
+	CGContextClearRect(ctx, backing)
 	frame := Rect{0, 0, math.ceil(plan.frame.w), math.ceil(plan.frame.h)}
-	CGContextClearRect(ctx, frame)
+	if plan.solid && plan.corner == .None {
+		frame = backing
+	}
 	CGContextSetRGBFillColor(ctx, r, g, b, plan.solid ? a : a * 0.25)
 	if plan.corner != .None {
 		// Clip a quarter annulus to this small corner surface. The center stays
@@ -709,11 +721,28 @@ native_feedback_paint :: proc(ctx: Ref, plan: Feedback_Plan) {
 	CGContextFlush(ctx)
 }
 
+native_feedback_repaint :: proc(
+	state: ^State,
+	surface: Owned_Surface,
+	plan: Feedback_Plan,
+) -> string {
+	// Paint in backing coordinates; the surface may currently be stretched.
+	paint := plan; paint.frame = surface.frame
+	native_feedback_paint(surface.ctx, paint)
+	return surface_update(state, surface, plan.frame)
+}
+
 feedback_backend :: proc(state: ^State) -> Feedback_Backend {
 	if state.feedback_backend.create != nil {
 		return state.feedback_backend
 	}
-	return {native_feedback_create, surface_destroy, surface_update, native_focus_ring_reorder}
+	return {
+		native_feedback_create,
+		surface_destroy,
+		surface_update,
+		native_focus_ring_reorder,
+		native_feedback_repaint,
+	}
 }
 
 feedback_sync :: proc(state: ^State, plans: map[u32]Feedback_Plan) {

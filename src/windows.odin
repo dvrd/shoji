@@ -230,11 +230,45 @@ window_command_one :: proc(m: ^Manager, args: []string) -> Response {
 		case "--deminimize":
 			kind = .Deminimize
 		}
-		if err := perform(m, Action{kind = kind, window = w.id}); err != "" {
+		// Already the visible tab. Skip Accessibility so a newer click can run.
+		previous := u32(0)
+		if n != nil {
+			previous = n.order[0]
+		}
+		if kind == .Focus && w.id == m.focused && n != nil && n.column_tabbed && previous == w.id {
+			return success()
+		}
+		// Place the tab directly above the one on screen, then paint the
+		// highlight. Accessibility focus is what lags, and it lags more as
+		// more tabs sit between the two.
+		tab_switch :=
+			kind == .Focus && n != nil && n.column_tabbed && n.count > 1 && previous != w.id
+		raised := false
+		if tab_switch {
+			if perform(m, {kind = .Order, window = w.id, value = 1, relative = previous}) == "" {
+				raised = true
+				focus_window(m, w.id)
+				n.column_raised = w.id
+				if m.focus_presented != nil {
+					m.focus_presented(m.backend_user)
+				}
+			}
+		}
+		if err := perform(m, Action{kind = kind, window = w.id, flag = raised}); err != "" {
+			if raised {
+				focus_window(m, previous)
+				n.column_raised = previous
+				_ = perform(m, {kind = .Order, window = previous, value = 1})
+				if m.focus_presented != nil {
+					m.focus_presented(m.backend_user)
+				}
+			}
 			return failure(err)
 		}
 		if kind == .Focus {
-			focus_window(m, w.id)
+			if !tab_switch || !raised {
+				focus_window(m, w.id)
+			}
 			if s != nil && s.view.layout == .Scroll {
 				s.view.scroll.reveal = true; if err := flush(m, s); err != "" {
 					return failure(err)

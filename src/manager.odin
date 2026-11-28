@@ -246,6 +246,9 @@ Manager :: struct {
 	},
 	backend:                                                      Backend,
 	backend_user:                                                 rawptr,
+	// Live session paints the tab highlight after the window is ordered and
+	// before Accessibility focus. Tests leave this nil.
+	focus_presented:                                              proc(user: rawptr),
 	// Frame-atomic position batch through the WindowServer gate (C1). Called with backend_user;
 	// true only when every move was applied. Nil → per-window frames.
 	layout_batch:                                                 Layout_Batch,

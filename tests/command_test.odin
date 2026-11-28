@@ -6,10 +6,13 @@ import "core:encoding/json"
 import "core:testing"
 
 Recorder :: struct {
-	actions: [dynamic]e.Action,
-	fail:    bool,
-	fail_at: int,
-	calls:   int,
+	actions:           [dynamic]e.Action,
+	fail:              bool,
+	fail_at:           int,
+	calls:             int,
+	presented:         int,
+	present_saw_focus: bool,
+	present_saw_order: bool,
 }
 
 @(test)

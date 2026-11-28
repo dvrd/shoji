@@ -297,6 +297,9 @@ State :: struct {
 	// WindowServer gate (C4). Opt-in; never required by native paths.
 	ws:                    Ws_Adapter,
 	mouse:                 Mouse_State,
+	// Live session only. Tests leave this nil. A burst of tab clicks collapses
+	// into tab_pending before focus.
+	run_loop_drain:        proc(state: ^State),
 	stack_touch:           Stack_Touch_State,
 	manager:               Manager,
 	windows:               map[u32]Ref,
@@ -338,8 +341,11 @@ observer_callback :: proc "c" (observer, element, notification: Ref, user: rawpt
 	// Our own frame writes echo back as AXMoved/AXResized, and terminals
 	// retitle on every redraw. A known window is re-read alone; a full
 	// rescan of ~90 applications took 60-260 ms on the main loop.
+	// Focusing a tracked tab is the same kind of echo: the app is already
+	// known, and collecting it while it paints is the tab-switch stall.
 	known: u32
-	if name == "AXMoved" || name == "AXResized" || name == "AXTitleChanged" {
+	geometry := name == "AXMoved" || name == "AXResized" || name == "AXTitleChanged"
+	if (geometry || name == "AXFocusedWindowChanged") && element != nil {
 		for id, ref in state.windows {
 			if ref != nil && CFEqual(ref, element) {
 				known = id
@@ -347,9 +353,20 @@ observer_callback :: proc "c" (observer, element, notification: Ref, user: rawpt
 			}
 		}
 	}
-	if known != 0 && state.manager.windows[known] != nil {
+	known_app := false
+	if (name == "AXApplicationActivated" || name == "AXApplicationDeactivated") && element != nil {
+		for _, app in state.applications {
+			if app.element != nil && CFEqual(app.element, element) {
+				known_app = true
+				break
+			}
+		}
+	}
+	tracked_focus :=
+		name == "AXFocusedWindowChanged" && known != 0 && state.manager.windows[known] != nil
+	if geometry && known != 0 && state.manager.windows[known] != nil {
 		state.window_dirty[known] = true
-	} else {
+	} else if !tracked_focus && !known_app {
 		state.dirty = true
 	}
 	if (name == "AXMoved" || name == "AXResized") && state.focus_ring.owner != 0 {
@@ -363,6 +380,24 @@ observer_callback :: proc "c" (observer, element, notification: Ref, user: rawpt
 		state.focus_ring.order_dirty = true
 		state.tab_indicator.order_dirty = true
 		focus_ring_prune_unordered(state)
+		// A window notification already names a tracked focus target. App
+		// notifications name the application, so query its focused window.
+		focused: u32
+		if name == "AXFocusedWindowChanged" && element != nil {
+			for id, ref in state.windows {
+				if ref != nil && CFEqual(ref, element) {
+					focused = id; break
+				}
+			}
+		}
+		if w := state.manager.windows[focused];
+		   w != nil &&
+		   w.opening.phase == .Admitted &&
+		   (state.connection == 0 || native_focus_verified(state, w.pid, focused)) {
+			refresh_set_focus(state, focused)
+		} else if state.connection != 0 {
+			refresh_focus(state)
+		}
 	}
 	if strings.has_prefix(name, "AXApplication") {
 		state.apps_dirty = true
@@ -536,6 +571,7 @@ perform_native :: proc(user: rawptr, action: Action) -> string {
 		}
 	}
 	element := state.windows[action.window]
+	tracked_focus := false
 	if action.kind >= .Space_Focus ||
 	   action.kind == .Focus_Without_Raise ||
 	   action.kind == .Space ||
@@ -598,45 +634,67 @@ perform_native :: proc(user: rawptr, action: Action) -> string {
 			)
 		}
 		receipt_generation, watching := ws_watch(&state.ws, w.id)
-		if app == nil || !intrinsics.objc_send(bool, app, "activateWithOptions:", uint(2)) {
+		// Same-app tab switches are already frontmost. Activation waits on
+		// the app's main thread and is what makes the next tab feel unloaded.
+		front_pid: i32
+		if front := intrinsics.objc_send(^objc.Object, workspace(), "frontmostApplication");
+		   front != nil {
+			front_pid = intrinsics.objc_send(i32, front, "processIdentifier")
+		}
+		if front_pid != w.pid &&
+		   (app == nil || !intrinsics.objc_send(bool, app, "activateWithOptions:", uint(2))) {
 			if watching {
 				ws_watch(&state.ws, 0)
 			}
 			return "could not activate application"
 		}
-		set_attribute(element, "AXMain", n.kCFBooleanTrue)
-		raise := cf_string("AXRaise")
-		defer CFRelease(raise)
-		code := AXUIElementPerformAction(element, raise)
-		ordered := false
-		if watching {
-			receipt, _ := ws_receipt(&state.ws, receipt_generation)
-			ordered = receipt == .Fired
-			if !ordered && code != 0 {
-				// AXRaise reported an error: the receipt decides, briefly.
-				ordered = ws_receipt_wait(&state.ws, receipt_generation, 50 * time.Millisecond)
-			}
-			if ordered || code != 0 {
+		// The tab is already the front window. AXRaise asks the app to walk
+		// its window list and is the gap before the highlight can follow.
+		if action.flag &&
+		   set_attribute(element, "AXMain", n.kCFBooleanTrue) == 0 &&
+		   set_attribute(element, "AXFocused", n.kCFBooleanTrue) == 0 {
+			if watching {
 				ws_watch(&state.ws, 0)
-				motion_trace_record(
-					&state.manager.motion_trace,
-					{
-						kind = ordered ? "ws-focus-receipt-fired" : "ws-focus-receipt-timeout",
-						window = w.id,
-						value = f64(code),
-					},
-				)
-			} else {
-				// The app orders the window in after AXRaise returns; resolve
-				// the receipt on later loop ticks instead of blocking here.
-				ws_focus_pending(&state.ws, receipt_generation, w.id, time.now())
 			}
-		}
-		if !ordered {
-			if err := focus_raise_result(code, w.pid, w.id, state, native_focus_verified);
-			   err != "" {
-				return err
+			tracked_focus = true
+		} else {
+			set_attribute(element, "AXMain", n.kCFBooleanTrue)
+			raise := cf_string("AXRaise")
+			defer CFRelease(raise)
+			code := AXUIElementPerformAction(element, raise)
+			ordered := false
+			if watching {
+				receipt, _ := ws_receipt(&state.ws, receipt_generation)
+				ordered = receipt == .Fired
+				if !ordered && code != 0 {
+					// AXRaise reported an error: the receipt decides, briefly.
+					ordered = ws_receipt_wait(&state.ws, receipt_generation, 50 * time.Millisecond)
+				}
+				if ordered || code != 0 {
+					ws_watch(&state.ws, 0)
+					motion_trace_record(
+						&state.manager.motion_trace,
+						{
+							kind = ordered ? "ws-focus-receipt-fired" : "ws-focus-receipt-timeout",
+							window = w.id,
+							value = f64(code),
+						},
+					)
+				} else {
+					// The app orders the window in after AXRaise returns; resolve
+					// the receipt on later loop ticks instead of blocking here.
+					ws_focus_pending(&state.ws, receipt_generation, w.id, time.now())
+				}
 			}
+			if !ordered {
+				if err := focus_raise_result(code, w.pid, w.id, state, native_focus_verified);
+				   err != "" {
+					return err
+				}
+			}
+			// The window is already tracked. A full collect here re-reads every
+			// app, including the one that just started painting this tab.
+			tracked_focus = element != nil
 		}
 	case .Close:
 		button := attribute(element, "AXCloseButton")
@@ -670,7 +728,9 @@ perform_native :: proc(user: rawptr, action: Action) -> string {
 	case:
 		return "unsupported macOS operation"
 	}
-	state.dirty = true
+	if !tracked_focus {
+		state.dirty = true
+	}
 	focus_ring_note_action(state, action)
 	return ""
 }

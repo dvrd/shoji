@@ -305,6 +305,28 @@ screen_capture_guide_tick :: proc() {
 	_ = posix.waitpid(pid, &status, {})
 }
 
+// The tab window is already ordered. Paint its highlight before Accessibility
+// focus returns, or the bar stays on the previous tab until that call ends.
+tab_focus_present :: proc(user: rawptr) {
+	if user == nil {
+		return
+	}
+	focus_ring_tick((^State)(user))
+}
+
+// HandledSource is 4. A zero timeout returns once the queue is empty.
+// The cap stops a source that stays ready from holding the frame.
+session_run_loop_drain :: proc(state: ^State) {
+	if state == nil {
+		return
+	}
+	for _ in 0 ..< 32 {
+		if CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, true) != 4 {
+			return
+		}
+	}
+}
+
 run :: proc(config_path: string, payload_path: string = "", validation_pid: i32 = 0) -> int {
 	pool := pool_push(); defer pool_pop(pool)
 	reload: Addition_Reload
@@ -445,6 +467,8 @@ run :: proc(config_path: string, payload_path: string = "", validation_pid: i32 
 	mem.dynamic_arena_init(&scratch)
 	defer mem.dynamic_arena_destroy(&scratch)
 	loop_body_began: time.Tick
+	state.run_loop_drain = session_run_loop_drain
+	state.manager.focus_presented = tab_focus_present
 	for sync.atomic_load(&stop_requested) == 0 {
 		defer scratch_reset(&scratch)
 		pool := pool_push(); defer pool_pop(pool)
@@ -1126,13 +1150,9 @@ refresh_set_focus :: proc(state: ^State, id: u32) {
 	}
 }
 
-refresh_effects :: proc(state: ^State) {
+// Focus notifications use this before the full application/window sweep.
+refresh_focus :: proc(state: ^State) {
 	m := &state.manager
-	if !state.read_only {
-		if err := reconcile_window_memberships(m); err != "" {
-			fmt.eprintln("shoji:", err)
-		}
-	}
 	front := intrinsics.objc_send(^objc.Object, workspace(), "frontmostApplication")
 	pid := intrinsics.objc_send(i32, front, "processIdentifier")
 	if app, ok := state.applications[pid]; ok {
@@ -1153,6 +1173,16 @@ refresh_effects :: proc(state: ^State) {
 			refresh_set_focus(state, id)
 		}
 	}
+}
+
+refresh_effects :: proc(state: ^State) {
+	m := &state.manager
+	if !state.read_only {
+		if err := reconcile_window_memberships(m); err != "" {
+			fmt.eprintln("shoji:", err)
+		}
+	}
+	refresh_focus(state)
 	if !state.read_only && m.window_opacity {
 		if err := apply_window_opacity(m); err != "" {
 			fmt.eprintln("shoji: opacity:", err)
