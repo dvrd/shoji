@@ -1,13 +1,13 @@
 package tests
 
 import e "../src"
-import "core:testing"
 import layout "../src/layout"
+import "core:testing"
 
 @(test)
 space_override_keys_outlive_the_ipc_request_buffer :: proc(t: ^testing.T) {
-	m: e.Manager;r: Recorder;fixture(&m, &r)
-	defer e.manager_destroy(&m);defer delete(r.actions)
+	m: e.Manager; r: Recorder; fixture(&m, &r)
+	defer e.manager_destroy(&m); defer delete(r.actions)
 	setting := make([]byte, len("window_gap"))
 	defer delete(setting)
 	copy(setting, "window_gap")
@@ -20,11 +20,11 @@ space_override_keys_outlive_the_ipc_request_buffer :: proc(t: ^testing.T) {
 
 @(test)
 windowed_fullscreen_restores_frame_and_respects_backend_failures :: proc(t: ^testing.T) {
-	m: e.Manager;r: Recorder;fixture(&m, &r)
-	defer e.manager_destroy(&m);defer delete(r.actions)
+	m: e.Manager; r: Recorder; fixture(&m, &r)
+	defer e.manager_destroy(&m); defer delete(r.actions)
 	s := e.space_by_id(&m, 100)
 	testing.expect_value(t, e.flush(&m, s), "")
-	w := m.windows[1];previous := w.frame
+	w := m.windows[1]; previous := w.frame
 	testing.expect(
 		t,
 		!e.window_command(&m, []string{"1", "--toggle", "windowed-fullscreen"}).failed,
@@ -51,8 +51,8 @@ windowed_fullscreen_restores_frame_and_respects_backend_failures :: proc(t: ^tes
 
 @(test)
 automatic_layers_preserve_manual_overrides_and_reset_with_auto :: proc(t: ^testing.T) {
-	m: e.Manager;r: Recorder;fixture(&m, &r)
-	defer e.manager_destroy(&m);defer delete(r.actions)
+	m: e.Manager; r: Recorder; fixture(&m, &r)
+	defer e.manager_destroy(&m); defer delete(r.actions)
 	testing.expect(t, !e.window_command(&m, []string{"1", "--sub-layer", "above"}).failed)
 	testing.expect_value(t, e.apply_window_layers(&m), "")
 	testing.expect_value(t, m.windows[1].layer, "above")
@@ -67,8 +67,8 @@ automatic_layers_preserve_manual_overrides_and_reset_with_auto :: proc(t: ^testi
 
 @(test)
 external_bar_preserves_screen_bounds_and_space_padding :: proc(t: ^testing.T) {
-	m: e.Manager;r: Recorder;fixture(&m, &r)
-	defer e.manager_destroy(&m);defer delete(r.actions)
+	m: e.Manager; r: Recorder; fixture(&m, &r)
+	defer e.manager_destroy(&m); defer delete(r.actions)
 	m.main_display = 10
 	s := e.space_by_id(&m, 100)
 	s.view.padding.top = 5
@@ -90,8 +90,8 @@ external_bar_preserves_screen_bounds_and_space_padding :: proc(t: ^testing.T) {
 
 @(test)
 display_order_and_window_origin_use_configured_displays :: proc(t: ^testing.T) {
-	m: e.Manager;r: Recorder;fixture(&m, &r)
-	defer e.manager_destroy(&m);defer delete(r.actions)
+	m: e.Manager; r: Recorder; fixture(&m, &r)
+	defer e.manager_destroy(&m); defer delete(r.actions)
 	m.displays[0].native_index = 1
 	append(
 		&m.displays,
@@ -132,8 +132,8 @@ display_order_and_window_origin_use_configured_displays :: proc(t: ^testing.T) {
 
 @(test)
 shadow_mode_tracks_managed_and_floating_windows :: proc(t: ^testing.T) {
-	m: e.Manager;r: Recorder;fixture(&m, &r)
-	defer e.manager_destroy(&m);defer delete(r.actions)
+	m: e.Manager; r: Recorder; fixture(&m, &r)
+	defer e.manager_destroy(&m); defer delete(r.actions)
 	m.windows[2].floating = true
 	testing.expect(t, !e.config(&m, []string{"window_shadow", "float"}).failed)
 	testing.expect(t, !m.windows[1].shadow && m.windows[2].shadow)
@@ -146,10 +146,10 @@ shadow_mode_tracks_managed_and_floating_windows :: proc(t: ^testing.T) {
 
 @(test)
 zoom_persistence_survives_tree_rebuilds_and_cleans_references :: proc(t: ^testing.T) {
-	m: e.Manager;r: Recorder;fixture(&m, &r)
-	defer e.manager_destroy(&m);defer delete(r.actions)
+	m: e.Manager; r: Recorder; fixture(&m, &r)
+	defer e.manager_destroy(&m); defer delete(r.actions)
 	s := e.space_by_id(&m, 100)
-	n := layout.find(s.view.root, 1);n.zoom = s.view.root
+	n := layout.find(s.view.root, 1); n.zoom = s.view.root
 	e.add_window(
 		&m,
 		e.Window{id = 3, space = 100, role = "AXWindow", subrole = "AXStandardWindow"},

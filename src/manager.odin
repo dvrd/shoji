@@ -308,7 +308,10 @@ Manager :: struct {
 	health_notify_test:                                           proc(user: rawptr) -> Response,
 	// Daemon-only: tells the user why a command did less than asked. Nil
 	// elsewhere (tests record it through their own hook).
-	health_notice:                                                proc(user: rawptr, title, body: string),
+	health_notice:                                                proc(
+		user: rawptr,
+		title, body: string,
+	),
 	// Daemon-only `config windowserver_gate [on|off]`; "" queries. Nil elsewhere.
 	ws_gate_control:                                              proc(
 		user: rawptr,
@@ -1020,7 +1023,11 @@ resize_fade_send :: proc(m: ^Manager, w: ^Window, visible: bool) -> string {
 	}
 	return m.scale_present(
 		m.backend_user,
-		dock.Present_Request{window = w.id, mask = dock.PRESENT_ALPHA, alpha = visible ? alpha : 0},
+		dock.Present_Request {
+			window = w.id,
+			mask = dock.PRESENT_ALPHA,
+			alpha = visible ? alpha : 0,
+		},
 	)
 }
 
@@ -1035,16 +1042,16 @@ resize_fade_tick :: proc(m: ^Manager) {
 		}
 		reveal := m.scroll_time - w.resize_settled_at >= 1
 		if s := space_by_id(m, w.space); s != nil {
-			if n := layout.find(s.view.root, w.id); n == nil || !n.column_tabbed || n.order[0] == w.id {
+			if n := layout.find(s.view.root, w.id);
+			   n == nil || !n.column_tabbed || n.order[0] == w.id {
 				reveal = true
 			}
 		} else {
 			reveal = true
 		}
 		if !reveal && m.window_bounds != nil {
-			if b, ok := m.window_bounds(m.backend_user, w.id); ok &&
-			   math.abs(b.w - w.frame.w) < 2 &&
-			   math.abs(b.h - w.frame.h) < 2 {
+			if b, ok := m.window_bounds(m.backend_user, w.id);
+			   ok && math.abs(b.w - w.frame.w) < 2 && math.abs(b.h - w.frame.h) < 2 {
 				reveal = true
 			}
 		}
@@ -1079,7 +1086,10 @@ resize_scale_abort :: proc(m: ^Manager, w: ^Window, err: string) -> Resize_Scale
 }
 
 resize_scale_step :: proc(m: ^Manager, s: ^Space, w: ^Window, visual: Rect) -> Resize_Scale {
-	if s.view.layout != .Scroll || !m.resize_scale || m.scale_present == nil || !w.scroll_frame.valid {
+	if s.view.layout != .Scroll ||
+	   !m.resize_scale ||
+	   m.scale_present == nil ||
+	   !w.scroll_frame.valid {
 		return .Normal
 	}
 	target := w.scroll_frame.target
@@ -1099,7 +1109,8 @@ resize_scale_step :: proc(m: ^Manager, s: ^Space, w: ^Window, visual: Rect) -> R
 	// and its one size write waits for Settle. Until then it keeps its old
 	// size, so it is made transparent rather than showing around a
 	// shrinking active tab.
-	if n := layout.find(s.view.root, w.id); w.concealed || (n != nil && n.column_tabbed && n.order[0] != w.id) {
+	if n := layout.find(s.view.root, w.id);
+	   w.concealed || (n != nil && n.column_tabbed && n.order[0] != w.id) {
 		if !w.concealed && !w.resize_faded {
 			err := resize_fade_send(m, w, false)
 			if err == "" {
@@ -1107,12 +1118,16 @@ resize_scale_step :: proc(m: ^Manager, s: ^Space, w: ^Window, visual: Rect) -> R
 			} else {
 				fmt.eprintln("shoji: resize: could not hide tab", w.id, err)
 			}
-			motion_trace_record(&m.motion_trace, {kind = "resize-fade", window = w.id, space = s.id})
+			motion_trace_record(
+				&m.motion_trace,
+				{kind = "resize-fade", window = w.id, space = s.id},
+			)
 		}
 		w.frame = visual
 		return .Hold
 	}
-	if math.abs(target.w - w.resize_request.w) > 1.5 || math.abs(target.h - w.resize_request.h) > 1.5 {
+	if math.abs(target.w - w.resize_request.w) > 1.5 ||
+	   math.abs(target.h - w.resize_request.h) > 1.5 {
 		request := Rect{visual.x, visual.y, target.w, target.h}
 		err: string
 		if m.resize_configure != nil {
@@ -1127,7 +1142,8 @@ resize_scale_step :: proc(m: ^Manager, s: ^Space, w: ^Window, visual: Rect) -> R
 	}
 	w.resize_basis = w.resize_request
 	if m.window_bounds != nil {
-		if bounds, ok := m.window_bounds(m.backend_user, w.id); ok && bounds.w >= 1 && bounds.h >= 1 {
+		if bounds, ok := m.window_bounds(m.backend_user, w.id);
+		   ok && bounds.w >= 1 && bounds.h >= 1 {
 			w.resize_basis = bounds
 		}
 	}

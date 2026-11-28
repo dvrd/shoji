@@ -1,13 +1,13 @@
 package tests
 
 import e "../src"
-import "core:testing"
 import layout "../src/layout"
+import "core:testing"
 
 @(test)
 scratchpad_labels_are_unique_and_toggle_without_focused_window :: proc(t: ^testing.T) {
-	m: e.Manager;r: Recorder;fixture(&m, &r)
-	defer e.manager_destroy(&m);defer delete(r.actions)
+	m: e.Manager; r: Recorder; fixture(&m, &r)
+	defer e.manager_destroy(&m); defer delete(r.actions)
 	testing.expect(t, !e.execute(&m, []string{"window", "1", "--scratchpad", "terminal"}).failed)
 	testing.expect(t, m.windows[1].floating)
 	testing.expect(t, layout.find(e.space_by_id(&m, 100).view.root, 1) == nil)
@@ -29,8 +29,8 @@ scratchpad_labels_are_unique_and_toggle_without_focused_window :: proc(t: ^testi
 
 @(test)
 scratchpad_show_moves_to_active_space_and_recovery_orders_all_windows :: proc(t: ^testing.T) {
-	m: e.Manager;r: Recorder;fixture(&m, &r)
-	defer e.manager_destroy(&m);defer delete(r.actions)
+	m: e.Manager; r: Recorder; fixture(&m, &r)
+	defer e.manager_destroy(&m); defer delete(r.actions)
 	testing.expect(t, !e.execute(&m, []string{"window", "1", "--scratchpad", "terminal"}).failed)
 	e.add_space(&m, 200, 10, 2, {0, 0, 1000, 800})
 	m.active_space = 200
@@ -41,8 +41,8 @@ scratchpad_show_moves_to_active_space_and_recovery_orders_all_windows :: proc(t:
 
 @(test)
 explicit_opacity_survives_focus_and_can_reset_to_automatic :: proc(t: ^testing.T) {
-	m: e.Manager;r: Recorder;fixture(&m, &r)
-	defer e.manager_destroy(&m);defer delete(r.actions)
+	m: e.Manager; r: Recorder; fixture(&m, &r)
+	defer e.manager_destroy(&m); defer delete(r.actions)
 	testing.expect(t, !e.execute(&m, []string{"window", "1", "--opacity", "0.4"}).failed)
 	testing.expect(t, !e.execute(&m, []string{"config", "normal_window_opacity", "0.8"}).failed)
 	testing.expect(t, !e.execute(&m, []string{"config", "window_opacity", "on"}).failed)

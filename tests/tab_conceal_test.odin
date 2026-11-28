@@ -13,8 +13,14 @@ conceals :: proc(r: ^Recorder) -> (on, off: [dynamic]u32) {
 	on = make([dynamic]u32, context.temp_allocator)
 	off = make([dynamic]u32, context.temp_allocator)
 	for a in r.actions {
-		if a.kind != .Conceal {continue}
-		if a.flag {append(&on, a.window)} else {append(&off, a.window)}
+		if a.kind != .Conceal {
+			continue
+		}
+		if a.flag {
+			append(&on, a.window)
+		} else {
+			append(&off, a.window)
+		}
 	}
 	return
 }
@@ -40,7 +46,11 @@ tab_order :: proc(m: ^mac.Manager, member: u32 = 1) -> []u32 {
 expect_hidden :: proc(t: ^testing.T, m: ^mac.Manager, hidden: ..u32) {
 	for id, w in m.windows {
 		want := false
-		for h in hidden {if h == id {want = true}}
+		for h in hidden {
+			if h == id {
+				want = true
+			}
+		}
 		testing.expectf(t, w.concealed == want, "window %d concealed=%v", id, w.concealed)
 	}
 }
@@ -63,9 +73,15 @@ tab_conceal_hides_tabs_beyond_the_active_and_standby :: proc(t: ^testing.T) {
 	expect_hidden(t, &m, 2)
 	first_reveal, first_conceal := -1, -1
 	for a, i in r.actions {
-		if a.kind != .Conceal {continue}
-		if !a.flag && first_reveal < 0 {first_reveal = i}
-		if a.flag && first_conceal < 0 {first_conceal = i}
+		if a.kind != .Conceal {
+			continue
+		}
+		if !a.flag && first_reveal < 0 {
+			first_reveal = i
+		}
+		if a.flag && first_conceal < 0 {
+			first_conceal = i
+		}
 	}
 	testing.expect(t, first_reveal >= 0 && first_reveal < first_conceal)
 	// A steady layout sends nothing more.
@@ -84,7 +100,9 @@ tab_conceal_drops_a_shadow_and_puts_it_back_on_reveal :: proc(t: ^testing.T) {
 	testing.expect(t, m.windows[3].concealed && m.windows[3].shadow && m.windows[3].shadow_held)
 	off := false
 	for a in r.actions {
-		if a.kind == .Shadow && a.window == 3 && !a.flag {off = true}
+		if a.kind == .Shadow && a.window == 3 && !a.flag {
+			off = true
+		}
 	}
 	testing.expect(t, off)
 	resize(&r.actions, 0)
@@ -92,7 +110,9 @@ tab_conceal_drops_a_shadow_and_puts_it_back_on_reveal :: proc(t: ^testing.T) {
 	testing.expect(t, !m.windows[3].concealed && m.windows[3].shadow && !m.windows[3].shadow_held)
 	on := false
 	for a in r.actions {
-		if a.kind == .Shadow && a.window == 3 && a.flag {on = true}
+		if a.kind == .Shadow && a.window == 3 && a.flag {
+			on = true
+		}
 	}
 	testing.expect(t, on)
 }
@@ -164,10 +184,16 @@ columns :: proc(m: ^mac.Manager) -> (ids: [dynamic][]u32, tabbed: [dynamic]bool)
 @(private = "file")
 expect_columns :: proc(t: ^testing.T, m: ^mac.Manager, want: [][]u32, want_tabbed: []bool) {
 	ids, tabbed := columns(m)
-	if !testing.expect_value(t, len(ids), len(want)) {return}
+	if !testing.expect_value(t, len(ids), len(want)) {
+		return
+	}
 	for c, i in want {
 		testing.expect_value(t, len(ids[i]), len(c))
-		for id, j in c {if j < len(ids[i]) {testing.expect_value(t, ids[i][j], id)}}
+		for id, j in c {
+			if j < len(ids[i]) {
+				testing.expect_value(t, ids[i][j], id)
+			}
+		}
 		testing.expect_value(t, tabbed[i], want_tabbed[i])
 	}
 }
@@ -186,7 +212,7 @@ tabbed_strip :: proc(m: ^mac.Manager, r: ^Recorder, top: bool) {
 conceal_journal_round_trips_and_rejects_bad_records :: proc(t: ^testing.T) {
 	path := fmt.tprintf("/tmp/shoji-test-concealed-round-%d.json", posix.getpid())
 	defer posix.unlink(strings.clone_to_cstring(path, context.temp_allocator))
-	entries := []dock.Conceal_Record{
+	entries := []dock.Conceal_Record {
 		{window = 1, owner = 2, client = 3},
 		{window = 4, owner = 5, client = 6},
 	}
@@ -198,7 +224,15 @@ conceal_journal_round_trips_and_rejects_bad_records :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(file.entries), 2)
 	testing.expect_value(t, file.entries[1].window, u32(4))
 	testing.expect(t, dock.conceal_journal_write(path, 0, entries) != "")
-	testing.expect(t, dock.conceal_journal_write(path, 1, []dock.Conceal_Record{{window = 1, owner = 2, client = 0}}) != "")
+	testing.expect(
+		t,
+		dock.conceal_journal_write(
+			path,
+			1,
+			[]dock.Conceal_Record{{window = 1, owner = 2, client = 0}},
+		) !=
+		"",
+	)
 	// The failed writes must leave the previous file intact.
 	again, _, found_again, err_again := dock.conceal_journal_read(path)
 	testing.expect(t, found_again && err_again == "")

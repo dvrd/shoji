@@ -4,29 +4,29 @@ package service
 // process and what the daemon knows about its features. Parsing and rendering
 // are pure so they can be tested; `--verbose` keeps the raw launchd dump.
 
+import health "../health"
+import ipc "../ipc"
 import "core:encoding/json"
 import "core:fmt"
 import "core:os"
 import "core:strings"
 import posix "core:sys/posix"
-import health "../health"
-import ipc "../ipc"
 
 STATUS_LABEL_WIDTH :: 9
 
 Launchd_Status :: struct {
-	state: string,
-	pid: string,
-	runs: string,
-	last_exit: string,
-	program: string,
-	config: string,
+	state:       string,
+	pid:         string,
+	runs:        string,
+	last_exit:   string,
+	program:     string,
+	config:      string,
 	stderr_path: string,
 }
 
 Status_Style :: struct {
 	color: bool,
-	home: string,
+	home:  string,
 }
 
 // Reads top-level `key = value` lines and the `-c` argument of the launchd
@@ -37,14 +37,22 @@ launchd_status_parse :: proc(text: string) -> Launchd_Status {
 	for line in strings.split_lines(text, context.temp_allocator) {
 		trimmed := strings.trim_space(line)
 		if in_arguments {
-			if trimmed == "}" {in_arguments = false; continue}
-			if want_config {s.config = trimmed}
+			if trimmed == "}" {
+				in_arguments = false; continue
+			}
+			if want_config {
+				s.config = trimmed
+			}
 			want_config = trimmed == "-c"
 			continue
 		}
-		if !strings.has_prefix(line, "\t") || strings.has_prefix(line, "\t\t") {continue}
+		if !strings.has_prefix(line, "\t") || strings.has_prefix(line, "\t\t") {
+			continue
+		}
 		at := strings.index(trimmed, " = ")
-		if at < 0 {continue}
+		if at < 0 {
+			continue
+		}
 		key, value := trimmed[:at], trimmed[at + 3:]
 		switch key {
 		case "state":
@@ -73,7 +81,9 @@ stdout_color :: proc() -> bool {
 }
 
 paint :: proc(style: Status_Style, code, text: string) -> string {
-	if !style.color {return text}
+	if !style.color {
+		return text
+	}
 	return fmt.tprintf("\x1b[%sm%s\x1b[0m", code, text)
 }
 
@@ -86,7 +96,9 @@ BOLD :: "1"
 // Shortens the home prefix and the app bundle's inner executable path.
 status_path :: proc(style: Status_Style, path: string) -> string {
 	p := path
-	if at := strings.index(p, ".app/Contents/MacOS/"); at >= 0 {p = p[:at + 4]}
+	if at := strings.index(p, ".app/Contents/MacOS/"); at >= 0 {
+		p = p[:at + 4]
+	}
 	if style.home != "" && strings.has_prefix(p, style.home) {
 		p = fmt.tprintf("~%s", p[len(style.home):])
 	}
@@ -107,8 +119,12 @@ status_render_header :: proc(b: ^strings.Builder, style: Status_Style, l: Launch
 	mark := paint(style, l.state == "running" ? GREEN : RED, fmt.tprintf("● %s", state))
 	fmt.sbprintf(b, "%s  %s", paint(style, BOLD, "Shoji"), mark)
 	facts := make([dynamic]string, context.temp_allocator)
-	if l.pid != "" {append(&facts, fmt.tprintf("pid %s", l.pid))}
-	if l.runs != "" {append(&facts, fmt.tprintf("runs %s", l.runs))}
+	if l.pid != "" {
+		append(&facts, fmt.tprintf("pid %s", l.pid))
+	}
+	if l.runs != "" {
+		append(&facts, fmt.tprintf("runs %s", l.runs))
+	}
 	if l.last_exit != "" && l.last_exit != "0" && l.last_exit != "(never exited)" {
 		append(&facts, paint(style, YELLOW, fmt.tprintf("last exit %s", l.last_exit)))
 	}
@@ -117,7 +133,9 @@ status_render_header :: proc(b: ^strings.Builder, style: Status_Style, l: Launch
 		fmt.sbprintf(b, "  %s", paint(style, DIM, joined))
 	}
 	strings.write_byte(b, '\n')
-	if l.program != "" {status_row(b, style, "app", status_path(style, l.program))}
+	if l.program != "" {
+		status_row(b, style, "app", status_path(style, l.program))
+	}
 }
 
 status_render_config :: proc(
@@ -165,10 +183,16 @@ status_render_health :: proc(b: ^strings.Builder, style: Status_Style, h: health
 		dock = fmt.tprintf("%s  %s", dock, paint(style, DIM, failures))
 	}
 	status_row(b, style, "dock", dock)
-	if h.payload_cause != "" {status_detail(b, style, h.payload_cause)}
-	if h.crash_report != "" {status_detail(b, style, fmt.tprintf("crash: %s", h.crash_report))}
+	if h.payload_cause != "" {
+		status_detail(b, style, h.payload_cause)
+	}
+	if h.crash_report != "" {
+		status_detail(b, style, fmt.tprintf("crash: %s", h.crash_report))
+	}
 	code = h.notifications == "allowed" ? GREEN : YELLOW
-	if h.notifications == "denied" {code = RED}
+	if h.notifications == "denied" {
+		code = RED
+	}
 	notify_text := paint(style, code, fmt.tprintf("● %s", h.notifications))
 	if h.notifications_suppressed > 0 {
 		suppressed := fmt.tprintf("%d suppressed", h.notifications_suppressed)
@@ -186,7 +210,9 @@ status_render_health :: proc(b: ^strings.Builder, style: Status_Style, h: health
 			code = RED
 		}
 		status_row(b, style, "gate", paint(style, code, fmt.tprintf("● %s", h.gate)))
-		if h.gate_cause != "" {status_detail(b, style, h.gate_cause)}
+		if h.gate_cause != "" {
+			status_detail(b, style, h.gate_cause)
+		}
 	}
 }
 
@@ -206,7 +232,9 @@ status_render :: proc(
 		status_render_config(b, style, l.config, h)
 		status_render_health(b, style, h)
 	}
-	if l.stderr_path != "" {status_row(b, style, "log", status_path(style, l.stderr_path))}
+	if l.stderr_path != "" {
+		status_row(b, style, "log", status_path(style, l.stderr_path))
+	}
 }
 
 service_status :: proc(m: Service_Manager, verbose: bool) -> int {
@@ -217,7 +245,9 @@ service_status :: proc(m: Service_Manager, verbose: bool) -> int {
 		fmt.println(paint(style, DIM, "  start it with: shoji service start"))
 		return r.code
 	}
-	if verbose {fmt.print(r.out, r.diagnostic)}
+	if verbose {
+		fmt.print(r.out, r.diagnostic)
+	}
 	l := launchd_status_parse(r.out)
 	h: health.Health_JSON
 	health_error := ""
@@ -228,11 +258,8 @@ service_status :: proc(m: Service_Manager, verbose: bool) -> int {
 		health_error = err
 	case failed:
 		health_error = strings.trim_space(strings.to_string(reply))
-	case json.unmarshal_string(
-			strings.to_string(reply),
-			&h,
-			allocator = context.temp_allocator,
-		) != nil:
+	case json.unmarshal_string(strings.to_string(reply), &h, allocator = context.temp_allocator) !=
+	     nil:
 		health_error = "unreadable health report"
 	}
 	out := strings.builder_make(context.temp_allocator)

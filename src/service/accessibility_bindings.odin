@@ -16,10 +16,5 @@ foreign accessibility_ax {
 
 @(default_calling_convention = "c")
 foreign accessibility_cf {
-	CFDictionaryCreate :: proc(
-		allocator: native.Ref,
-		keys, values: [^]native.Ref,
-		count: int,
-		key_callbacks, value_callbacks: native.Ref,
-	) -> native.Ref ---
+	CFDictionaryCreate :: proc(allocator: native.Ref, keys, values: [^]native.Ref, count: int, key_callbacks, value_callbacks: native.Ref) -> native.Ref ---
 }

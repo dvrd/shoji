@@ -1,14 +1,16 @@
 package tests
 
 import dock "../src/dock"
+import inject "../src/inject"
 import gate "../src/windowserver/gate"
 import "core:os"
 import "core:sys/posix"
 import "core:testing"
-import inject "../src/inject"
 
 @(test)
-windowserver_client_identity_refuses_unconfigured_mismatched_and_failed_queries :: proc(t: ^testing.T) {
+windowserver_client_identity_refuses_unconfigured_mismatched_and_failed_queries :: proc(
+	t: ^testing.T,
+) {
 	hash: [20]u8
 	hash[0], hash[1] = 0xab, 0xcd
 	pin := "abcd000000000000000000000000000000000000"
@@ -16,15 +18,16 @@ windowserver_client_identity_refuses_unconfigured_mismatched_and_failed_queries 
 	testing.expect(t, !gate.gate_identity_matches("", hash[:], 0))
 	testing.expect(t, !gate.gate_identity_matches(pin, hash[:], -1))
 	testing.expect(t, !gate.gate_identity_matches(pin, hash[:19], 0))
-	testing.expect(t, !gate.gate_identity_matches("xbcd000000000000000000000000000000000000", hash[:], 0))
+	testing.expect(
+		t,
+		!gate.gate_identity_matches("xbcd000000000000000000000000000000000000", hash[:], 0),
+	)
 	hash[19] = 1
 	testing.expect(t, !gate.gate_identity_matches(pin, hash[:], 0))
 }
 
 @(test)
-windowserver_target_requires_the_exact_system_executable :: proc(
-	t: ^testing.T,
-) {
+windowserver_target_requires_the_exact_system_executable :: proc(t: ^testing.T) {
 	testing.expect(t, gate.valid_path(gate.PATH))
 	testing.expect(t, gate.valid_path(gate.CANONICAL_PATH))
 	testing.expect(t, !gate.valid_path(gate.CANONICAL_PATH + ".copy"))
@@ -61,11 +64,11 @@ windowserver_ordering_target_requires_exact_identity_range_and_signature :: proc
 
 ordering_target_checks :: proc(t: ^testing.T, target: gate.Build_Target) {
 	location := gate.Ordering_Location {
-		uuid = target.ordering_image_uuid,
-		slide = 0x46d8000,
+		uuid       = target.ordering_image_uuid,
+		slide      = 0x46d8000,
 		text_start = 0x46d8000 + target.ordering_unslid_entry - 0x463260,
-		text_size = 0x1000000,
-		candidate = 0x46d8000 + target.ordering_unslid_entry,
+		text_size  = 0x1000000,
+		candidate  = 0x46d8000 + target.ordering_unslid_entry,
 	}
 	testing.expect(t, gate.valid_ordering_location(location))
 	signature := gate.ORDERING_ENTRY_SIGNATURE
@@ -107,9 +110,7 @@ windowserver_build_targets_are_distinct_and_complete :: proc(t: ^testing.T) {
 }
 
 @(test)
-windowserver_protocol_has_an_independent_versioned_handshake :: proc(
-	t: ^testing.T,
-) {
+windowserver_protocol_has_an_independent_versioned_handshake :: proc(t: ^testing.T) {
 	expected := gate.Capabilities{.Load_Probe}
 	p: gate.Packet
 	gate.encode_handshake(&p, expected)
@@ -126,9 +127,7 @@ windowserver_protocol_has_an_independent_versioned_handshake :: proc(
 }
 
 @(test)
-windowserver_protocol_rejects_unknown_and_trailing_requests :: proc(
-	t: ^testing.T,
-) {
+windowserver_protocol_rejects_unknown_and_trailing_requests :: proc(t: ^testing.T) {
 	p := gate.begin(.Handshake)
 	data := gate.finish(&p)
 	testing.expect_value(t, len(data), 3)
@@ -160,7 +159,10 @@ windowserver_gate_handshake_includes_the_descriptor_count :: proc(t: ^testing.T)
 windowserver_gate_audit_token_starts_after_the_trailer_prefix :: proc(t: ^testing.T) {
 	buf: [128]u8
 	testing.expect(t, gate.gate_store_u32(buf[:], 4, u32(gate.GATE_MSG_SIZE)))
-	testing.expect(t, gate.gate_store_u32(buf[:], gate.GATE_MSG_SIZE + 4, gate.GATE_AUDIT_TRAILER_SIZE))
+	testing.expect(
+		t,
+		gate.gate_store_u32(buf[:], gate.GATE_MSG_SIZE + 4, gate.GATE_AUDIT_TRAILER_SIZE),
+	)
 	// Plant pid and pidversion where mach_msg_audit_trailer_t puts val[5] and val[7].
 	off := gate.GATE_MSG_SIZE + gate.GATE_TRAILER_AUDIT_OFF
 	testing.expect(t, gate.gate_store_u32(buf[:], off + 5 * 4, 4242))
@@ -186,7 +188,9 @@ windowserver_gate_refuses_missing_and_truncated_audit_trailers :: proc(t: ^testi
 	_, missing := gate.gate_audit_token(buf[:])
 	testing.expect(t, !missing)
 	gate.gate_store_u32(buf[:], gate.GATE_MSG_SIZE + 4, gate.GATE_AUDIT_TRAILER_SIZE)
-	_, truncated := gate.gate_audit_token(buf[:gate.GATE_MSG_SIZE + gate.GATE_AUDIT_TRAILER_SIZE - 1])
+	_, truncated := gate.gate_audit_token(
+		buf[:gate.GATE_MSG_SIZE + gate.GATE_AUDIT_TRAILER_SIZE - 1],
+	)
 	testing.expect(t, !truncated)
 	gate.gate_store_u32(buf[:], gate.GATE_MSG_SIZE, 1)
 	_, wrong_type := gate.gate_audit_token(buf[:])
@@ -200,16 +204,96 @@ windowserver_gate_refuses_missing_and_truncated_audit_trailers :: proc(t: ^testi
 @(test)
 windowserver_gate_owner_is_the_first_hello :: proc(t: ^testing.T) {
 	pid, version: u32
-	testing.expect_value(t, gate.gate_decide(&pid, &version, true, 10, 3, gate.GATE_VERSION, u32(gate.Gate_Command.Arm)), i32(4))
-	testing.expect_value(t, gate.gate_decide(&pid, &version, true, 10, 3, gate.GATE_VERSION, u32(gate.Gate_Command.Hello)), i32(0))
+	testing.expect_value(
+		t,
+		gate.gate_decide(
+			&pid,
+			&version,
+			true,
+			10,
+			3,
+			gate.GATE_VERSION,
+			u32(gate.Gate_Command.Arm),
+		),
+		i32(4),
+	)
+	testing.expect_value(
+		t,
+		gate.gate_decide(
+			&pid,
+			&version,
+			true,
+			10,
+			3,
+			gate.GATE_VERSION,
+			u32(gate.Gate_Command.Hello),
+		),
+		i32(0),
+	)
 	testing.expect_value(t, pid, u32(10))
 	testing.expect_value(t, version, u32(3))
-	testing.expect_value(t, gate.gate_decide(&pid, &version, true, 10, 3, gate.GATE_VERSION, u32(gate.Gate_Command.Arm)), i32(0))
-	testing.expect_value(t, gate.gate_decide(&pid, &version, true, 11, 3, gate.GATE_VERSION, u32(gate.Gate_Command.Hello)), i32(3))
-	testing.expect_value(t, gate.gate_decide(&pid, &version, true, 10, 4, gate.GATE_VERSION, u32(gate.Gate_Command.Release)), i32(4))
-	testing.expect_value(t, gate.gate_decide(&pid, &version, true, 10, 3, 99, u32(gate.Gate_Command.Status)), i32(1))
-	testing.expect_value(t, gate.gate_decide(&pid, &version, false, 10, 3, gate.GATE_VERSION, u32(gate.Gate_Command.Dump)), i32(4))
-	testing.expect_value(t, gate.gate_decide(&pid, &version, true, 10, 3, gate.GATE_VERSION, 99), i32(1))
+	testing.expect_value(
+		t,
+		gate.gate_decide(
+			&pid,
+			&version,
+			true,
+			10,
+			3,
+			gate.GATE_VERSION,
+			u32(gate.Gate_Command.Arm),
+		),
+		i32(0),
+	)
+	testing.expect_value(
+		t,
+		gate.gate_decide(
+			&pid,
+			&version,
+			true,
+			11,
+			3,
+			gate.GATE_VERSION,
+			u32(gate.Gate_Command.Hello),
+		),
+		i32(3),
+	)
+	testing.expect_value(
+		t,
+		gate.gate_decide(
+			&pid,
+			&version,
+			true,
+			10,
+			4,
+			gate.GATE_VERSION,
+			u32(gate.Gate_Command.Release),
+		),
+		i32(4),
+	)
+	testing.expect_value(
+		t,
+		gate.gate_decide(&pid, &version, true, 10, 3, 99, u32(gate.Gate_Command.Status)),
+		i32(1),
+	)
+	testing.expect_value(
+		t,
+		gate.gate_decide(
+			&pid,
+			&version,
+			false,
+			10,
+			3,
+			gate.GATE_VERSION,
+			u32(gate.Gate_Command.Dump),
+		),
+		i32(4),
+	)
+	testing.expect_value(
+		t,
+		gate.gate_decide(&pid, &version, true, 10, 3, gate.GATE_VERSION, 99),
+		i32(1),
+	)
 }
 
 gate_test_append_dec :: proc(dst: []u8, n: int, value: u64) -> (out: int, ok: bool) {
@@ -226,7 +310,9 @@ gate_test_append_dec :: proc(dst: []u8, n: int, value: u64) -> (out: int, ok: bo
 			rest /= 10
 		}
 	}
-	if n + count + 1 > len(dst) {return n, false}
+	if n + count + 1 > len(dst) {
+		return n, false
+	}
 	pos := n
 	for i := count - 1; i >= 0; i -= 1 {
 		dst[pos] = digits[i]
@@ -239,16 +325,22 @@ gate_test_name :: proc(dst: []u8, pid: int, stamp: u64) -> (name: cstring, ok: b
 	prefix := "com.shoji.gate.test."
 	n := 0
 	for ch in prefix {
-		if n >= len(dst) - 1 {return}
+		if n >= len(dst) - 1 {
+			return
+		}
 		dst[n] = u8(ch)
 		n += 1
 	}
 	n, ok = gate_test_append_dec(dst, n, u64(pid))
-	if !ok || n >= len(dst) - 1 {return}
+	if !ok || n >= len(dst) - 1 {
+		return
+	}
 	dst[n] = '.'
 	n += 1
 	n, ok = gate_test_append_dec(dst, n, stamp)
-	if !ok || n >= len(dst) {return}
+	if !ok || n >= len(dst) {
+		return
+	}
 	dst[n] = 0
 	return cstring(&dst[0]), true
 }
@@ -259,20 +351,29 @@ windowserver_gate_mach_round_trip_reports_this_process :: proc(t: ^testing.T) {
 	testing.expect(t, task != 0)
 	bp, bp_ok := gate.gate_process_bootstrap_port()
 	testing.expect(t, bp_ok)
-	if task == 0 || !bp_ok {return}
+	if task == 0 || !bp_ok {
+		return
+	}
 
 	service: u32
-	if code := gate.gate_mach_port_allocate(task, gate.MACH_PORT_RIGHT_RECEIVE, &service); code != 0 {
+	if code := gate.gate_mach_port_allocate(task, gate.MACH_PORT_RIGHT_RECEIVE, &service);
+	   code != 0 {
 		testing.expect_value(t, code, i32(0))
 		return
 	}
 	defer gate.gate_mach_port_destroy(task, service)
-	if code := gate.gate_mach_port_insert_right(task, service, service, gate.MACH_MSG_TYPE_MAKE_SEND); code != 0 {
+	if code := gate.gate_mach_port_insert_right(
+		task,
+		service,
+		service,
+		gate.MACH_MSG_TYPE_MAKE_SEND,
+	); code != 0 {
 		testing.expect_value(t, code, i32(0))
 		return
 	}
 	rendezvous: u32
-	if code := gate.gate_mach_port_allocate(task, gate.MACH_PORT_RIGHT_RECEIVE, &rendezvous); code != 0 {
+	if code := gate.gate_mach_port_allocate(task, gate.MACH_PORT_RIGHT_RECEIVE, &rendezvous);
+	   code != 0 {
 		testing.expect_value(t, code, i32(0))
 		return
 	}
@@ -282,7 +383,9 @@ windowserver_gate_mach_round_trip_reports_this_process :: proc(t: ^testing.T) {
 	stamp := u64(uintptr(&name_buf[0]))
 	service_name, name_ok := gate_test_name(name_buf[:], int(posix.getpid()), stamp)
 	testing.expect(t, name_ok)
-	if !name_ok {return}
+	if !name_ok {
+		return
+	}
 	if code := gate.gate_bootstrap_register(bp, service_name, rendezvous); code != 0 {
 		testing.expect_value(t, code, i32(0))
 		return
@@ -294,57 +397,99 @@ windowserver_gate_mach_round_trip_reports_this_process :: proc(t: ^testing.T) {
 	}
 	defer gate.gate_mach_port_deallocate(task, client)
 
-	Align :: struct #align(16) {bytes: [128]u8}
+	Align :: struct #align (16) {
+		bytes: [128]u8,
+	}
 	handshake: Align
 	n, packed := gate.gate_pack_handshake(handshake.bytes[:], client, service)
 	testing.expect(t, packed)
-	if !packed {return}
-	if code := gate.gate_mach_msg(&handshake.bytes[0], gate.MACH_MSG_SEND, u32(n), 0, 0, 0, 0); code != 0 {
+	if !packed {
+		return
+	}
+	if code := gate.gate_mach_msg(&handshake.bytes[0], gate.MACH_MSG_SEND, u32(n), 0, 0, 0, 0);
+	   code != 0 {
 		testing.expect_value(t, code, i32(0))
 		return
 	}
 	received: Align
-	if code := gate.gate_mach_msg(&received.bytes[0], gate.MACH_MSG_RECEIVE | gate.MACH_RCV_TIMEOUT, 0, len(received.bytes), rendezvous, 1000, 0); code != 0 {
+	if code := gate.gate_mach_msg(
+		&received.bytes[0],
+		gate.MACH_MSG_RECEIVE | gate.MACH_RCV_TIMEOUT,
+		0,
+		len(received.bytes),
+		rendezvous,
+		1000,
+		0,
+	); code != 0 {
 		testing.expect_value(t, code, i32(0))
 		return
 	}
 	got, got_ok := gate.gate_handshake_send_right(received.bytes[:])
 	testing.expect(t, got_ok)
-	if !got_ok {return}
+	if !got_ok {
+		return
+	}
 	defer gate.gate_mach_port_deallocate(task, got)
 
 	reply_port: u32
-	if code := gate.gate_mach_port_allocate(task, gate.MACH_PORT_RIGHT_RECEIVE, &reply_port); code != 0 {
+	if code := gate.gate_mach_port_allocate(task, gate.MACH_PORT_RIGHT_RECEIVE, &reply_port);
+	   code != 0 {
 		testing.expect_value(t, code, i32(0))
 		return
 	}
 	defer gate.gate_mach_port_destroy(task, reply_port)
 	request: Align
-	rn, request_ok := gate.gate_pack_request(request.bytes[:], got, reply_port, .Hello, 0x53484f4a, 0)
+	rn, request_ok := gate.gate_pack_request(
+		request.bytes[:],
+		got,
+		reply_port,
+		.Hello,
+		0x53484f4a,
+		0,
+	)
 	testing.expect(t, request_ok)
-	if !request_ok {return}
-	if code := gate.gate_mach_msg(&request.bytes[0], gate.MACH_MSG_SEND, u32(rn), 0, 0, 0, 0); code != 0 {
+	if !request_ok {
+		return
+	}
+	if code := gate.gate_mach_msg(&request.bytes[0], gate.MACH_MSG_SEND, u32(rn), 0, 0, 0, 0);
+	   code != 0 {
 		testing.expect_value(t, code, i32(0))
 		return
 	}
 	incoming: Align
-	if code := gate.gate_mach_msg(&incoming.bytes[0], gate.gate_receive_audit_options(), 0, len(incoming.bytes), service, 1000, 0); code != 0 {
+	if code := gate.gate_mach_msg(
+		&incoming.bytes[0],
+		gate.gate_receive_audit_options(),
+		0,
+		len(incoming.bytes),
+		service,
+		1000,
+		0,
+	); code != 0 {
 		testing.expect_value(t, code, i32(0))
 		return
 	}
 	token, token_ok := gate.gate_audit_token(incoming.bytes[:])
 	testing.expect(t, token_ok)
-	if !token_ok {return}
+	if !token_ok {
+		return
+	}
 	testing.expect_value(t, gate.gate_audit_pid(&token), u32(posix.getpid()))
 	testing.expect(t, gate.gate_audit_pidversion(&token) != 0)
 	identity_hash: [20]u8
-	identity_status := gate.csops_audittoken(i32(posix.getpid()), 5, &identity_hash, len(identity_hash), &token)
+	identity_status := gate.csops_audittoken(
+		i32(posix.getpid()),
+		5,
+		&identity_hash,
+		len(identity_hash),
+		&token,
+	)
 	testing.expect_value(t, identity_status, i32(0))
 	identity_hex: [40]u8
 	hex_digits := "0123456789abcdef"
 	for byte, i in identity_hash {
-		identity_hex[i*2] = hex_digits[byte >> 4]
-		identity_hex[i*2+1] = hex_digits[byte & 15]
+		identity_hex[i * 2] = hex_digits[byte >> 4]
+		identity_hex[i * 2 + 1] = hex_digits[byte & 15]
 	}
 	testing.expect(t, gate.gate_client_identity(&token, string(identity_hex[:])))
 	stale_token := token
@@ -353,26 +498,56 @@ windowserver_gate_mach_round_trip_reports_this_process :: proc(t: ^testing.T) {
 
 	reply_right, right_ok := gate.gate_received_reply_right(incoming.bytes[:])
 	testing.expect(t, right_ok)
-	if !right_ok {return}
+	if !right_ok {
+		return
+	}
 	owner_pid := gate.gate_audit_pid(&token)
 	owner_version := gate.gate_audit_pidversion(&token)
-	status := gate.gate_decide(&owner_pid, &owner_version, true, owner_pid, owner_version, gate.GATE_VERSION, u32(gate.Gate_Command.Hello))
+	status := gate.gate_decide(
+		&owner_pid,
+		&owner_version,
+		true,
+		owner_pid,
+		owner_version,
+		gate.GATE_VERSION,
+		u32(gate.Gate_Command.Hello),
+	)
 	reply: Align
-	reply_n, reply_ok := gate.gate_pack_reply(reply.bytes[:], reply_right, u32(gate.Gate_Command.Hello), status, u64(owner_pid), 0x53484f4a)
+	reply_n, reply_ok := gate.gate_pack_reply(
+		reply.bytes[:],
+		reply_right,
+		u32(gate.Gate_Command.Hello),
+		status,
+		u64(owner_pid),
+		0x53484f4a,
+	)
 	testing.expect(t, reply_ok)
-	if !reply_ok {return}
-	if code := gate.gate_mach_msg(&reply.bytes[0], gate.MACH_MSG_SEND, u32(reply_n), 0, 0, 0, 0); code != 0 {
+	if !reply_ok {
+		return
+	}
+	if code := gate.gate_mach_msg(&reply.bytes[0], gate.MACH_MSG_SEND, u32(reply_n), 0, 0, 0, 0);
+	   code != 0 {
 		testing.expect_value(t, code, i32(0))
 		return
 	}
 	final: Align
-	if code := gate.gate_mach_msg(&final.bytes[0], gate.MACH_MSG_RECEIVE | gate.MACH_RCV_TIMEOUT, 0, len(final.bytes), reply_port, 1000, 0); code != 0 {
+	if code := gate.gate_mach_msg(
+		&final.bytes[0],
+		gate.MACH_MSG_RECEIVE | gate.MACH_RCV_TIMEOUT,
+		0,
+		len(final.bytes),
+		reply_port,
+		1000,
+		0,
+	); code != 0 {
 		testing.expect_value(t, code, i32(0))
 		return
 	}
 	parsed, parsed_ok := gate.gate_unpack_reply(final.bytes[:])
 	testing.expect(t, parsed_ok)
-	if !parsed_ok {return}
+	if !parsed_ok {
+		return
+	}
 	testing.expect_value(t, parsed.magic, gate.GATE_REPLY_MAGIC)
 	testing.expect_value(t, parsed.status, i32(0))
 	testing.expect_value(t, parsed.data0, u64(posix.getpid()))
@@ -381,35 +556,75 @@ windowserver_gate_mach_round_trip_reports_this_process :: proc(t: ^testing.T) {
 	status_req: Align
 	sn, status_ok := gate.gate_pack_request(status_req.bytes[:], got, reply_port, .Status, 0, 0)
 	testing.expect(t, status_ok)
-	if !status_ok {return}
-	if code := gate.gate_mach_msg(&status_req.bytes[0], gate.MACH_MSG_SEND, u32(sn), 0, 0, 0, 0); code != 0 {
+	if !status_ok {
+		return
+	}
+	if code := gate.gate_mach_msg(&status_req.bytes[0], gate.MACH_MSG_SEND, u32(sn), 0, 0, 0, 0);
+	   code != 0 {
 		testing.expect_value(t, code, i32(0))
 		return
 	}
 	status_in: Align
-	if code := gate.gate_mach_msg(&status_in.bytes[0], gate.gate_receive_audit_options(), 0, len(status_in.bytes), service, 1000, 0); code != 0 {
+	if code := gate.gate_mach_msg(
+		&status_in.bytes[0],
+		gate.gate_receive_audit_options(),
+		0,
+		len(status_in.bytes),
+		service,
+		1000,
+		0,
+	); code != 0 {
 		testing.expect_value(t, code, i32(0))
 		return
 	}
 	status_right, status_right_ok := gate.gate_received_reply_right(status_in.bytes[:])
 	testing.expect(t, status_right_ok)
-	if !status_right_ok {return}
+	if !status_right_ok {
+		return
+	}
 	status_reply: Align
-	srn, status_reply_ok := gate.gate_pack_reply(status_reply.bytes[:], status_right, u32(gate.Gate_Command.Status), 0, 1, 2)
+	srn, status_reply_ok := gate.gate_pack_reply(
+		status_reply.bytes[:],
+		status_right,
+		u32(gate.Gate_Command.Status),
+		0,
+		1,
+		2,
+	)
 	testing.expect(t, status_reply_ok)
-	if !status_reply_ok {return}
-	if code := gate.gate_mach_msg(&status_reply.bytes[0], gate.MACH_MSG_SEND, u32(srn), 0, 0, 0, 0); code != 0 {
+	if !status_reply_ok {
+		return
+	}
+	if code := gate.gate_mach_msg(
+		&status_reply.bytes[0],
+		gate.MACH_MSG_SEND,
+		u32(srn),
+		0,
+		0,
+		0,
+		0,
+	); code != 0 {
 		testing.expect_value(t, code, i32(0))
 		return
 	}
 	status_final: Align
-	if code := gate.gate_mach_msg(&status_final.bytes[0], gate.MACH_MSG_RECEIVE|gate.MACH_RCV_TIMEOUT, 0, len(status_final.bytes), reply_port, 1000, 0); code != 0 {
+	if code := gate.gate_mach_msg(
+		&status_final.bytes[0],
+		gate.MACH_MSG_RECEIVE | gate.MACH_RCV_TIMEOUT,
+		0,
+		len(status_final.bytes),
+		reply_port,
+		1000,
+		0,
+	); code != 0 {
 		testing.expect_value(t, code, i32(0))
 		return
 	}
 	status_parsed, status_parsed_ok := gate.gate_unpack_reply(status_final.bytes[:])
 	testing.expect(t, status_parsed_ok)
-	if !status_parsed_ok {return}
+	if !status_parsed_ok {
+		return
+	}
 	testing.expect_value(t, status_parsed.command, u32(gate.Gate_Command.Status))
 	testing.expect_value(t, status_parsed.status, i32(0))
 	testing.expect_value(t, status_parsed.data0, u64(1))
@@ -436,7 +651,19 @@ windowserver_layout_plan_is_bounded_sealed_and_validated :: proc(t: ^testing.T) 
 	testing.expect(t, !gate.layout_seal(&plan, 1, 8000))
 	testing.expect_value(t, plan.count, u32(gate.LAYOUT_LIMIT))
 	pid, version := u32(10), u32(3)
-	testing.expect_value(t, gate.gate_decide(&pid, &version, true, 11, 3, gate.GATE_VERSION, u32(gate.Gate_Command.LayoutArm)), i32(4))
+	testing.expect_value(
+		t,
+		gate.gate_decide(
+			&pid,
+			&version,
+			true,
+			11,
+			3,
+			gate.GATE_VERSION,
+			u32(gate.Gate_Command.LayoutArm),
+		),
+		i32(4),
+	)
 }
 
 @(test)
@@ -450,8 +677,32 @@ windowserver_placement_validates_coordinates_and_requires_owner :: proc(t: ^test
 	testing.expect(t, !gate.placement_coordinates_valid(u64(max(u32)) + 1, 600, 400))
 	testing.expect(t, !gate.placement_coordinates_valid(42, 1_000_001, 400))
 	pid, version := u32(10), u32(3)
-	testing.expect_value(t, gate.gate_decide(&pid, &version, true, 11, 3, gate.GATE_VERSION, u32(gate.Gate_Command.ArmPlace)), i32(4))
-	testing.expect_value(t, gate.gate_decide(&pid, &version, true, 10, 3, gate.GATE_VERSION, u32(gate.Gate_Command.ArmPlace)), i32(0))
+	testing.expect_value(
+		t,
+		gate.gate_decide(
+			&pid,
+			&version,
+			true,
+			11,
+			3,
+			gate.GATE_VERSION,
+			u32(gate.Gate_Command.ArmPlace),
+		),
+		i32(4),
+	)
+	testing.expect_value(
+		t,
+		gate.gate_decide(
+			&pid,
+			&version,
+			true,
+			10,
+			3,
+			gate.GATE_VERSION,
+			u32(gate.Gate_Command.ArmPlace),
+		),
+		i32(0),
+	)
 }
 
 @(test)
@@ -518,12 +769,28 @@ windowserver_gate_accepts_watch_commands :: proc(t: ^testing.T) {
 	// Watch (12) and WatchStatus (13) are in the accepted command range.
 	testing.expect_value(
 		t,
-		gate.gate_decide(&pid, &version, true, 10, 3, gate.GATE_VERSION, u32(gate.Gate_Command.Watch)),
+		gate.gate_decide(
+			&pid,
+			&version,
+			true,
+			10,
+			3,
+			gate.GATE_VERSION,
+			u32(gate.Gate_Command.Watch),
+		),
 		i32(4), // unowned: not the owner, but well-formed
 	)
 	testing.expect_value(
 		t,
-		gate.gate_decide(&pid, &version, true, 10, 3, gate.GATE_VERSION, u32(gate.Gate_Command.WatchStatus)),
+		gate.gate_decide(
+			&pid,
+			&version,
+			true,
+			10,
+			3,
+			gate.GATE_VERSION,
+			u32(gate.Gate_Command.WatchStatus),
+		),
 		i32(4),
 	)
 }
@@ -587,11 +854,71 @@ windowserver_hold_slot_transitions_are_bounded_and_generation_checked :: proc(t:
 @(test)
 gate_space_apply_is_owner_only_and_bounds_the_command_set :: proc(t: ^testing.T) {
 	pid, version: u32
-	testing.expect_value(t, gate.gate_decide(&pid, &version, true, 10, 3, gate.GATE_VERSION, u32(gate.Gate_Command.Hello)), i32(0))
-	testing.expect_value(t, gate.gate_decide(&pid, &version, true, 10, 3, gate.GATE_VERSION, u32(gate.Gate_Command.SpaceApply)), i32(0))
-	testing.expect_value(t, gate.gate_decide(&pid, &version, true, 11, 3, gate.GATE_VERSION, u32(gate.Gate_Command.SpaceApply)), i32(4))
-	testing.expect_value(t, gate.gate_decide(&pid, &version, true, 10, 3, gate.GATE_VERSION, u32(gate.Gate_Command.PresentApply)), i32(0))
-	testing.expect_value(t, gate.gate_decide(&pid, &version, true, 10, 3, gate.GATE_VERSION, u32(gate.Gate_Command.PresentApply) + 1), i32(1))
+	testing.expect_value(
+		t,
+		gate.gate_decide(
+			&pid,
+			&version,
+			true,
+			10,
+			3,
+			gate.GATE_VERSION,
+			u32(gate.Gate_Command.Hello),
+		),
+		i32(0),
+	)
+	testing.expect_value(
+		t,
+		gate.gate_decide(
+			&pid,
+			&version,
+			true,
+			10,
+			3,
+			gate.GATE_VERSION,
+			u32(gate.Gate_Command.SpaceApply),
+		),
+		i32(0),
+	)
+	testing.expect_value(
+		t,
+		gate.gate_decide(
+			&pid,
+			&version,
+			true,
+			11,
+			3,
+			gate.GATE_VERSION,
+			u32(gate.Gate_Command.SpaceApply),
+		),
+		i32(4),
+	)
+	testing.expect_value(
+		t,
+		gate.gate_decide(
+			&pid,
+			&version,
+			true,
+			10,
+			3,
+			gate.GATE_VERSION,
+			u32(gate.Gate_Command.PresentApply),
+		),
+		i32(0),
+	)
+	testing.expect_value(
+		t,
+		gate.gate_decide(
+			&pid,
+			&version,
+			true,
+			10,
+			3,
+			gate.GATE_VERSION,
+			u32(gate.Gate_Command.PresentApply) + 1,
+		),
+		i32(1),
+	)
 }
 
 @(test)
@@ -603,7 +930,19 @@ gate_reclaim_only_from_a_confirmed_dead_owner :: proc(t: ^testing.T) {
 	testing.expect(t, gate.gate_should_reclaim(10, 3, 10, 4, false)) // reused pid, new process
 	// After reclaim the predicate's caller clears the owner; first HELLO wins.
 	pid, version := u32(0), u32(0)
-	testing.expect_value(t, gate.gate_decide(&pid, &version, true, 20, 1, gate.GATE_VERSION, u32(gate.Gate_Command.Hello)), i32(0))
+	testing.expect_value(
+		t,
+		gate.gate_decide(
+			&pid,
+			&version,
+			true,
+			20,
+			1,
+			gate.GATE_VERSION,
+			u32(gate.Gate_Command.Hello),
+		),
+		i32(0),
+	)
 	testing.expect_value(t, pid, 20)
 }
 
@@ -633,7 +972,14 @@ gate_allowlist_accepts_newline_and_comma_lists :: proc(t: ^testing.T) {
 	for list in ([]string{a + "\n" + b + "\n", a + "," + b, "\n\n" + b, a + "\r\n" + b + "\r\n"}) {
 		testing.expect(t, gate.gate_identity_matches_any(list, hash[:], 0))
 	}
-	for list in ([]string{a, "", "\n", b[:39], b + "x", "89ABCDEF89ABCDEF89ABCDEF89ABCDEF89ABCDEF"}) {
+	for list in ([]string {
+			a,
+			"",
+			"\n",
+			b[:39],
+			b + "x",
+			"89ABCDEF89ABCDEF89ABCDEF89ABCDEF89ABCDEF",
+		}) {
 		testing.expect(t, !gate.gate_identity_matches_any(list, hash[:], 0))
 	}
 	testing.expect(t, !gate.gate_identity_matches_any(b, hash[:], 1)) // kernel query failed
@@ -643,15 +989,15 @@ gate_allowlist_accepts_newline_and_comma_lists :: proc(t: ^testing.T) {
 gate_allowlist_file_trusted_only_when_root_owned_and_unwritable :: proc(t: ^testing.T) {
 	file, dir := u32(0o100644), u32(0o040755)
 	testing.expect(t, gate.gate_allowlist_trusted(0, file, 41, 0, dir))
-	testing.expect(t, !gate.gate_allowlist_trusted(501, file, 41, 0, dir))          // user-owned file
-	testing.expect(t, !gate.gate_allowlist_trusted(0, 0o100664, 41, 0, dir))        // group-writable
-	testing.expect(t, !gate.gate_allowlist_trusted(0, 0o100646, 41, 0, dir))        // world-writable
-	testing.expect(t, !gate.gate_allowlist_trusted(0, 0o120644, 41, 0, dir))        // symlink
-	testing.expect(t, !gate.gate_allowlist_trusted(0, file, 0, 0, dir))             // empty
+	testing.expect(t, !gate.gate_allowlist_trusted(501, file, 41, 0, dir)) // user-owned file
+	testing.expect(t, !gate.gate_allowlist_trusted(0, 0o100664, 41, 0, dir)) // group-writable
+	testing.expect(t, !gate.gate_allowlist_trusted(0, 0o100646, 41, 0, dir)) // world-writable
+	testing.expect(t, !gate.gate_allowlist_trusted(0, 0o120644, 41, 0, dir)) // symlink
+	testing.expect(t, !gate.gate_allowlist_trusted(0, file, 0, 0, dir)) // empty
 	testing.expect(t, !gate.gate_allowlist_trusted(0, file, gate.GATE_CLIENTS_LIMIT + 1, 0, dir))
-	testing.expect(t, !gate.gate_allowlist_trusted(0, file, 41, 501, dir))          // user-owned dir
-	testing.expect(t, !gate.gate_allowlist_trusted(0, file, 41, 0, 0o040777))       // writable dir: swap
-	testing.expect(t, !gate.gate_allowlist_trusted(0, file, 41, 0, 0o120755))       // dir is a symlink
+	testing.expect(t, !gate.gate_allowlist_trusted(0, file, 41, 501, dir)) // user-owned dir
+	testing.expect(t, !gate.gate_allowlist_trusted(0, file, 41, 0, 0o040777)) // writable dir: swap
+	testing.expect(t, !gate.gate_allowlist_trusted(0, file, 41, 0, 0o120755)) // dir is a symlink
 }
 
 @(test)
@@ -659,8 +1005,8 @@ dispatch_redirect_encoder_reproduces_skylight_instructions :: proc(t: ^testing.T
 	// 26B123 and 26A434 PKGTransactionCommit table loads, from the build models.
 	cases := [2]struct {
 		pc, table: u64,
-		words: [2]u32,
-	}{
+		words:     [2]u32,
+	} {
 		{0x182a57f04, 0x1e22470a8, {0x902fbf98, 0x9102a318}},
 		{0x187451678, 0x1e873d430, {0x90309778, 0x9110c318}},
 	}
@@ -711,7 +1057,16 @@ gate_layout_submit_round_trips_items_and_rejects_bad_sizes :: proc(t: ^testing.T
 gate_capabilities_trailer_round_trips_and_a_short_reply_stays_bare :: proc(t: ^testing.T) {
 	buffer: [gate.GATE_RECEIVE_BUFFER_SIZE]u8
 	ops := gate.GATED_OPS
-	n, ok := gate.gate_pack_capabilities(buffer[:], 7, u32(gate.Gate_Command.Capabilities), 0, gate.GATE_FEATURE_LAYOUT_SUBMIT, u64(gate.LAYOUT_LIMIT), test_ordering_uuid(), ops[:])
+	n, ok := gate.gate_pack_capabilities(
+		buffer[:],
+		7,
+		u32(gate.Gate_Command.Capabilities),
+		0,
+		gate.GATE_FEATURE_LAYOUT_SUBMIT,
+		u64(gate.LAYOUT_LIMIT),
+		test_ordering_uuid(),
+		ops[:],
+	)
 	testing.expect(t, ok)
 	testing.expect(t, n > gate.GATE_MSG_SIZE)
 	reply, reply_ok := gate.gate_unpack_reply(buffer[:])
@@ -723,7 +1078,14 @@ gate_capabilities_trailer_round_trips_and_a_short_reply_stays_bare :: proc(t: ^t
 	testing.expect_value(t, reply.data0, gate.GATE_FEATURE_LAYOUT_SUBMIT)
 	testing.expect_value(t, reply.data1, u64(gate.LAYOUT_LIMIT))
 
-	short, short_ok := gate.gate_pack_reply(buffer[:], 7, u32(gate.Gate_Command.Capabilities), 0, 1, 8)
+	short, short_ok := gate.gate_pack_reply(
+		buffer[:],
+		7,
+		u32(gate.Gate_Command.Capabilities),
+		0,
+		1,
+		8,
+	)
 	testing.expect(t, short_ok)
 	bare, bare_ok := gate.gate_unpack_reply(buffer[:short])
 	testing.expect(t, bare_ok)
@@ -741,17 +1103,41 @@ gate_capabilities_trailer_round_trips_and_a_short_reply_stays_bare :: proc(t: ^t
 gate_accepts_capabilities_and_submit_from_the_owner :: proc(t: ^testing.T) {
 	pid, version: u32 = 10, 3
 	for command in ([2]gate.Gate_Command{.Capabilities, .LayoutSubmit}) {
-		testing.expect_value(t, gate.gate_decide(&pid, &version, true, 10, 3, gate.GATE_VERSION, u32(command)), i32(0))
-		testing.expect_value(t, gate.gate_decide(&pid, &version, true, 11, 3, gate.GATE_VERSION, u32(command)), i32(4))
+		testing.expect_value(
+			t,
+			gate.gate_decide(&pid, &version, true, 10, 3, gate.GATE_VERSION, u32(command)),
+			i32(0),
+		)
+		testing.expect_value(
+			t,
+			gate.gate_decide(&pid, &version, true, 11, 3, gate.GATE_VERSION, u32(command)),
+			i32(4),
+		)
 	}
-	testing.expect_value(t, gate.gate_decide(&pid, &version, true, 10, 3, gate.GATE_VERSION, u32(gate.Gate_Command.PresentApply) + 1), i32(1))
+	testing.expect_value(
+		t,
+		gate.gate_decide(
+			&pid,
+			&version,
+			true,
+			10,
+			3,
+			gate.GATE_VERSION,
+			u32(gate.Gate_Command.PresentApply) + 1,
+		),
+		i32(1),
+	)
 }
 
 @(test)
 gate_present_mask_selects_only_issued_ops :: proc(t: ^testing.T) {
 	for op in gate.PRESENT_OPS {
 		found := false
-		for gated in gate.GATED_OPS {if gated == op {found = true}}
+		for gated in gate.GATED_OPS {
+			if gated == op {
+				found = true
+			}
+		}
 		testing.expect(t, found)
 	}
 	mask := gate.present_stage_mask(true, true, false, false)

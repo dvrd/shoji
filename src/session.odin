@@ -178,7 +178,10 @@ desktop_refresh_tick :: proc(
 		refresh_windows(state)
 		motion_trace_record(
 			&state.manager.motion_trace,
-			{kind = "refresh-windows", duration_ms = time.duration_milliseconds(time.tick_since(windows_began))},
+			{
+				kind = "refresh-windows",
+				duration_ms = time.duration_milliseconds(time.tick_since(windows_began)),
+			},
 		)
 		for s in state.manager.spaces {
 			if s.visible {
@@ -196,7 +199,11 @@ desktop_refresh_tick :: proc(
 	state.desktop_scanned_at = now
 	motion_trace_record(
 		&state.manager.motion_trace,
-		{kind = "refresh-full", value = reason, duration_ms = time.duration_milliseconds(time.tick_since(full_began))},
+		{
+			kind = "refresh-full",
+			value = reason,
+			duration_ms = time.duration_milliseconds(time.tick_since(full_began)),
+		},
 	)
 	state.manager.scroll_time = time.duration_seconds(time.diff(time.Time{}, time.now()))
 	state.structural_dirty = false
@@ -446,12 +453,19 @@ run :: proc(config_path: string, payload_path: string = "", validation_pid: i32 
 			// A stalled iteration is either its own work or the run loop
 			// (Accessibility callbacks, timers). Record only the slow ones.
 			wait_began := time.tick_now()
-			if body := time.duration_milliseconds(time.tick_diff(loop_body_began, wait_began)); body > 25 && loop_body_began != {} {
-				motion_trace_record(&state.manager.motion_trace, {kind = "stall-body", duration_ms = body})
+			if body := time.duration_milliseconds(time.tick_diff(loop_body_began, wait_began));
+			   body > 25 && loop_body_began != {} {
+				motion_trace_record(
+					&state.manager.motion_trace,
+					{kind = "stall-body", duration_ms = body},
+				)
 			}
 			CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.016, true)
 			if wait := time.duration_milliseconds(time.tick_since(wait_began)); wait > 25 {
-				motion_trace_record(&state.manager.motion_trace, {kind = "stall-runloop", duration_ms = wait})
+				motion_trace_record(
+					&state.manager.motion_trace,
+					{kind = "stall-runloop", duration_ms = wait},
+				)
 			}
 			loop_body_began = time.tick_now()
 			action_now := time.now()
@@ -910,7 +924,10 @@ refresh :: proc(state: ^State) {
 			list = attribute(app.element, "AXWindows")
 			if list == nil && time.tick_since(started) >= 150 * time.Millisecond {
 				state.app_quiet[pid] = time.tick_add(time.tick_now(), 3 * time.Second)
-				fmt.eprintf("shoji: %s is not responding; its windows are kept as they are\n", app.name)
+				fmt.eprintf(
+					"shoji: %s is not responding; its windows are kept as they are\n",
+					app.name,
+				)
 			}
 		}
 		if list == nil {

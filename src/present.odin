@@ -470,7 +470,8 @@ focus_ring_tick :: proc(state: ^State) {
 			relative = presentation.id
 		}
 	}
-	at_rest := w.id not_in state.animations && state.focus_scroll_pending == 0 && state.mouse.buttons == 0
+	at_rest :=
+		w.id not_in state.animations && state.focus_scroll_pending == 0 && state.mouse.buttons == 0
 	if s := space_by_id(&state.manager, w.space); s != nil {
 		at_rest =
 			at_rest &&
@@ -1756,7 +1757,10 @@ native_resize_cover_update :: proc(
 		// old/current texture mix. It keeps its own size: the rect grows
 		// into the app's background colour or crops the old content, so
 		// text never stretches. Redrawn only when the rect's size changes.
-		size := [2]f64{min(math.round(frame.w), surface.frame.w), min(math.round(frame.h), surface.frame.h)}
+		size := [2]f64 {
+			min(math.round(frame.w), surface.frame.w),
+			min(math.round(frame.h), surface.frame.h),
+		}
 		if size != images.drawn {
 			if !images.background_ready {
 				images.background = resize_background(images.initial)
@@ -1786,10 +1790,18 @@ native_resize_cover_update :: proc(
 				CGContextClearRect(surface.ctx, {0, 0, surface.frame.w, surface.frame.h})
 				paint(surface.ctx, &images, top, {0, top - size[1], size[0], size[1]})
 			} else {
-				paint(surface.ctx, &images, top, {old[0], top - size[1], size[0] - old[0], size[1]})
+				paint(
+					surface.ctx,
+					&images,
+					top,
+					{old[0], top - size[1], size[0] - old[0], size[1]},
+				)
 				paint(surface.ctx, &images, top, {0, top - size[1], size[0], size[1] - old[1]})
 				if size[0] < old[0] {
-					CGContextClearRect(surface.ctx, {size[0], top - old[1], old[0] - size[0], old[1]})
+					CGContextClearRect(
+						surface.ctx,
+						{size[0], top - old[1], old[0] - size[0], old[1]},
+					)
 				}
 				if size[1] < old[1] {
 					CGContextClearRect(surface.ctx, {0, top - old[1], old[0], old[1] - size[1]})

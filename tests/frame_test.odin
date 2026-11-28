@@ -218,18 +218,26 @@ server_placed_frame_still_writes_position :: proc(t: ^testing.T) {
 		r: Frame_Recorder
 		defer delete(r.names)
 		err := mac.apply_accessibility_frame(
-			nil, nil, shown, {&r, frame_enhanced, frame_set},
+			nil,
+			nil,
+			shown,
+			{&r, frame_enhanced, frame_set},
 			mac.frame_write_previous(shown, placed),
 		)
 		testing.expect_value(t, err, "")
 		testing.expect_value(t, len(r.names), placed ? 1 : 0)
-		if placed && len(r.names) == 1 {testing.expect_value(t, r.names[0], "AXPosition")}
+		if placed && len(r.names) == 1 {
+			testing.expect_value(t, r.names[0], "AXPosition")
+		}
 	}
 	// A resize after placement writes the full frame (position included).
 	r: Frame_Recorder
 	defer delete(r.names)
 	_ = mac.apply_accessibility_frame(
-		nil, nil, {0, 30, 2240, 1123}, {&r, frame_enhanced, frame_set},
+		nil,
+		nil,
+		{0, 30, 2240, 1123},
+		{&r, frame_enhanced, frame_set},
 		mac.frame_write_previous(shown, true),
 	)
 	testing.expect(t, slice_has(r.names[:], "AXPosition"))
@@ -237,6 +245,10 @@ server_placed_frame_still_writes_position :: proc(t: ^testing.T) {
 }
 
 slice_has :: proc(names: []string, name: string) -> bool {
-	for n in names {if n == name {return true}}
+	for n in names {
+		if n == name {
+			return true
+		}
+	}
 	return false
 }

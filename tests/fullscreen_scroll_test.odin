@@ -1,8 +1,8 @@
 package tests
 
 import mac "../src"
-import "core:testing"
 import layout "../src/layout"
+import "core:testing"
 
 @(test)
 fullscreen_return_restores_scroll_column_order_and_requested_width :: proc(t: ^testing.T) {
@@ -22,7 +22,9 @@ fullscreen_return_restores_scroll_column_order_and_requested_width :: proc(t: ^t
 	mac.flush(&m, s)
 	n := layout.first(s.view.root)
 	for id in ([3]u32{1, 2, 3}) {
-		if !testing.expect(t, n != nil) { return }
+		if !testing.expect(t, n != nil) {
+			return
+		}
 		testing.expect_value(t, n.windows[0], id)
 		n = layout.next(n)
 	}
@@ -42,7 +44,9 @@ fullscreen_return_keeps_first_and_last_columns_and_full_width_setting :: proc(t:
 		testing.expect_value(t, mac.reconcile_window_memberships(&m), "")
 		n := layout.first(s.view.root)
 		for id in ([3]u32{1, 2, 3}) {
-			if !testing.expect(t, n != nil) { break }
+			if !testing.expect(t, n != nil) {
+				break
+			}
 			testing.expect_value(t, n.windows[0], id); n = layout.next(n)
 		}
 		testing.expect(t, layout.find(s.view.root, target).column_full)
@@ -68,7 +72,7 @@ fullscreen_return_restores_row_to_surviving_tabbed_column :: proc(t: ^testing.T)
 	testing.expect(t, n == layout.find(s.view.root, 1) && n == layout.find(s.view.root, 3))
 	testing.expect_value(t, n.count, 3)
 	testing.expect(t, n.column_tabbed)
-	for i in 0 ..< 3 { testing.expect_value(t, n.windows[i], order[i]) }
+	for i in 0 ..< 3 {testing.expect_value(t, n.windows[i], order[i])}
 }
 
 @(test)

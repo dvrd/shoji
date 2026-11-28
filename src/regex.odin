@@ -10,10 +10,10 @@ foreign import libc "system:c"
 // Darwin regex_t's public ABI; compiled expressions remain owned by libSystem.
 // Matching uses the same REG_EXTENDED grammar as yabai.
 POSIX_Regex :: struct {
-	magic: i32,
+	magic:          i32,
 	subexpressions: uint,
-	end: cstring,
-	guts: rawptr,
+	end:            cstring,
+	guts:           rawptr,
 }
 @(default_calling_convention = "c")
 foreign libc {
@@ -35,12 +35,7 @@ filter_set :: proc(f: ^Filter, pattern: string, exclude: bool) -> bool {
 		return false
 	}
 	expression: POSIX_Regex
-	if regcomp(
-		   &expression,
-		   strings.clone_to_cstring(pattern, context.temp_allocator),
-		   1,
-	   ) !=
-	   0 {
+	if regcomp(&expression, strings.clone_to_cstring(pattern, context.temp_allocator), 1) != 0 {
 		return false
 	}
 	filter_destroy(f)
@@ -54,13 +49,7 @@ filter_matches :: proc(f: Filter, text: string) -> bool {
 	}
 	expression := f.expression
 	matched :=
-		regexec(
-			&expression,
-			strings.clone_to_cstring(text, context.temp_allocator),
-			0,
-			nil,
-			0,
-		) ==
+		regexec(&expression, strings.clone_to_cstring(text, context.temp_allocator), 0, nil, 0) ==
 		0
 	return matched != f.exclude
 }

@@ -1,9 +1,9 @@
 package main
 
+import inject "../inject"
 import "core:fmt"
 import "core:os"
 import "core:strconv"
-import inject "../inject"
 
 main :: proc() {
 	when ODIN_ARCH == .arm64 {
@@ -13,9 +13,12 @@ main :: proc() {
 			os.exit(1)
 		}
 	}
-	if len(os.args) != 2 && !(len(os.args) == 3 && os.args[1] == "--self-test-windowserver-payload") &&
+	if len(os.args) != 2 &&
+	   !(len(os.args) == 3 && os.args[1] == "--self-test-windowserver-payload") &&
 	   !(len(os.args) == 4 && os.args[1] == "--windowserver") {
-		fmt.eprintln("usage: shoji-loader PAYLOAD | --self-test | --self-test-windowserver-payload PAYLOAD | --windowserver PID PAYLOAD")
+		fmt.eprintln(
+			"usage: shoji-loader PAYLOAD | --self-test | --self-test-windowserver-payload PAYLOAD | --windowserver PID PAYLOAD",
+		)
 		os.exit(2)
 	}
 	err: string
@@ -33,6 +36,8 @@ main :: proc() {
 	} else {
 		err = inject.inject(os.args[1])
 	}
-	if err != "" { fmt.eprintln(err); os.exit(1) }
+	if err != "" {
+		fmt.eprintln(err); os.exit(1)
+	}
 	fmt.println("Odin loader completed")
 }

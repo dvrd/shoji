@@ -1,10 +1,10 @@
 package tests
 
 import mac "../src"
+import ipc "../src/ipc"
 import "core:math"
 import "core:testing"
 import "core:time"
-import ipc "../src/ipc"
 
 @(test)
 frame_present_latency_is_the_target_delta :: proc(t: ^testing.T) {
@@ -32,9 +32,7 @@ display_pacer_coalesces_pulses_and_consumes_once :: proc(t: ^testing.T) {
 }
 
 @(test)
-display_pacer_skips_obsolete_work_and_has_throttled_fallback :: proc(
-	t: ^testing.T,
-) {
+display_pacer_skips_obsolete_work_and_has_throttled_fallback :: proc(t: ^testing.T) {
 	p: mac.Frame_Pacer
 	mac.frame_pacer_pulse(&p, 10.016, 10, 1.0 / 60)
 	ready, at, fallback := mac.frame_pacer_take(&p, 10.080, true)
@@ -52,33 +50,21 @@ display_pacer_skips_obsolete_work_and_has_throttled_fallback :: proc(
 }
 
 @(test)
-display_pacer_rejects_invalid_timestamps_and_config_is_explicit :: proc(
-	t: ^testing.T,
-) {
+display_pacer_rejects_invalid_timestamps_and_config_is_explicit :: proc(t: ^testing.T) {
 	p: mac.Frame_Pacer
 	for at in ([4]f64 {
 			math.nan_f64(),
 			math.inf_f64(1),
 			11,
 			9,
-		}) { mac.frame_pacer_pulse(&p, at, 10, 1.0 / 60) }
+		}) {mac.frame_pacer_pulse(&p, at, 10, 1.0 / 60)}
 	testing.expect(t, !p.pending)
 	m: mac.Manager; r: Recorder; fixture(&m, &r)
 	defer mac.manager_destroy(&m); defer delete(r.actions)
-	testing.expect(
-		t,
-		!mac.execute(&m, {"config", "scroll_frame_pacing", "on"}).failed,
-	)
+	testing.expect(t, !mac.execute(&m, {"config", "scroll_frame_pacing", "on"}).failed)
 	testing.expect(t, m.scroll_frame_pacing)
-	testing.expect_value(
-		t,
-		mac.execute(&m, {"config", "scroll_frame_pacing"}).text,
-		"on",
-	)
-	testing.expect(
-		t,
-		mac.execute(&m, {"config", "scroll_frame_pacing", "maybe"}).failed,
-	)
+	testing.expect_value(t, mac.execute(&m, {"config", "scroll_frame_pacing"}).text, "on")
+	testing.expect(t, mac.execute(&m, {"config", "scroll_frame_pacing", "maybe"}).failed)
 	testing.expect(
 		t,
 		mac.execute(&m, {"config", "--space", "100", "scroll_frame_pacing", "on"}).failed,
@@ -86,9 +72,7 @@ display_pacer_rejects_invalid_timestamps_and_config_is_explicit :: proc(
 }
 
 @(test)
-pending_scroll_input_defers_rediscovery_until_presentation :: proc(
-	t: ^testing.T,
-) {
+pending_scroll_input_defers_rediscovery_until_presentation :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder
 	state.event_user = &r; state.dirty = true
 	state.mouse.scroll_tracking = true
@@ -102,9 +86,7 @@ pending_scroll_input_defers_rediscovery_until_presentation :: proc(
 }
 
 @(test)
-paced_input_coalesces_native_events_without_early_frame_writes :: proc(
-	t: ^testing.T,
-) {
+paced_input_coalesces_native_events_without_early_frame_writes :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder; niri_fixture(&state.manager, &r)
 	m := &state.manager
 	defer mac.manager_destroy(m); defer delete(r.actions)
@@ -160,9 +142,7 @@ queued_resize_uses_execution_time_after_a_slow_refresh :: proc(t: ^testing.T) {
 	if !testing.expect(t, mac.command_accept(&server, fds[1])) {
 		return
 	}
-	data, valid := ipc.encode_message(
-		{"window", "1", "--column-width", "abs:900"},
-	)
+	data, valid := ipc.encode_message({"window", "1", "--column-width", "abs:900"})
 	if !testing.expect(t, valid) {
 		return
 	}
@@ -171,16 +151,11 @@ queued_resize_uses_execution_time_after_a_slow_refresh :: proc(t: ^testing.T) {
 	mac.command_server_tick(&server, &m)
 	testing.expect(t, m.spaces[0].view.scroll.geometry_began >= now)
 	mac.scroll_motion_tick(&m, now + .05)
-	testing.expect(
-		t,
-		m.windows[1].frame.w > before && m.windows[1].frame.w < 900,
-	)
+	testing.expect(t, m.windows[1].frame.w > before && m.windows[1].frame.w < 900)
 }
 
 @(test)
-failed_display_link_creation_retries_on_the_same_display_with_backoff :: proc(
-	t: ^testing.T,
-) {
+failed_display_link_creation_retries_on_the_same_display_with_backoff :: proc(t: ^testing.T) {
 	clock := mac.Display_Clock {
 		display = 10,
 	}

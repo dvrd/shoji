@@ -6,7 +6,9 @@ import objc "core:sys/darwin/Foundation"
 import posix "core:sys/posix"
 import "core:time"
 
-Rect :: struct {x, y, w, h: f64}
+Rect :: struct {
+	x, y, w, h: f64,
+}
 
 foreign import libc "system:c"
 foreign import cf "system:CoreFoundation.framework"
@@ -14,52 +16,44 @@ foreign import sls "system:SkyLight.framework"
 foreign import ax "system:ApplicationServices.framework"
 
 Ref :: rawptr
-Point :: struct {x, y: f64}
+Point :: struct {
+	x, y: f64,
+}
 @(default_calling_convention = "c")
 foreign cf {
- CFRelease :: proc(ref: Ref) ---
- // Declared once for every package: Odin renames a foreign variable
- // declared in two packages (`_kCFBooleanTrue.1`), which fails to link.
- kCFBooleanTrue, kCFBooleanFalse: Ref
- CFGetTypeID :: proc(ref: Ref) -> uint ---
- CFStringGetTypeID :: proc() -> uint ---
- CFStringGetLength :: proc(ref: Ref) -> int ---
- CFNumberCreate :: proc(allocator: Ref, type: i32, value: rawptr) -> Ref ---
+	CFRelease :: proc(ref: Ref) ---
+	// Declared once for every package: Odin renames a foreign variable
+	// declared in two packages (`_kCFBooleanTrue.1`), which fails to link.
+	kCFBooleanTrue, kCFBooleanFalse: Ref
+	CFGetTypeID :: proc(ref: Ref) -> uint ---
+	CFStringGetTypeID :: proc() -> uint ---
+	CFStringGetLength :: proc(ref: Ref) -> int ---
+	CFNumberCreate :: proc(allocator: Ref, type: i32, value: rawptr) -> Ref ---
 }
 @(default_calling_convention = "c")
 foreign ax {
- kAXTrustedCheckOptionPrompt: Ref
+	kAXTrustedCheckOptionPrompt: Ref
 }
 @(default_calling_convention = "c")
 foreign sls {
- SLSMainConnectionID :: proc() -> i32 ---
- SLSManagedDisplayGetCurrentSpace :: proc(connection: i32, display: Ref) -> u64 ---
- SLSGetWindowBounds :: proc(connection: i32, window: u32, frame: ^Rect) -> i32 ---
- SLSGetWindowAlpha :: proc(connection: i32, window: u32, alpha: ^f32) -> i32 ---
+	SLSMainConnectionID :: proc() -> i32 ---
+	SLSManagedDisplayGetCurrentSpace :: proc(connection: i32, display: Ref) -> u64 ---
+	SLSGetWindowBounds :: proc(connection: i32, window: u32, frame: ^Rect) -> i32 ---
+	SLSGetWindowAlpha :: proc(connection: i32, window: u32, alpha: ^f32) -> i32 ---
 }
 @(default_calling_convention = "c")
 foreign libc {
- getuid :: proc() -> u32 ---
- __error :: proc() -> ^i32 ---
+	getuid :: proc() -> u32 ---
+	__error :: proc() -> ^i32 ---
 }
 
 text :: proc(ref: Ref) -> string {
 	if ref == nil || CFGetTypeID(ref) != CFStringGetTypeID() {
 		return ""
 	}
-	size :=
-		CF.StringGetMaximumSizeForEncoding(
-			CF.Index(CFStringGetLength(ref)),
-			0x08000100,
-		) +
-		1
+	size := CF.StringGetMaximumSizeForEncoding(CF.Index(CFStringGetLength(ref)), 0x08000100) + 1
 	buffer := make([]u8, int(size), context.temp_allocator)
-	if !CF.StringGetCString(
-		CF.String(ref),
-		raw_data(buffer),
-		size,
-		0x08000100,
-	) {
+	if !CF.StringGetCString(CF.String(ref), raw_data(buffer), size, 0x08000100) {
 		return ""
 	}
 	return string(cstring(raw_data(buffer)))
@@ -76,16 +70,16 @@ pool_pop :: proc(pool: ^objc.Object) {
 
 Unix_Address :: struct {
 	length, family: u8,
-	path: [104]u8,
+	path:           [104]u8,
 }
 
 Timeval :: struct {
-	seconds: i64,
+	seconds:      i64,
 	microseconds: i32,
 }
 
 Poll_FD :: struct {
-	fd: i32,
+	fd:              i32,
 	events, revents: i16,
 }
 
@@ -157,11 +151,7 @@ wait_socket :: proc(fd: i32, events: i16, deadline: time.Time) -> bool {
 			fd     = fd,
 			events = events,
 		}
-		if result := poll(
-			&ready,
-			1,
-			i32(max(1, remaining / time.Millisecond)),
-		); result > 0 {
+		if result := poll(&ready, 1, i32(max(1, remaining / time.Millisecond))); result > 0 {
 			return true
 		} else if result < 0 && __error()^ != 4 {
 			return false
@@ -171,8 +161,7 @@ wait_socket :: proc(fd: i32, events: i16, deadline: time.Time) -> bool {
 
 read_exact :: proc(fd: i32, buffer: []u8, deadline: time.Time = {}) -> bool {
 	flags := posix.fcntl(posix.FD(fd), .GETFL)
-	if flags < 0 ||
-	   posix.fcntl(posix.FD(fd), .SETFL, flags | posix.O_NONBLOCK) != 0 {
+	if flags < 0 || posix.fcntl(posix.FD(fd), .SETFL, flags | posix.O_NONBLOCK) != 0 {
 		return false
 	}
 	defer posix.fcntl(posix.FD(fd), .SETFL, flags)
@@ -185,12 +174,7 @@ read_exact :: proc(fd: i32, buffer: []u8, deadline: time.Time = {}) -> bool {
 		if !wait_socket(fd, 1, deadline) {
 			return false
 		}
-		n := recv(
-			fd,
-			raw_data(buffer[offset:]),
-			uint(len(buffer)) - uint(offset),
-			0x80,
-		)
+		n := recv(fd, raw_data(buffer[offset:]), uint(len(buffer)) - uint(offset), 0x80)
 		if n < 0 && (__error()^ == 4 || __error()^ == 35) {
 			continue
 		}
@@ -204,8 +188,7 @@ read_exact :: proc(fd: i32, buffer: []u8, deadline: time.Time = {}) -> bool {
 
 write_all :: proc(fd: i32, buffer: []u8, deadline: time.Time = {}) -> bool {
 	flags := posix.fcntl(posix.FD(fd), .GETFL)
-	if flags < 0 ||
-	   posix.fcntl(posix.FD(fd), .SETFL, flags | posix.O_NONBLOCK) != 0 {
+	if flags < 0 || posix.fcntl(posix.FD(fd), .SETFL, flags | posix.O_NONBLOCK) != 0 {
 		return false
 	}
 	defer posix.fcntl(posix.FD(fd), .SETFL, flags)
@@ -218,12 +201,7 @@ write_all :: proc(fd: i32, buffer: []u8, deadline: time.Time = {}) -> bool {
 		if !wait_socket(fd, 4, deadline) {
 			return false
 		}
-		n := send(
-			fd,
-			raw_data(buffer[offset:]),
-			uint(len(buffer)) - uint(offset),
-			0x80,
-		)
+		n := send(fd, raw_data(buffer[offset:]), uint(len(buffer)) - uint(offset), 0x80)
 		if n < 0 && (__error()^ == 4 || __error()^ == 35) {
 			continue
 		}

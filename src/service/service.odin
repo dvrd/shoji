@@ -1,12 +1,12 @@
 package service
 
+import "../native"
+import support "../support"
 import "core:fmt"
 import "core:os"
 import "core:strings"
-import "core:time"
 import posix "core:sys/posix"
-import support "../support"
-import "../native"
+import "core:time"
 foreign import service_libc "system:c"
 
 @(default_calling_convention = "c")
@@ -16,8 +16,8 @@ foreign service_libc {
 
 LABEL :: "tech.shoji.window-manager"
 Service_Manager :: struct {
-	home: string,
-	uid: int,
+	home:     string,
+	uid:      int,
 	executor: support.Executor,
 }
 plist_path :: proc(m: Service_Manager) -> string {
@@ -39,8 +39,7 @@ loaded :: proc(m: Service_Manager) -> bool {
 escape :: proc(value: string) -> string {
 	result := strings.builder_make(context.allocator)
 	for c in value {
-		switch
-		c {case '&':
+		switch c {case '&':
 			strings.write_string(&result, "&amp;"); case '<':
 			strings.write_string(&result, "&lt;"); case '>':
 			strings.write_string(&result, "&gt;"); case '"':
@@ -69,11 +68,15 @@ configuration :: proc(
 	args := make([dynamic]string); append(&args, binary)
 	if config != "" {
 		path := support.real(config)
-		if !support.regular(path) {return "", "config must be a regular file"}
+		if !support.regular(path) {
+			return "", "config must be a regular file"
+		}
 		append(&args, "-c", path)
 	}
 	// The daemon resolves the Dock payload beside its own binary.
-	if dock_payload {append(&args, "--sa")}
+	if dock_payload {
+		append(&args, "--sa")
+	}
 	b := strings.builder_make(context.allocator)
 	strings.write_string(
 		&b,
@@ -84,10 +87,7 @@ configuration :: proc(
 		`</string><key>ProgramArguments</key><array>`,
 	)
 	for arg in args {
-		strings.write_string(
-			&b,
-			fmt.tprintf("<string>%s</string>", escape(arg)),
-		)
+		strings.write_string(&b, fmt.tprintf("<string>%s</string>", escape(arg)))
 	}
 	strings.write_string(
 		&b,
@@ -112,15 +112,7 @@ ownership :: proc(m: Service_Manager, required: bool) -> string {
 	}
 	label, err := support.checked(
 		m.executor,
-		[]string {
-			"/usr/bin/plutil",
-			"-extract",
-			"Label",
-			"raw",
-			"-o",
-			"-",
-			path,
-		},
+		[]string{"/usr/bin/plutil", "-extract", "Label", "raw", "-o", "-", path},
 	)
 	if err != "" || support.trim(label) != LABEL {
 		return "existing plist belongs to another service or is invalid"
@@ -177,12 +169,27 @@ service_start_configured :: proc(
 }
 
 service_binary :: proc(m: Service_Manager, fallback: string) -> (string, string) {
-	if err := ownership(m, false); err != "" { return "", err }
-	if !support.exists(plist_path(m)) { return support.real(fallback), "" }
-	value, err := support.checked(m.executor, []string{
-		"/usr/bin/plutil", "-extract", "ProgramArguments.0", "raw", "-o", "-", plist_path(m),
-	})
-	if err != "" || support.trim(value) == "" { return "", "cannot read the service executable" }
+	if err := ownership(m, false); err != "" {
+		return "", err
+	}
+	if !support.exists(plist_path(m)) {
+		return support.real(fallback), ""
+	}
+	value, err := support.checked(
+		m.executor,
+		[]string {
+			"/usr/bin/plutil",
+			"-extract",
+			"ProgramArguments.0",
+			"raw",
+			"-o",
+			"-",
+			plist_path(m),
+		},
+	)
+	if err != "" || support.trim(value) == "" {
+		return "", "cannot read the service executable"
+	}
 	return support.real(support.trim(value)), ""
 }
 
@@ -196,45 +203,72 @@ request_accessibility :: proc() {
 	}
 }
 
-Permission_Choice :: enum { Invalid, Wait, Stop }
+Permission_Choice :: enum {
+	Invalid,
+	Wait,
+	Stop,
+}
 accessibility_choice :: proc(input: string) -> Permission_Choice {
 	lower := strings.to_lower(strings.trim_space(input))
 	defer delete(lower)
 	switch lower {
-	case "", "y", "yes", "w", "wait": return .Wait
-	case "n", "no", "s", "stop": return .Stop
-	case: return .Invalid
+	case "", "y", "yes", "w", "wait":
+		return .Wait
+	case "n", "no", "s", "stop":
+		return .Stop
+	case:
+		return .Invalid
 	}
 }
 
 accessibility_more_time :: proc() -> bool {
 	for {
-		fmt.eprint("service: Still waiting for Accessibility approval. Wait another two minutes? [Y/n] ")
+		fmt.eprint(
+			"service: Still waiting for Accessibility approval. Wait another two minutes? [Y/n] ",
+		)
 		input: [256]byte
 		for {
-			if support.interrupted() { return false }
-			if AXIsProcessTrusted() { return true }
-			fd := posix.pollfd{fd = posix.STDIN_FILENO, events = {.IN}}
+			if support.interrupted() {
+				return false
+			}
+			if AXIsProcessTrusted() {
+				return true
+			}
+			fd := posix.pollfd {
+				fd     = posix.STDIN_FILENO,
+				events = {.IN},
+			}
 			ready := posix.poll(&fd, 1, 1000)
 			if ready < 0 {
-				if support.interrupted() { return false }
+				if support.interrupted() {
+					return false
+				}
 				continue
 			}
-			if ready == 0 { continue }
-			if .IN not_in fd.revents { return false }
+			if ready == 0 {
+				continue
+			}
+			if .IN not_in fd.revents {
+				return false
+			}
 			n, err := os.read(os.stdin, input[:])
-			if err != nil || n == 0 { return false }
+			if err != nil || n == 0 {
+				return false
+			}
 			switch accessibility_choice(string(input[:n])) {
-			case .Wait: return true
-			case .Stop: return false
-			case .Invalid: fmt.eprintln("service: enter yes to wait or no to stop"); break
+			case .Wait:
+				return true
+			case .Stop:
+				return false
+			case .Invalid:
+				fmt.eprintln("service: enter yes to wait or no to stop"); break
 			}
 		}
 	}
 }
 
-accessibility_trusted :: proc() -> bool { return AXIsProcessTrusted() }
-accessibility_tick :: proc() { time.sleep(time.Second) }
+accessibility_trusted :: proc() -> bool {return AXIsProcessTrusted()}
+accessibility_tick :: proc() {time.sleep(time.Second)}
 
 accessibility_countdown :: proc(
 	seconds: int,
@@ -244,51 +278,88 @@ accessibility_countdown :: proc(
 	show_timer := isatty(i32(posix.STDERR_FILENO)) != 0
 	for remaining := seconds; remaining > 0; remaining -= 1 {
 		if support.interrupted() || trusted() {
-			if show_timer { fmt.eprint("\r\033[K") }
+			if show_timer {
+				fmt.eprint("\r\033[K")
+			}
 			return !support.interrupted()
 		}
 		if show_timer {
-			fmt.eprintf("\rservice: Waiting for approval — %d:%02d until the next prompt (Ctrl-C to cancel)", remaining / 60, remaining % 60)
+			fmt.eprintf(
+				"\rservice: Waiting for approval — %d:%02d until the next prompt (Ctrl-C to cancel)",
+				remaining / 60,
+				remaining % 60,
+			)
 		}
 		tick()
 	}
-	if show_timer { fmt.eprint("\r\033[K") }
+	if show_timer {
+		fmt.eprint("\r\033[K")
+	}
 	return !support.interrupted() && trusted()
 }
 
 accessibility_wait :: proc(m: Service_Manager) -> bool {
 	request_accessibility()
-	result := support.process_run(m.executor, []string{
-		"/usr/bin/open", "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
-	})
+	result := support.process_run(
+		m.executor,
+		[]string {
+			"/usr/bin/open",
+			"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+		},
+	)
 	if result.code != 0 {
 		fmt.eprintln("service: open System Settings → Privacy & Security → Accessibility")
 	}
-	fmt.eprintln("service: allow Shoji in Accessibility settings. Waiting for approval (Ctrl-C to cancel)...")
-	if isatty(i32(posix.STDIN_FILENO)) == 0 { return false }
+	fmt.eprintln(
+		"service: allow Shoji in Accessibility settings. Waiting for approval (Ctrl-C to cancel)...",
+	)
+	if isatty(i32(posix.STDIN_FILENO)) == 0 {
+		return false
+	}
 	for {
-		if accessibility_countdown(120) { return true }
-		if support.interrupted() { return false }
-		if !accessibility_more_time() { return false }
+		if accessibility_countdown(120) {
+			return true
+		}
+		if support.interrupted() {
+			return false
+		}
+		if !accessibility_more_time() {
+			return false
+		}
 	}
 }
 
 service_accessibility :: proc(
-	m: Service_Manager, current, requested: string,
+	m: Service_Manager,
+	current, requested: string,
 	trusted: proc() -> bool = accessibility_trusted,
-	wait: proc(Service_Manager) -> bool = accessibility_wait,
+	wait: proc(_: Service_Manager) -> bool = accessibility_wait,
 ) -> string {
 	binary, err := service_binary(m, requested)
-	if err != "" { return err }
-	if binary == "" { return "service executable does not exist" }
+	if err != "" {
+		return err
+	}
+	if binary == "" {
+		return "service executable does not exist"
+	}
 	if binary != support.real(current) {
-		return fmt.tprintf("service uses %s; run that executable to check its Accessibility permission", binary)
+		return fmt.tprintf(
+			"service uses %s; run that executable to check its Accessibility permission",
+			binary,
+		)
 	}
-	if trusted() || wait(m) { return "" }
+	if trusted() || wait(m) {
+		return ""
+	}
 	if err := stop(m); err != "" {
-		return support.cat("Accessibility permission is missing and the service could not be stopped: ", err)
+		return support.cat(
+			"Accessibility permission is missing and the service could not be stopped: ",
+			err,
+		)
 	}
-	return "Accessibility permission is required; approve Shoji in System Settings, then run shoji service start again"
+	return(
+		"Accessibility permission is required; approve Shoji in System Settings, then run shoji service start again" \
+	)
 }
 stop :: proc(m: Service_Manager) -> string {
 	if err := ownership(m, false); err != "" {

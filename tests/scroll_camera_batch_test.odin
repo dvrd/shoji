@@ -11,14 +11,20 @@ camera_fixture :: proc(m: ^mac.Manager, r: ^Recorder, batch_result: bool) {
 	mac.execute(m, {"config", "scroll_animation", "on"})
 	m.animation_duration = 0.5
 	m.layout_batch = record_batch
-	batch_recorder = {result = batch_result}
+	batch_recorder = {
+		result = batch_result,
+	}
 	mac.execute(m, {"window", "3", "--focus"})
 	resize(&r.actions, 0)
 }
 
 @(private = "file")
 frame_writes :: proc(r: ^Recorder) -> (count: int) {
-	for a in r.actions {if a.kind == .Frame {count += 1}}
+	for a in r.actions {
+		if a.kind == .Frame {
+			count += 1
+		}
+	}
 	return
 }
 
@@ -34,7 +40,11 @@ scroll_camera_frames_land_through_one_batch_and_resync_once_settled :: proc(t: ^
 	// The camera moved the strip without a single Accessibility write.
 	testing.expect_value(t, frame_writes(&r), 0)
 	moved := 0
-	for _, w in m.windows {if w.ax_stale {moved += 1; testing.expect(t, w.server_placed)}}
+	for _, w in m.windows {
+		if w.ax_stale {
+			moved += 1; testing.expect(t, w.server_placed)
+		}
+	}
 	testing.expect(t, moved > 0)
 	// Settling sends each stale window its final frame exactly once.
 	testing.expect_value(t, mac.scroll_motion_tick(&m, 0.4), "")
@@ -82,7 +92,11 @@ scroll_camera_batch_refusal_falls_back_to_frame_writes :: proc(t: ^testing.T) {
 
 @(private = "file")
 stale_windows :: proc(m: ^mac.Manager) -> (count: int) {
-	for _, w in m.windows {if w.ax_stale {count += 1}}
+	for _, w in m.windows {
+		if w.ax_stale {
+			count += 1
+		}
+	}
 	return
 }
 
@@ -93,7 +107,9 @@ scroll_drag_batches_every_pan_and_spring_off_release_resyncs :: proc(t: ^testing
 	defer delete(batch_recorder.moves)
 	niri_open(&m, 2); niri_open(&m, 3)
 	m.layout_batch = record_batch
-	batch_recorder = {result = true}
+	batch_recorder = {
+		result = true,
+	}
 	resize(&r.actions, 0)
 	s := m.spaces[0]
 	mac.scroll_begin_pan(&m, s)
@@ -120,7 +136,9 @@ scroll_drag_release_hands_over_to_the_batched_spring :: proc(t: ^testing.T) {
 	mac.execute(&m, {"config", "scroll_animation", "on"})
 	m.animation_duration = 0.5
 	m.layout_batch = record_batch
-	batch_recorder = {result = true}
+	batch_recorder = {
+		result = true,
+	}
 	resize(&r.actions, 0)
 	s := m.spaces[0]
 	mac.scroll_begin_pan(&m, s)

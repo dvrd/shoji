@@ -1,14 +1,14 @@
 package tests
 
 import mac "../src"
+import health "../src/health"
+import service "../src/service"
 import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:sys/posix"
 import "core:testing"
 import "core:time"
-import health "../src/health"
-import service "../src/service"
 
 @(test)
 output_tail_keeps_most_recent_bytes_and_last_line :: proc(t: ^testing.T) {
@@ -63,15 +63,19 @@ payload_health_escalates_once_and_reports_recovery :: proc(t: ^testing.T) {
 	again := health.payload_health_failure(&h, "loader crashed", "", now)
 	testing.expect_value(t, again, health.Health_Transition.None)
 	testing.expect_value(t, h.state, health.Payload_Health_State.Failed)
-	testing.expect_value(t, health.payload_health_success(&h, now), health.Health_Transition.Recovered)
+	testing.expect_value(
+		t,
+		health.payload_health_success(&h, now),
+		health.Health_Transition.Recovered,
+	)
 	testing.expect_value(t, h.failures, u32(0))
 	testing.expect_value(t, health.payload_health_success(&h, now), health.Health_Transition.None)
 }
 
 @(test)
 reload_failures_escalate_and_release_waiting_config :: proc(t: ^testing.T) {
-	r: mac.Addition_Reload;rec: Reload_Recorder
-	reload_fixture(&r, &rec);defer delete(rec.phases)
+	r: mac.Addition_Reload; rec: Reload_Recorder
+	reload_fixture(&r, &rec); defer delete(rec.phases)
 	started := false
 	config_launch_count = 0
 	now := time.now()
@@ -91,7 +95,10 @@ reload_failures_escalate_and_release_waiting_config :: proc(t: ^testing.T) {
 	}
 	testing.expect_value(t, r.payload_health.state, health.Payload_Health_State.Failed)
 	testing.expect_value(t, r.transition, health.Health_Transition.Failed)
-	testing.expect(t, strings.contains(health.bounded_get(&r.payload_health.cause), "killed by signal 9"))
+	testing.expect(
+		t,
+		strings.contains(health.bounded_get(&r.payload_health.cause), "killed by signal 9"),
+	)
 	testing.expect(t, mac.startup_config_start("cfg", &r, &started, record_config_launch))
 	testing.expect(t, started && config_launch_count == 1)
 }
@@ -121,7 +128,8 @@ crash_report_lookup_picks_newest_matching_report_since_spawn :: proc(t: ^testing
 @(test)
 config_report_attributes_errors_to_traced_lines_across_chunks :: proc(t: ^testing.T) {
 	report: health.Config_Report
-	text := "+shojirc:4: shoji -m config layout scroll\n" +
+	text :=
+		"+shojirc:4: shoji -m config layout scroll\n" +
 		"+shojirc:12: shoji -m config focus_ring_color 0xff\n" +
 		"Dock scripting addition is not loaded; use --load-sa\n" +
 		"++ nested\n"
@@ -167,7 +175,10 @@ config_run_reports_failing_line_from_real_shell :: proc(t: ^testing.T) {
 	testing.expect(t, mac.config_run_start(&run, path))
 	status: i32
 	testing.expect_value(t, i32(posix.waitpid(posix.pid_t(run.pid), &status, {})), run.pid)
-	testing.expect(t, mac.config_run_finished(&run, run.pid, health.child_exit_from_status(status)))
+	testing.expect(
+		t,
+		mac.config_run_finished(&run, run.pid, health.child_exit_from_status(status)),
+	)
 	testing.expect(t, run.report.finished && !run.output_open)
 	testing.expect_value(t, run.report.exit, health.Child_Exit{.Exited, 1})
 	testing.expect_value(t, run.report.count, 1)
@@ -192,7 +203,8 @@ stderr_pipe_spawn_captures_child_output_and_exit :: proc(t: ^testing.T) {
 
 @(test)
 service_status_parses_launchd_and_renders_failures :: proc(t: ^testing.T) {
-	dump := "gui/501/tech.shoji.window-manager = {\n" +
+	dump :=
+		"gui/501/tech.shoji.window-manager = {\n" +
 		"\tstate = running\n" +
 		"\tprogram = /Users/u/shoji/bin/Shoji.app/Contents/MacOS/shoji\n" +
 		"\targuments = {\n\t\t/x/shoji\n\t\t-c\n\t\t/Users/u/.config/shoji/shojirc\n\t}\n" +
@@ -206,12 +218,12 @@ service_status_parses_launchd_and_renders_failures :: proc(t: ^testing.T) {
 	testing.expect_value(t, l.config, "/Users/u/.config/shoji/shojirc")
 	failures := []health.Health_Config_Failure_JSON{{4, "shoji -m bogus", "unknown domain"}}
 	h := health.Health_JSON {
-		payload = "failed",
-		payload_cause = "loader exited",
+		payload         = "failed",
+		payload_cause   = "loader exited",
 		config_finished = true,
-		config_exit = "exit status 1",
+		config_exit     = "exit status 1",
 		config_failures = failures,
-		notifications = "allowed",
+		notifications   = "allowed",
 	}
 	b := strings.builder_make(context.temp_allocator)
 	service.status_render(&b, {color = false, home = "/Users/u"}, l, h, "")

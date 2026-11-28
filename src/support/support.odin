@@ -28,23 +28,23 @@ interrupt_handler :: proc "c" (_: posix.Signal) {
 interrupted :: proc() -> bool {
 	return sync.atomic_load(&interrupt_requested) != 0
 }
-cancelled :: proc() -> bool { return interrupted() && cleanup_depth == 0 }
-begin_cleanup :: proc() { cleanup_depth += 1 }
-end_cleanup :: proc() { cleanup_depth -= 1 }
+cancelled :: proc() -> bool {return interrupted() && cleanup_depth == 0}
+begin_cleanup :: proc() {cleanup_depth += 1}
+end_cleanup :: proc() {cleanup_depth -= 1}
 
 Request :: struct {
-	args: []string,
+	args:       []string,
 	dir, input: string,
-	timeout: time.Duration,
-	env: []string,
+	timeout:    time.Duration,
+	env:        []string,
 }
 Result :: struct {
-	code: int,
+	code:            int,
 	out, diagnostic: string,
-	timed_out: bool,
+	timed_out:       bool,
 }
 Executor :: struct {
-	user: rawptr,
+	user:    rawptr,
 	execute: proc(_: rawptr, _: Request) -> Result,
 }
 process_run :: proc(
@@ -62,18 +62,13 @@ process_run :: proc(
 	if e.execute != nil {
 		return e.execute(e.user, r)
 	}
-	stage, err := os.make_directory_temp(
-		"",
-		"shoji-command-*",
-		context.allocator,
-	)
+	stage, err := os.make_directory_temp("", "shoji-command-*", context.allocator)
 	if err != nil {
 		return {-1, "", fmt.tprintf("temporary directory: %v", err), false}
 	}
 	defer os.remove_all(stage)
 	_ = os.chmod(stage, {.Read_User, .Write_User, .Execute_User})
-	outpath, errpath, inpath :=
-		join(stage, "stdout"), join(stage, "stderr"), join(stage, "stdin")
+	outpath, errpath, inpath := join(stage, "stdout"), join(stage, "stderr"), join(stage, "stdin")
 	if err := os.write_entire_file(inpath, input); err != nil {
 		return {-1, "", fmt.tprintf("command input: %v", err), false}
 	}
@@ -98,22 +93,14 @@ process_run :: proc(
 		command = true,
 	)
 	if start_error != nil {
-		return {
-			-1,
-			"",
-			fmt.tprintf("cannot start %s: %v", args[0], start_error),
-			false,
-		}
+		return {-1, "", fmt.tprintf("cannot start %s: %v", args[0], start_error), false}
 	}
 	began := time.tick_now()
 	state: os.Process_State
 	wait: os.Error
 	for {
 		remaining := timeout - time.tick_since(began)
-		state, wait = os.process_wait(
-			child,
-			clamp(remaining, 0, 100 * time.Millisecond),
-		)
+		state, wait = os.process_wait(child, clamp(remaining, 0, 100 * time.Millisecond))
 		if wait != .Timeout || remaining <= 0 || cancelled() {
 			break
 		}
@@ -121,10 +108,7 @@ process_run :: proc(
 	timed := wait == .Timeout
 	cleanup_error := stop_tree(child, group, wait == nil)
 	output, output_error := os.read_entire_file(outpath, context.allocator)
-	diagnostic, diagnostic_error := os.read_entire_file(
-		errpath,
-		context.allocator,
-	)
+	diagnostic, diagnostic_error := os.read_entire_file(errpath, context.allocator)
 	if output_error != nil || diagnostic_error != nil {
 		return {
 			-1,
@@ -141,30 +125,18 @@ process_run :: proc(
 	code := int(state.exit_code)
 	if wait != nil {
 		code = -1
-		diagnostic = transmute([]u8)fmt.tprintf(
-			"%s\n%s: %v",
-			string(diagnostic),
-			args[0],
-			wait,
-		)
+		diagnostic = transmute([]u8)fmt.tprintf("%s\n%s: %v", string(diagnostic), args[0], wait)
 	}
 	if cancelled() {
 		return {
 			130,
 			string(output),
-			cleanup_error == "" \
-				? "interrupted" \
-				: cat("interrupted; cleanup: ", cleanup_error),
+			cleanup_error == "" ? "interrupted" : cat("interrupted; cleanup: ", cleanup_error),
 			false,
 		}
 	}
 	if cleanup_error != "" {
-		return {
-			-1,
-			string(output),
-			cat(string(diagnostic), "; ", cleanup_error),
-			timed,
-		}
+		return {-1, string(output), cat(string(diagnostic), "; ", cleanup_error), timed}
 	}
 	return {code, string(output), string(diagnostic), timed}
 }
@@ -206,13 +178,13 @@ expand :: proc(path: string) -> string {
 		return join(home(), path[2:])
 	}; return path
 }
-home :: proc() -> string { return os.get_env("HOME", context.allocator) }
+home :: proc() -> string {return os.get_env("HOME", context.allocator)}
 kind :: proc(path: string) -> os.File_Type {
 	f, err := os.lstat(path, context.allocator)
 	return err == nil ? f.type : .Undetermined
 }
-regular :: proc(path: string) -> bool { return kind(path) == .Regular }
-exists :: proc(path: string) -> bool { return kind(path) != .Undetermined }
+regular :: proc(path: string) -> bool {return kind(path) == .Regular}
+exists :: proc(path: string) -> bool {return kind(path) != .Undetermined}
 mkdir :: proc(path: string) -> string {
 	err := os.make_directory_all(path); if err != nil && err != .Exist {
 		return fmt.tprintf("cannot create %s: %v", path, err)
@@ -224,8 +196,7 @@ write :: proc(path, text: string) -> string {
 }
 read :: proc(path: string) -> (string, string) {
 	b, err := os.read_entire_file(path, context.allocator)
-	return string(b),
-		err == nil ? "" : fmt.tprintf("cannot read %s: %v", path, err)
+	return string(b), err == nil ? "" : fmt.tprintf("cannot read %s: %v", path, err)
 }
 read_json :: proc(path: string, v: ^$T) -> string {
 	b, err := os.read_entire_file(path, context.allocator); if err != nil {
@@ -270,23 +241,19 @@ temp :: proc(prefix: string) -> (string, string) {
 	p, err := os.make_directory_temp("", cat(prefix, "-*"), context.allocator)
 	return p, err == nil ? "" : fmt.tprintf("temporary directory: %v", err)
 }
-trim :: proc(s: string) -> string { return strings.trim_space(s) }
+trim :: proc(s: string) -> string {return strings.trim_space(s)}
 hexadecimal :: proc(s: string, n: int) -> bool {
 	if len(s) != n {
 		return false
 	}; for c in s {
-		if !(c >= '0' && c <= '9' ||
-			   c >= 'a' && c <= 'f' ||
-			   c >= 'A' && c <= 'F') {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
 			return false
 		}
 	}; return true
 }
 safe_name :: proc(s: string) -> bool {
 	if len(s) == 0 ||
-	   !(s[0] >= '0' && s[0] <= '9' ||
-			   s[0] >= 'A' && s[0] <= 'Z' ||
-			   s[0] >= 'a' && s[0] <= 'z') {
+	   !(s[0] >= '0' && s[0] <= '9' || s[0] >= 'A' && s[0] <= 'Z' || s[0] >= 'a' && s[0] <= 'z') {
 		return false
 	}; for c in s {
 		if !(c >= '0' && c <= '9' ||
@@ -300,8 +267,8 @@ safe_name :: proc(s: string) -> bool {
 	}; return true
 }
 Options :: struct {
-	values: map[string]string,
-	flags: map[string]bool,
+	values:      map[string]string,
+	flags:       map[string]bool,
 	positionals: [dynamic]string,
 }
 parse :: proc(args: []string, values, flags: []string) -> (Options, string) {
@@ -365,19 +332,16 @@ environment :: proc(key, value: string, base: []string = nil) -> []string {
 		}
 	}; append(&result, cat(key, "=", value)); return result[:]
 }
-cat :: proc(parts: ..string) -> string { return strings.concatenate(parts) }
+cat :: proc(parts: ..string) -> string {return strings.concatenate(parts)}
 real :: proc(path: string) -> string {
 	buf: [4096]u8
-	p := posix.realpath(
-		strings.clone_to_cstring(expand(path)),
-		raw_data(buf[:]),
-	); if p == nil {
+	p := posix.realpath(strings.clone_to_cstring(expand(path)), raw_data(buf[:])); if p == nil {
 		return ""
 	}; return strings.clone(string(p))
 }
 clone_args :: proc(args: []string) -> []string {
 	copy_args := make([]string, len(args))
-	for arg, i in args { copy_args[i] = strings.clone(arg) }; return copy_args
+	for arg, i in args {copy_args[i] = strings.clone(arg)}; return copy_args
 }
 
 // Process execution and cancellation
@@ -443,7 +407,7 @@ process_start :: proc(
 			.SIGHUP,
 			.SIGQUIT,
 			.SIGPIPE,
-		}) { _ = posix.sigaddset(&defaults, signal) }
+		}) {_ = posix.sigaddset(&defaults, signal)}
 	if err := posix_spawnattr_setsigdefault(&attr, &defaults); err != nil {
 		return {}, 0, err
 	}
@@ -461,11 +425,7 @@ process_start :: proc(
 				0,
 			)
 		} else {
-			err = posix_spawn_file_actions_adddup2(
-				&actions,
-				i32(os.fd(file)),
-				i32(fd),
-			)
+			err = posix_spawn_file_actions_adddup2(&actions, i32(os.fd(file)), i32(fd))
 		}
 		if err != nil {
 			return {}, 0, err
@@ -480,23 +440,13 @@ process_start :: proc(
 		}
 	}
 	argv := make([]cstring, len(desc.command) + 1)
-	for arg, i in desc.command { argv[i] = strings.clone_to_cstring(arg) }
-	env := environment(
-		COMMAND_GROUP_ENV,
-		command || !isolated ? "1" : "",
-		desc.env,
-	)
+	for arg, i in desc.command {argv[i] = strings.clone_to_cstring(arg)}
+	env := environment(COMMAND_GROUP_ENV, command || !isolated ? "1" : "", desc.env)
 	envp := make([]cstring, len(env) + 1)
-	for item, i in env { envp[i] = strings.clone_to_cstring(item) }
+	for item, i in env {envp[i] = strings.clone_to_cstring(item)}
 	pid: posix.pid_t
-	if err := posix.posix_spawnp(
-		&pid,
-		argv[0],
-		&actions,
-		&attr,
-		raw_data(argv),
-		raw_data(envp),
-	); err != nil {
+	if err := posix.posix_spawnp(&pid, argv[0], &actions, &attr, raw_data(argv), raw_data(envp));
+	   err != nil {
 		return {}, 0, err
 	}
 	child, err := os.process_open(int(pid))
@@ -511,11 +461,7 @@ process_start :: proc(
 // Only a group returned by start may be signalled. Never signal the caller's
 // group or discover targets by executable name. Reap the direct child and allow
 // shells to reap their own children before escalating the remaining group.
-stop_tree :: proc(
-	child: os.Process,
-	group: posix.pid_t,
-	reaped: bool = false,
-) -> string {
+stop_tree :: proc(child: os.Process, group: posix.pid_t, reaped: bool = false) -> string {
 	if group > 1 {
 		_ = posix.kill(-group, .SIGTERM)
 	} else if !reaped {
@@ -529,11 +475,7 @@ stop_tree :: proc(
 			if err == nil {
 				reaped = true
 			} else if err != .Timeout {
-				return fmt.tprintf(
-					"cannot reap owned process %d: %v",
-					child.pid,
-					err,
-				)
+				return fmt.tprintf("cannot reap owned process %d: %v", child.pid, err)
 			}
 		}
 		alive := group > 1 && posix.kill(-group, posix.Signal(0)) == nil
@@ -551,11 +493,7 @@ stop_tree :: proc(
 	if !reaped {
 		_ = os.process_kill(child)
 		if _, err := os.process_wait(child, 3 * time.Second); err != nil {
-			return fmt.tprintf(
-				"cannot reap owned process %d: %v",
-				child.pid,
-				err,
-			)
+			return fmt.tprintf("cannot reap owned process %d: %v", child.pid, err)
 		}
 	}
 	return ""

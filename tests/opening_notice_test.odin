@@ -4,9 +4,7 @@ import mac "../src"
 import "core:testing"
 
 @(test)
-opening_notice_follows_the_blocked_app_across_focus_and_space_changes :: proc(
-	t: ^testing.T,
-) {
+opening_notice_follows_the_blocked_app_across_focus_and_space_changes :: proc(t: ^testing.T) {
 	m: mac.Manager
 	r: Recorder
 	fixture(&m, &r)
@@ -30,14 +28,12 @@ opening_notice_follows_the_blocked_app_across_focus_and_space_changes :: proc(
 	testing.expect(t, mac.opening_notice_space(&m, 42) == nil)
 }
 
-notice_query_count :: proc() -> i32 { return 42 }
+notice_query_count :: proc() -> i32 {return 42}
 notice_unexpected_query :: proc() -> i32 {
 	panic("idle notice queried native foreground state")
 }
 @(test)
-opening_notice_skips_native_queries_until_work_or_a_surface_exists :: proc(
-	t: ^testing.T,
-) {
+opening_notice_skips_native_queries_until_work_or_a_surface_exists :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder; fixture(&state.manager, &r)
 	defer mac.manager_destroy(&state.manager); defer delete(r.actions)
 	mac.opening_notice_tick(&state, notice_unexpected_query)

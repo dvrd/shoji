@@ -1,10 +1,10 @@
 package tests
 
 import mac "../src"
+import layout "../src/layout"
 import "core:math"
 import "core:testing"
 import "core:time"
-import layout "../src/layout"
 
 foreign import motion_test_cg "system:CoreGraphics.framework"
 foreign motion_test_cg {
@@ -20,10 +20,7 @@ scroll_keyboard_pan_begins_at_rendered_strip_without_independent_window_animatio
 	niri_open(&m, 2); niri_open(&m, 3)
 	mac.execute(&m, {"window", "1", "--focus"})
 	before := m.windows[2].frame
-	testing.expect(
-		t,
-		!mac.execute(&m, {"config", "scroll_animation", "on"}).failed,
-	)
+	testing.expect(t, !mac.execute(&m, {"config", "scroll_animation", "on"}).failed)
 	m.animation_duration = 0.18
 	resize(&r.actions, 0)
 	mac.execute(&m, {"window", "3", "--focus"})
@@ -37,15 +34,13 @@ scroll_keyboard_pan_begins_at_rendered_strip_without_independent_window_animatio
 }
 
 @(test)
-scroll_release_matches_pinned_snap_and_directional_focus_examples :: proc(
-	t: ^testing.T,
-) {
+scroll_release_matches_pinned_snap_and_directional_focus_examples :: proc(t: ^testing.T) {
 	m: mac.Manager; r: Recorder; niri_fixture(&m, &r)
 	defer mac.manager_destroy(&m); defer delete(r.actions)
 	niri_open(&m, 2); niri_open(&m, 3)
 	cases := [5]struct {
 		position, velocity, target: f64,
-		window: u32,
+		window:                     u32,
 	} {
 		{100, 100, -16, 2},
 		{400, -100, 616, 2},
@@ -65,9 +60,7 @@ scroll_release_matches_pinned_snap_and_directional_focus_examples :: proc(
 }
 
 @(test)
-scroll_shared_spring_preserves_visible_spacing_and_ends_exactly :: proc(
-	t: ^testing.T,
-) {
+scroll_shared_spring_preserves_visible_spacing_and_ends_exactly :: proc(t: ^testing.T) {
 	m: mac.Manager; r: Recorder; niri_fixture(&m, &r)
 	defer mac.manager_destroy(&m); defer delete(r.actions)
 	niri_open(&m, 2); niri_open(&m, 3)
@@ -77,10 +70,7 @@ scroll_shared_spring_preserves_visible_spacing_and_ends_exactly :: proc(
 	mac.execute(&m, {"window", "3", "--focus"})
 	for at in ([4]f64{0.04, 0.08, 0.12, 0.2}) {
 		testing.expect_value(t, mac.scroll_motion_tick(&m, at), "")
-		testing.expect(
-			t,
-			math.abs(m.windows[3].frame.x - m.windows[2].frame.x - 632) < 1e-9,
-		)
+		testing.expect(t, math.abs(m.windows[3].frame.x - m.windows[2].frame.x - 632) < 1e-9)
 		testing.expect_value(t, m.windows[2].frame.w, f64(616))
 	}
 	testing.expect_value(t, mac.scroll_motion_tick(&m, 0.4), "")
@@ -89,9 +79,7 @@ scroll_shared_spring_preserves_visible_spacing_and_ends_exactly :: proc(
 }
 
 @(test)
-scroll_retarget_and_gesture_takeover_preserve_current_position :: proc(
-	t: ^testing.T,
-) {
+scroll_retarget_and_gesture_takeover_preserve_current_position :: proc(t: ^testing.T) {
 	m: mac.Manager; r: Recorder; niri_fixture(&m, &r)
 	defer mac.manager_destroy(&m); defer delete(r.actions)
 	niri_open(&m, 2); niri_open(&m, 3)
@@ -101,8 +89,7 @@ scroll_retarget_and_gesture_takeover_preserve_current_position :: proc(
 	mac.execute(&m, {"window", "3", "--focus"})
 	mac.scroll_motion_tick(&m, 0.08)
 	s := m.spaces[0]
-	position, velocity :=
-		s.view.scroll.motion.position, s.view.scroll.motion.velocity
+	position, velocity := s.view.scroll.motion.position, s.view.scroll.motion.velocity
 	mac.execute(&m, {"window", "1", "--focus"})
 	testing.expect_value(t, s.view.scroll.motion.position, position)
 	testing.expect_value(t, s.view.scroll.motion.initial_velocity, velocity)
@@ -134,9 +121,7 @@ scroll_release_focus_is_immediate_while_camera_settles :: proc(t: ^testing.T) {
 }
 
 @(test)
-scroll_velocity_accounts_for_pause_and_ignores_out_of_order_samples :: proc(
-	t: ^testing.T,
-) {
+scroll_velocity_accounts_for_pause_and_ignores_out_of_order_samples :: proc(t: ^testing.T) {
 	v: mac.Scroll_Velocity
 	mac.scroll_velocity_add(&v, 0, 0)
 	mac.scroll_velocity_add(&v, 10, 0.01)
@@ -183,9 +168,7 @@ scroll_animated_camera_rebases_when_an_earlier_column_resizes_or_disappears :: p
 }
 
 @(test)
-scroll_failed_release_focus_keeps_logical_focus_and_releases_drag :: proc(
-	t: ^testing.T,
-) {
+scroll_failed_release_focus_keeps_logical_focus_and_releases_drag :: proc(t: ^testing.T) {
 	m: mac.Manager; r: Recorder; niri_fixture(&m, &r)
 	defer mac.manager_destroy(&m); defer delete(r.actions)
 	niri_open(&m, 2); niri_open(&m, 3)
@@ -201,9 +184,7 @@ scroll_failed_release_focus_keeps_logical_focus_and_releases_drag :: proc(
 }
 
 @(test)
-native_scroll_input_releases_to_shared_spring_and_discards_native_momentum :: proc(
-	t: ^testing.T,
-) {
+native_scroll_input_releases_to_shared_spring_and_discards_native_momentum :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder; niri_fixture(&state.manager, &r)
 	m := &state.manager
 	defer mac.manager_destroy(m); defer delete(r.actions)
@@ -224,11 +205,7 @@ native_scroll_input_releases_to_shared_spring_and_discards_native_momentum :: pr
 	CGEventSetIntegerValueField(event, 97, -120)
 	CGEventSetIntegerValueField(event, 99, 1)
 	CGEventSetTimestamp(event, 1_000_000_000)
-	testing.expect_value(
-		t,
-		mac.mouse_callback(nil, 22, event, &state),
-		mac.Ref(nil),
-	)
+	testing.expect_value(t, mac.mouse_callback(nil, 22, event, &state), mac.Ref(nil))
 	CGEventSetIntegerValueField(event, 99, 2)
 	CGEventSetTimestamp(event, 1_050_000_000)
 	mac.mouse_callback(nil, 22, event, &state)
@@ -249,11 +226,7 @@ native_scroll_input_releases_to_shared_spring_and_discards_native_momentum :: pr
 	CGEventSetIntegerValueField(event, 123, 1)
 	CGEventSetIntegerValueField(event, 97, -300)
 	CGEventSetTimestamp(event, 1_110_000_000)
-	testing.expect_value(
-		t,
-		mac.mouse_callback(nil, 22, event, &state),
-		mac.Ref(nil),
-	)
+	testing.expect_value(t, mac.mouse_callback(nil, 22, event, &state), mac.Ref(nil))
 	testing.expect_value(t, state.mouse.scroll_delta, f64(0))
 	testing.expect(t, !state.mouse.scroll_tracking)
 	mac.scroll_motion_tick(m, 1.5)
@@ -261,9 +234,7 @@ native_scroll_input_releases_to_shared_spring_and_discards_native_momentum :: pr
 }
 
 @(test)
-scroll_rediscovery_waits_for_camera_and_resumes_after_settling :: proc(
-	t: ^testing.T,
-) {
+scroll_rediscovery_waits_for_camera_and_resumes_after_settling :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder; fixture(&state.manager, &r)
 	defer mac.manager_destroy(&state.manager); defer delete(r.actions)
 	state.event_user = &r
@@ -273,19 +244,9 @@ scroll_rediscovery_waits_for_camera_and_resumes_after_settling :: proc(
 	state.manager.spaces[0].view.scroll.motion.active = true
 	state.dirty = true
 	last := time.now()
-	mac.desktop_refresh_tick(
-		&state,
-		&last,
-		time.time_add(last, time.Second),
-		resize_collect,
-	)
+	mac.desktop_refresh_tick(&state, &last, time.time_add(last, time.Second), resize_collect)
 	testing.expect_value(t, r.calls, 0)
 	state.manager.spaces[0].view.scroll.motion.active = false
-	mac.desktop_refresh_tick(
-		&state,
-		&last,
-		time.time_add(last, time.Second),
-		resize_collect,
-	)
+	mac.desktop_refresh_tick(&state, &last, time.time_add(last, time.Second), resize_collect)
 	testing.expect_value(t, r.calls, 1)
 }

@@ -10,17 +10,20 @@ dialog_follow_shifts_an_unmanaged_child :: proc(t: ^testing.T) {
 	m: e.Manager; r: Recorder; niri_fixture(&m, &r)
 	defer e.manager_destroy(&m); defer delete(r.actions)
 	parent := m.windows[1]
-	e.add_window(&m, e.Window {
-		id = 9,
-		pid = 49,
-		role = "AXWindow",
-		subrole = "AXStandardWindow",
-		space = parent.space,
-		display = parent.display,
-		floating = true,
-		parent = parent.id,
-		frame = {100, 80, 200, 120},
-	})
+	e.add_window(
+		&m,
+		e.Window {
+			id = 9,
+			pid = 49,
+			role = "AXWindow",
+			subrole = "AXStandardWindow",
+			space = parent.space,
+			display = parent.display,
+			floating = true,
+			parent = parent.id,
+			frame = {100, 80, 200, 120},
+		},
+	)
 	child := m.windows[9]
 	testing.expect(t, child != nil && !e.managed(child))
 	before := make(map[u32]e.Rect)
@@ -52,17 +55,20 @@ dialog_follow_joins_a_held_camera_frame :: proc(t: ^testing.T) {
 	m: e.Manager; r: Recorder; niri_fixture(&m, &r)
 	defer e.manager_destroy(&m); defer delete(r.actions)
 	parent := m.windows[1]
-	e.add_window(&m, e.Window {
-		id = 9,
-		pid = 49,
-		role = "AXWindow",
-		subrole = "AXStandardWindow",
-		space = parent.space,
-		display = parent.display,
-		floating = true,
-		parent = parent.id,
-		frame = {40, 40, 80, 60},
-	})
+	e.add_window(
+		&m,
+		e.Window {
+			id = 9,
+			pid = 49,
+			role = "AXWindow",
+			subrole = "AXStandardWindow",
+			space = parent.space,
+			display = parent.display,
+			floating = true,
+			parent = parent.id,
+			frame = {40, 40, 80, 60},
+		},
+	)
 	before := make(map[u32]e.Rect)
 	defer delete(before)
 	before[parent.id] = parent.frame

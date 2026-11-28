@@ -35,12 +35,17 @@ viewport_clip_reports_window_local_intersection :: proc(t: ^testing.T) {
 	testing.expect(t, partial)
 }
 
-@(thread_local) clip_seen: [8]dock.Present_Request
-@(thread_local) clip_count: int
-@(thread_local) clip_fail: string
+@(thread_local)
+clip_seen: [8]dock.Present_Request
+@(thread_local)
+clip_count: int
+@(thread_local)
+clip_fail: string
 
 clip_record :: proc(_: rawptr, req: dock.Present_Request) -> string {
-	if clip_fail != "" {return clip_fail}
+	if clip_fail != "" {
+		return clip_fail
+	}
 	if clip_count < len(clip_seen) {
 		clip_seen[clip_count] = req
 		clip_count += 1

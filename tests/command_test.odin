@@ -1,9 +1,9 @@
 package tests
 
 import e "../src"
+import layout "../src/layout"
 import "core:encoding/json"
 import "core:testing"
-import layout "../src/layout"
 
 Recorder :: struct {
 	actions: [dynamic]e.Action,
@@ -34,8 +34,8 @@ chained_window_operations_stop_after_backend_failure :: proc(t: ^testing.T) {
 
 @(test)
 cross_space_swap_rolls_back_failed_second_move :: proc(t: ^testing.T) {
-	m: e.Manager;r: Recorder;fixture(&m, &r)
-	defer e.manager_destroy(&m);defer delete(r.actions)
+	m: e.Manager; r: Recorder; fixture(&m, &r)
+	defer e.manager_destroy(&m); defer delete(r.actions)
 	s := e.add_space(&m, 200, 10, 2, {0, 0, 1000, 800})
 	e.add_window(
 		&m,
@@ -132,8 +132,8 @@ config_and_layout_transitions :: proc(t: ^testing.T) {
 
 @(test)
 global_configuration_preserves_explicit_space_settings :: proc(t: ^testing.T) {
-	m: e.Manager;r: Recorder;fixture(&m, &r)
-	defer e.manager_destroy(&m);defer delete(r.actions)
+	m: e.Manager; r: Recorder; fixture(&m, &r)
+	defer e.manager_destroy(&m); defer delete(r.actions)
 	testing.expect(
 		t,
 		!e.execute(&m, []string{"config", "--space", "1", "window_gap", "12"}).failed,
@@ -152,7 +152,8 @@ global_configuration_preserves_explicit_space_settings :: proc(t: ^testing.T) {
 }
 @(test)
 window_opacity_configuration_updates_focus_states :: proc(t: ^testing.T) {
-	m: e.Manager;r: Recorder;fixture(&m, &r);defer e.manager_destroy(&m);defer delete(r.actions)
+	m: e.Manager; r: Recorder; fixture(&m, &r); defer e.manager_destroy(&m)
+	defer delete(r.actions)
 	testing.expect(t, !e.execute(&m, []string{"config", "normal_window_opacity", "0.7"}).failed)
 	testing.expect(t, !e.execute(&m, []string{"config", "window_opacity", "on"}).failed)
 	testing.expect_value(t, m.windows[1].opacity, f64(1))
@@ -206,8 +207,8 @@ query_json_escapes_text_and_filters :: proc(t: ^testing.T) {
 
 @(test)
 query_projection_validates_fields_and_retains_array_shape :: proc(t: ^testing.T) {
-	m: e.Manager;r: Recorder;fixture(&m, &r)
-	defer e.manager_destroy(&m);defer delete(r.actions)
+	m: e.Manager; r: Recorder; fixture(&m, &r)
+	defer e.manager_destroy(&m); defer delete(r.actions)
 	response := e.execute(&m, []string{"query", "--windows", "id,title", "--window", "2"})
 	testing.expect(t, !response.failed)
 	value, err := json.parse(response.text, allocator = context.temp_allocator)
@@ -224,8 +225,8 @@ query_projection_validates_fields_and_retains_array_shape :: proc(t: ^testing.T)
 
 @(test)
 rule_effects_apply_and_invalid_values_are_rejected :: proc(t: ^testing.T) {
-	m: e.Manager;r: Recorder;fixture(&m, &r)
-	defer e.manager_destroy(&m);defer delete(r.actions)
+	m: e.Manager; r: Recorder; fixture(&m, &r)
+	defer e.manager_destroy(&m); defer delete(r.actions)
 	testing.expect(
 		t,
 		!e.execute(&m, []string{"rule", "--apply", "app=^Terminal$", "manage=off", "opacity=0.5", "sticky=on", "sub-layer=above", "grid=1:2:0:0:1:1", "scratchpad=terminal", "mouse_follows_focus=on"}).failed,
@@ -245,8 +246,8 @@ rule_effects_apply_and_invalid_values_are_rejected :: proc(t: ^testing.T) {
 
 @(test)
 directional_auto_balance_and_opacity_duration_are_configurable :: proc(t: ^testing.T) {
-	m: e.Manager;r: Recorder;fixture(&m, &r)
-	defer e.manager_destroy(&m);defer delete(r.actions)
+	m: e.Manager; r: Recorder; fixture(&m, &r)
+	defer e.manager_destroy(&m); defer delete(r.actions)
 	testing.expect(t, !e.execute(&m, []string{"config", "auto_balance", "x-axis"}).failed)
 	testing.expect_value(t, e.config(&m, []string{"auto_balance"}).text, "x-axis")
 	testing.expect_value(t, e.space_by_id(&m, 100).view.balance_axis, layout.Split.Horizontal)
@@ -254,15 +255,17 @@ directional_auto_balance_and_opacity_duration_are_configurable :: proc(t: ^testi
 	testing.expect(t, !e.execute(&m, []string{"config", "window_opacity", "on"}).failed)
 	fades := 0
 	for action in r.actions {
-		if action.kind == .Opacity {fades += 1;testing.expect_value(t, action.duration, f64(0.25))}
+		if action.kind == .Opacity {
+			fades += 1; testing.expect_value(t, action.duration, f64(0.25))
+		}
 	}
 	testing.expect_value(t, fades, 2)
 }
 
 @(test)
 insert_toggle_and_stack_direction_follow_command_contract :: proc(t: ^testing.T) {
-	m: e.Manager;r: Recorder;fixture(&m, &r)
-	defer e.manager_destroy(&m);defer delete(r.actions)
+	m: e.Manager; r: Recorder; fixture(&m, &r)
+	defer e.manager_destroy(&m); defer delete(r.actions)
 	s := e.space_by_id(&m, 100)
 	testing.expect(t, !e.execute(&m, []string{"window", "1", "--insert", "west"}).failed)
 	testing.expect_value(t, s.view.insertion, u32(1))
@@ -276,8 +279,8 @@ insert_toggle_and_stack_direction_follow_command_contract :: proc(t: ^testing.T)
 
 @(test)
 rule_reapply_ignores_one_shots_and_supports_inline_properties :: proc(t: ^testing.T) {
-	m: e.Manager;r: Recorder;fixture(&m, &r)
-	defer e.manager_destroy(&m);defer delete(r.actions)
+	m: e.Manager; r: Recorder; fixture(&m, &r)
+	defer e.manager_destroy(&m); defer delete(r.actions)
 	testing.expect(
 		t,
 		!e.execute(&m, []string{"rule", "--add", "one-shot=on", "manage=off"}).failed,
@@ -387,7 +390,8 @@ stack_swap_warp_keep_unique_ids :: proc(t: ^testing.T) {
 
 @(test)
 cross_space_swap_and_warp_update_both_views :: proc(t: ^testing.T) {
-	m: e.Manager;r: Recorder;fixture(&m, &r);defer e.manager_destroy(&m);defer delete(r.actions)
+	m: e.Manager; r: Recorder; fixture(&m, &r); defer e.manager_destroy(&m)
+	defer delete(r.actions)
 	append(
 		&m.displays,
 		e.Display {
@@ -423,14 +427,17 @@ cross_space_swap_and_warp_update_both_views :: proc(t: ^testing.T) {
 	// Frame actions from flushing the affected BSP views are intentionally separate.
 	space_actions := 0
 	for action in r.actions {
-		if action.kind == .Space {space_actions += 1}
+		if action.kind == .Space {
+			space_actions += 1
+		}
 	}
 	testing.expect_value(t, space_actions, 3)
 }
 
 @(test)
 directional_display_selection_focuses_the_matching_active_space :: proc(t: ^testing.T) {
-	m: e.Manager;r: Recorder;fixture(&m, &r);defer e.manager_destroy(&m);defer delete(r.actions)
+	m: e.Manager; r: Recorder; fixture(&m, &r); defer e.manager_destroy(&m)
+	defer delete(r.actions)
 	append(
 		&m.displays,
 		e.Display {
@@ -488,16 +495,17 @@ rules_use_posix_character_classes :: proc(t: ^testing.T) {
 
 @(test)
 window_order_and_pip_dispatch_correct_payload_arguments :: proc(t: ^testing.T) {
-	m: e.Manager;r: Recorder;fixture(&m, &r);defer e.manager_destroy(&m);defer delete(r.actions)
+	m: e.Manager; r: Recorder; fixture(&m, &r); defer e.manager_destroy(&m)
+	defer delete(r.actions)
 	testing.expect(t, !e.window_command(&m, []string{"1", "--raise", "2"}).failed)
 	a := r.actions[len(r.actions) - 1]
 	testing.expect_value(t, a.kind, e.Action_Kind.Order)
-	testing.expect_value(t, a.relative, u32(2));testing.expect_value(t, a.value, f64(1))
+	testing.expect_value(t, a.relative, u32(2)); testing.expect_value(t, a.value, f64(1))
 	testing.expect(t, !e.window_command(&m, []string{"1", "--lower"}).failed)
 	a = r.actions[len(r.actions) - 1]
-	testing.expect_value(t, a.relative, u32(0));testing.expect_value(t, a.value, f64(-1))
+	testing.expect_value(t, a.relative, u32(0)); testing.expect_value(t, a.value, f64(-1))
 	testing.expect(t, e.window_command(&m, []string{"1", "--raise", "1"}).failed)
-	s := e.space_by_id(&m, 100);s.view.padding = {10, 20, 30, 40}
+	s := e.space_by_id(&m, 100); s.view.padding = {10, 20, 30, 40}
 	testing.expect(t, !e.window_command(&m, []string{"1", "--toggle", "pip"}).failed)
 	a = r.actions[len(r.actions) - 1]
 	testing.expect_value(t, a.kind, e.Action_Kind.Scale)
@@ -505,7 +513,8 @@ window_order_and_pip_dispatch_correct_payload_arguments :: proc(t: ^testing.T) {
 }
 @(test)
 window_appearance_toggles_commit_only_after_backend_success :: proc(t: ^testing.T) {
-	m: e.Manager;r: Recorder;fixture(&m, &r);defer e.manager_destroy(&m);defer delete(r.actions)
+	m: e.Manager; r: Recorder; fixture(&m, &r); defer e.manager_destroy(&m)
+	defer delete(r.actions)
 	w := m.windows[1]
 	testing.expect(t, !e.window_command(&m, []string{"1", "--toggle", "sticky"}).failed)
 	testing.expect(t, w.sticky)
@@ -526,8 +535,9 @@ window_appearance_toggles_commit_only_after_backend_success :: proc(t: ^testing.
 
 @(test)
 window_family_and_area_selectors_follow_tree_structure :: proc(t: ^testing.T) {
-	m: e.Manager;r: Recorder;fixture(&m, &r);defer e.manager_destroy(&m);defer delete(r.actions)
-	s := e.space_by_id(&m, 100);e.flush(&m, s)
+	m: e.Manager; r: Recorder; fixture(&m, &r); defer e.manager_destroy(&m)
+	defer delete(r.actions)
+	s := e.space_by_id(&m, 100); e.flush(&m, s)
 	testing.expect_value(t, e.select_window(&m, "sibling", 1).id, u32(2))
 	testing.expect(t, e.select_window(&m, "uncle", 1) == nil)
 	// Splitting the sibling makes it an internal node, so sibling must not
@@ -542,7 +552,7 @@ window_family_and_area_selectors_follow_tree_structure :: proc(t: ^testing.T) {
 			floating = true,
 		},
 	)
-	w.floating = false;layout.add(&s.view, 3, 2);e.flush(&m, s)
+	w.floating = false; layout.add(&s.view, 3, 2); e.flush(&m, s)
 	testing.expect(t, e.select_window(&m, "sibling", 1) == nil)
 	testing.expect_value(t, e.select_window(&m, "first_nephew", 1).id, u32(2))
 	testing.expect_value(t, e.select_window(&m, "second_nephew", 1).id, u32(3))
@@ -562,15 +572,32 @@ window_space_move_carries_destination_tile_landing :: proc(t: ^testing.T) {
 	defer delete(r.actions)
 	other := e.add_space(&m, 200, 10, 2, {0, 0, 1000, 800})
 	other.view.layout = .BSP
-	e.add_window(&m, e.Window{id = 3, pid = 44, app = "Notes", role = "AXWindow", subrole = "AXStandardWindow", space = 200, display = 10})
+	e.add_window(
+		&m,
+		e.Window {
+			id = 3,
+			pid = 44,
+			app = "Notes",
+			role = "AXWindow",
+			subrole = "AXStandardWindow",
+			space = 200,
+			display = 10,
+		},
+	)
 	clear(&r.actions)
 	testing.expect(t, !e.execute(&m, []string{"window", "1", "--space", "2"}).failed)
 	landing: e.Rect
-	for a in r.actions {if a.kind == .Space && a.window == 1 {landing = a.frame}}
+	for a in r.actions {
+		if a.kind == .Space && a.window == 1 {
+			landing = a.frame
+		}
+	}
 	testing.expect(t, landing.w > 0 && landing.h > 0)
 	n := layout.find(other.view.root, 1)
 	testing.expect(t, n != nil)
-	if n != nil {testing.expect_value(t, layout.frame_for(n), landing)}
+	if n != nil {
+		testing.expect_value(t, layout.frame_for(n), landing)
+	}
 	testing.expect(t, layout.find(e.space_by_id(&m, 100).view.root, 1) == nil)
 }
 
@@ -583,7 +610,18 @@ window_space_move_failure_unstages_destination :: proc(t: ^testing.T) {
 	defer delete(r.actions)
 	other := e.add_space(&m, 200, 10, 2, {0, 0, 1000, 800})
 	other.view.layout = .BSP
-	e.add_window(&m, e.Window{id = 3, pid = 44, app = "Notes", role = "AXWindow", subrole = "AXStandardWindow", space = 200, display = 10})
+	e.add_window(
+		&m,
+		e.Window {
+			id = 3,
+			pid = 44,
+			app = "Notes",
+			role = "AXWindow",
+			subrole = "AXStandardWindow",
+			space = 200,
+			display = 10,
+		},
+	)
 	r.fail = true
 	testing.expect(t, e.execute(&m, []string{"window", "1", "--space", "2"}).failed)
 	testing.expect(t, layout.find(other.view.root, 1) == nil)
@@ -602,15 +640,20 @@ window_space_move_to_float_space_has_no_landing :: proc(t: ^testing.T) {
 	other.view.layout = .Float
 	clear(&r.actions)
 	testing.expect(t, !e.execute(&m, []string{"window", "1", "--space", "2"}).failed)
-	for a in r.actions {if a.kind == .Space {testing.expect_value(t, a.frame, e.Rect{})}}
+	for a in r.actions {
+		if a.kind == .Space {
+			testing.expect_value(t, a.frame, e.Rect{})
+		}
+	}
 }
 
 Batch_Recorder :: struct {
-	calls: int,
-	moves: [dynamic]e.Layout_Move,
+	calls:  int,
+	moves:  [dynamic]e.Layout_Move,
 	result: bool,
 }
-@(thread_local) batch_recorder: Batch_Recorder
+@(thread_local)
+batch_recorder: Batch_Recorder
 
 record_batch :: proc(user: rawptr, moves: []e.Layout_Move) -> bool {
 	batch_recorder.calls += 1
@@ -621,7 +664,9 @@ record_batch :: proc(user: rawptr, moves: []e.Layout_Move) -> bool {
 batch_fixture :: proc(m: ^e.Manager, r: ^Recorder) {
 	fixture(m, r)
 	m.layout_batch = record_batch
-	batch_recorder = {result = true}
+	batch_recorder = {
+		result = true,
+	}
 	// Settle the initial tiles so the next change is a pure move.
 	testing_flush_all(m)
 	clear(&r.actions)
@@ -647,7 +692,11 @@ layout_batch_pre_applies_moves_then_resyncs_every_window :: proc(t: ^testing.T) 
 	// Owning apps are not told about server-side moves; the per-window frame
 	// writes must still follow the batch.
 	frames := 0
-	for a in r.actions {if a.kind == .Frame {frames += 1}}
+	for a in r.actions {
+		if a.kind == .Frame {
+			frames += 1
+		}
+	}
 	testing.expect_value(t, frames, 2)
 	for move in batch_recorder.moves {
 		testing.expect_value(t, m.windows[move.window].frame.x, move.x)
@@ -666,7 +715,18 @@ layout_batch_skips_resizes_and_animation :: proc(t: ^testing.T) {
 	defer delete(r.actions)
 	defer delete(batch_recorder.moves)
 	// A third window resizes the existing tiles: not position-only.
-	e.add_window(&m, e.Window{id = 3, pid = 44, app = "Notes", role = "AXWindow", subrole = "AXStandardWindow", space = 100, display = 10})
+	e.add_window(
+		&m,
+		e.Window {
+			id = 3,
+			pid = 44,
+			app = "Notes",
+			role = "AXWindow",
+			subrole = "AXStandardWindow",
+			space = 100,
+			display = 10,
+		},
+	)
 	testing_flush_all(&m)
 	testing.expect_value(t, batch_recorder.calls, 0)
 	// Animated moves keep today's animation path.
@@ -689,6 +749,10 @@ layout_batch_failure_still_applies_frames :: proc(t: ^testing.T) {
 	testing.expect_value(t, batch_recorder.calls, 1)
 	testing.expect(t, !m.windows[1].server_placed && !m.windows[2].server_placed)
 	frames := 0
-	for a in r.actions {if a.kind == .Frame {frames += 1}}
+	for a in r.actions {
+		if a.kind == .Frame {
+			frames += 1
+		}
+	}
 	testing.expect_value(t, frames, 2)
 }

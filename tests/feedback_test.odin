@@ -1,9 +1,9 @@
 package tests
 
 import mac "../src"
+import layout "../src/layout"
 import "core:testing"
 import "core:time"
-import layout "../src/layout"
 
 feedback_create :: proc(
 	state: ^mac.State,
@@ -22,7 +22,11 @@ tab_indicator_surfaces_follow_geometry_and_focus_clicks :: proc(t: ^testing.T) {
 	niri_fixture(&state.manager, &actions)
 	defer mac.manager_destroy(&state.manager); defer delete(actions.actions)
 	state.event_user = &r
-	state.feedback_backend = {create = feedback_create, destroy = feedback_destroy, update = feedback_update}
+	state.feedback_backend = {
+		create  = feedback_create,
+		destroy = feedback_destroy,
+		update  = feedback_update,
+	}
 	defer mac.feedback_stop(&state)
 	niri_open(&state.manager, 2)
 	mac.execute(&state.manager, {"window", "1", "--stack", "2"})
@@ -35,12 +39,21 @@ tab_indicator_surfaces_follow_geometry_and_focus_clicks :: proc(t: ^testing.T) {
 	testing.expect_value(t, r.updates, 0)
 	testing.expect_value(t, state.tab_indicator.bars[0].plan.color, state.manager.focus_ring.color)
 	testing.expect(t, mac.config(&state.manager, {"tab_indicator_active_color", "bad"}).failed)
-	testing.expect(t, !mac.config(&state.manager, {"tab_indicator_active_color", "0xff112233"}).failed)
-	testing.expect(t, !mac.config(&state.manager, {"tab_indicator_inactive_color", "0xffaabbcc"}).failed)
+	testing.expect(
+		t,
+		!mac.config(&state.manager, {"tab_indicator_active_color", "0xff112233"}).failed,
+	)
+	testing.expect(
+		t,
+		!mac.config(&state.manager, {"tab_indicator_inactive_color", "0xffaabbcc"}).failed,
+	)
 	mac.tab_indicator_tick(&state, frame, 1)
 	testing.expect_value(t, state.tab_indicator.bars[0].plan.color, u32(0xff112233))
 	testing.expect_value(t, state.tab_indicator.bars[1].plan.color, u32(0xffaabbcc))
-	testing.expect(t, !mac.config(&state.manager, {"tab_indicator_active_color", "default"}).failed)
+	testing.expect(
+		t,
+		!mac.config(&state.manager, {"tab_indicator_active_color", "default"}).failed,
+	)
 	mac.tab_indicator_tick(&state, frame, 1)
 	testing.expect_value(t, state.tab_indicator.bars[0].plan.color, state.manager.focus_ring.color)
 	testing.expect_value(t, mac.tab_indicator_hit(&state, {92, 400}).window, u32(2))
@@ -74,23 +87,13 @@ feedback_destroy :: proc(state: ^mac.State, surface: mac.Owned_Surface) {
 	r := (^Animation_Recorder)(state.event_user); r.destroyed += 1
 }
 
-feedback_update :: proc(
-	state: ^mac.State,
-	surface: mac.Owned_Surface,
-	frame: mac.Rect,
-) -> string {
+feedback_update :: proc(state: ^mac.State, surface: mac.Owned_Surface, frame: mac.Rect) -> string {
 	r := (^Animation_Recorder)(state.event_user); r.updates += 1
 	r.last = frame
 	return r.fail_apply ? "injected overlay failure" : ""
 }
 
-floating_ring_frame_probe :: proc(
-	state: ^mac.State,
-	window: u32,
-) -> (
-	mac.Rect,
-	bool,
-) {
+floating_ring_frame_probe :: proc(state: ^mac.State, window: u32) -> (mac.Rect, bool) {
 	r := (^Animation_Recorder)(state.event_user)
 	r.applied += 1
 	return r.last, !r.fail_restore
@@ -106,7 +109,12 @@ refreshed_focus_updates_the_ring_before_later_refresh_work :: proc(t: ^testing.T
 	fixture(&state.manager, &actions)
 	defer mac.manager_destroy(&state.manager); defer delete(actions.actions)
 	state.event_user = &r
-	state.feedback_backend = {create = feedback_create, destroy = feedback_destroy, update = feedback_update, reorder = feedback_reorder}
+	state.feedback_backend = {
+		create  = feedback_create,
+		destroy = feedback_destroy,
+		update  = feedback_update,
+		reorder = feedback_reorder,
+	}
 	defer mac.feedback_stop(&state)
 	testing.expect_value(t, mac.flush(&state.manager, state.manager.spaces[0]), "")
 	mac.focus_ring_tick(&state)
@@ -122,7 +130,12 @@ scroll_focus_change_reuses_the_ring_surfaces :: proc(t: ^testing.T) {
 	fixture(&state.manager, &actions)
 	defer mac.manager_destroy(&state.manager); defer delete(actions.actions)
 	state.event_user = &r
-	state.feedback_backend = {create = feedback_create, destroy = feedback_destroy, update = feedback_update, reorder = feedback_reorder}
+	state.feedback_backend = {
+		create  = feedback_create,
+		destroy = feedback_destroy,
+		update  = feedback_update,
+		reorder = feedback_reorder,
+	}
 	defer mac.feedback_stop(&state)
 	mac.execute(&state.manager, {"space", "--layout", "scroll"})
 	mac.focus_ring_tick(&state)
@@ -140,7 +153,11 @@ scroll_focus_travel_hides_the_ring_until_the_window_arrives :: proc(t: ^testing.
 	fixture(&state.manager, &actions)
 	defer mac.manager_destroy(&state.manager); defer delete(actions.actions)
 	state.event_user = &r
-	state.feedback_backend = {create = feedback_create, destroy = feedback_destroy, update = feedback_update}
+	state.feedback_backend = {
+		create  = feedback_create,
+		destroy = feedback_destroy,
+		update  = feedback_update,
+	}
 	defer mac.feedback_stop(&state)
 	testing.expect(t, !mac.execute(&state.manager, {"space", "--layout", "scroll"}).failed)
 	mac.focus_ring_tick(&state)
@@ -160,7 +177,11 @@ scroll_focus_travel_hides_the_ring_until_the_window_arrives :: proc(t: ^testing.
 	state.manager.spaces[0].view.scroll.motion.active = false
 	mac.focus_ring_tick(&state)
 	testing.expect_value(t, state.focus_ring.owner, w.id)
-	testing.expect_value(t, state.focus_ring.bars[0].plan.frame.x, rest.x + state.manager.focus_ring.radius)
+	testing.expect_value(
+		t,
+		state.focus_ring.bars[0].plan.frame.x,
+		rest.x + state.manager.focus_ring.radius,
+	)
 }
 
 @(test)
@@ -169,7 +190,11 @@ scroll_ring_tracks_observed_window_during_motion :: proc(t: ^testing.T) {
 	fixture(&state.manager, &actions)
 	defer mac.manager_destroy(&state.manager); defer delete(actions.actions)
 	state.event_user = &r
-	state.feedback_backend = {create = feedback_create, destroy = feedback_destroy, update = feedback_update}
+	state.feedback_backend = {
+		create  = feedback_create,
+		destroy = feedback_destroy,
+		update  = feedback_update,
+	}
 	state.focus_frame_probe = scroll_ring_frame_probe
 	defer mac.feedback_stop(&state)
 	testing.expect(t, !mac.execute(&state.manager, {"space", "--layout", "scroll"}).failed)
@@ -187,7 +212,11 @@ scroll_ring_follows_the_model_frame_during_geometry :: proc(t: ^testing.T) {
 	fixture(&state.manager, &actions)
 	defer mac.manager_destroy(&state.manager); defer delete(actions.actions)
 	state.event_user = &r
-	state.feedback_backend = {create = feedback_create, destroy = feedback_destroy, update = feedback_update}
+	state.feedback_backend = {
+		create  = feedback_create,
+		destroy = feedback_destroy,
+		update  = feedback_update,
+	}
 	state.focus_frame_probe = scroll_ring_frame_probe
 	defer mac.feedback_stop(&state)
 	testing.expect(t, !mac.execute(&state.manager, {"space", "--layout", "scroll"}).failed)
@@ -201,9 +230,7 @@ scroll_ring_follows_the_model_frame_during_geometry :: proc(t: ^testing.T) {
 }
 
 @(test)
-floating_ring_tracks_native_moves_without_refreshing_the_desktop :: proc(
-	t: ^testing.T,
-) {
+floating_ring_tracks_native_moves_without_refreshing_the_desktop :: proc(t: ^testing.T) {
 	state: mac.State; actions: Recorder; r: Animation_Recorder
 	fixture(&state.manager, &actions)
 	defer mac.manager_destroy(&state.manager); defer delete(actions.actions)
@@ -216,11 +243,7 @@ floating_ring_tracks_native_moves_without_refreshing_the_desktop :: proc(
 	}
 	state.focus_frame_probe = floating_ring_frame_probe
 	defer mac.feedback_stop(&state)
-	testing.expect_value(
-		t,
-		mac.flush(&state.manager, state.manager.spaces[0]),
-		"",
-	)
+	testing.expect_value(t, mac.flush(&state.manager, state.manager.spaces[0]), "")
 	w := state.manager.windows[1]; w.floating = true
 	mac.focus_ring_tick(&state)
 	state.windows = make(map[u32]mac.Ref); defer delete(state.windows)
@@ -249,7 +272,11 @@ sticky_window_ring_tracks_native_moves_without_refreshing_the_desktop :: proc(t:
 	fixture(&state.manager, &actions)
 	defer mac.manager_destroy(&state.manager); defer delete(actions.actions)
 	state.event_user = &r
-	state.feedback_backend = {create = feedback_create, destroy = feedback_destroy, update = feedback_update}
+	state.feedback_backend = {
+		create  = feedback_create,
+		destroy = feedback_destroy,
+		update  = feedback_update,
+	}
 	state.focus_frame_probe = floating_ring_frame_probe
 	defer mac.feedback_stop(&state)
 	w := state.manager.windows[1]; w.sticky = true
@@ -264,11 +291,7 @@ sticky_window_ring_tracks_native_moves_without_refreshing_the_desktop :: proc(t:
 	testing.expect_value(t, w.frame, mac.Rect{180, 220, 400, 300})
 }
 
-feedback_reorder :: proc(
-	state: ^mac.State,
-	owner: u32,
-	surfaces: []mac.Owned_Surface,
-) -> string {
+feedback_reorder :: proc(state: ^mac.State, owner: u32, surfaces: []mac.Owned_Surface) -> string {
 	r := (^Animation_Recorder)(state.event_user); r.applied += 1
 	assert(owner == state.focus_ring.window && len(surfaces) == 8)
 	return r.fail_restore ? "injected ordering failure" : ""
@@ -280,36 +303,24 @@ focus_order_action :: proc(user: rawptr, action: mac.Action) -> string {
 }
 
 @(test)
-focus_ring_reorders_after_opening_and_same_window_focus_without_idle_work :: proc(
-	t: ^testing.T,
-) {
+focus_ring_reorders_after_opening_and_same_window_focus_without_idle_work :: proc(t: ^testing.T) {
 	state: mac.State; actions: Recorder; r: Animation_Recorder
 	fixture(&state.manager, &actions)
 	defer mac.manager_destroy(&state.manager); defer delete(actions.actions)
 	defer mac.callback_scratch_destroy(&state.callback_scratch)
 	state.event_user = &r
-	state.feedback_backend = {
-		feedback_create,
-		feedback_destroy,
-		feedback_update,
-		feedback_reorder,
-	}
+	state.feedback_backend = {feedback_create, feedback_destroy, feedback_update, feedback_reorder}
 	defer mac.feedback_stop(&state)
-	testing.expect_value(
-		t,
-		mac.flush(&state.manager, state.manager.spaces[0]),
-		"",
-	)
+	testing.expect_value(t, mac.flush(&state.manager, state.manager.spaces[0]), "")
 	w := state.manager.windows[state.manager.focused]
 	w.opening = {
 		phase         = .Opening,
 		restore_layer = 0,
 	}
 	mac.focus_ring_tick(&state)
-	for _ in 0 ..< 20 { mac.focus_ring_tick(&state) }
+	for _ in 0 ..< 20 {mac.focus_ring_tick(&state)}
 	testing.expect_value(t, r.applied, 1)
-	state.manager.backend, state.manager.backend_user =
-		focus_order_action, &state
+	state.manager.backend, state.manager.backend_user = focus_order_action, &state
 	testing.expect_value(t, mac.finish_opening(&state.manager, w), "")
 	testing.expect(t, state.focus_ring.order_dirty)
 	mac.focus_ring_tick(&state)
@@ -321,50 +332,34 @@ focus_ring_reorders_after_opening_and_same_window_focus_without_idle_work :: pro
 	mac.CFRelease(notification)
 	mac.focus_ring_tick(&state)
 	testing.expect_value(t, r.applied, 3)
-	for _ in 0 ..< 20 { mac.focus_ring_tick(&state) }
+	for _ in 0 ..< 20 {mac.focus_ring_tick(&state)}
 	testing.expect_value(t, r.applied, 3)
 	testing.expect_value(t, r.created, 8)
 	testing.expect_value(t, r.updates, 0)
 }
 
 @(test)
-focus_ring_order_failure_releases_surfaces_and_bounds_retries :: proc(
-	t: ^testing.T,
-) {
+focus_ring_order_failure_releases_surfaces_and_bounds_retries :: proc(t: ^testing.T) {
 	state: mac.State; actions: Recorder; r: Animation_Recorder
 	fixture(&state.manager, &actions)
 	defer mac.manager_destroy(&state.manager); defer delete(actions.actions)
 	state.event_user = &r
-	state.feedback_backend = {
-		feedback_create,
-		feedback_destroy,
-		feedback_update,
-		feedback_reorder,
-	}
+	state.feedback_backend = {feedback_create, feedback_destroy, feedback_update, feedback_reorder}
 	defer mac.feedback_stop(&state)
-	testing.expect_value(
-		t,
-		mac.flush(&state.manager, state.manager.spaces[0]),
-		"",
-	)
+	testing.expect_value(t, mac.flush(&state.manager, state.manager.spaces[0]), "")
 	mac.focus_ring_tick(&state)
 	r.fail_restore = true
-	mac.focus_ring_note_action(
-		&state,
-		{kind = .Order, window = state.manager.focused},
-	)
+	mac.focus_ring_note_action(&state, {kind = .Order, window = state.manager.focused})
 	mac.focus_ring_tick(&state)
 	testing.expect(t, state.focus_ring.failed)
 	testing.expect_value(t, r.destroyed, 8)
-	for _ in 0 ..< 20 { mac.focus_ring_tick(&state) }
+	for _ in 0 ..< 20 {mac.focus_ring_tick(&state)}
 	testing.expect_value(t, r.applied, 2)
 	testing.expect_value(t, r.created, 8)
 }
 
 @(test)
-focus_ring_hides_for_a_single_window_and_reappears_for_a_visible_peer :: proc(
-	t: ^testing.T,
-) {
+focus_ring_hides_for_a_single_window_and_reappears_for_a_visible_peer :: proc(t: ^testing.T) {
 	state: mac.State; actions: Recorder; r: Animation_Recorder
 	fixture(&state.manager, &actions)
 	defer mac.manager_destroy(&state.manager); defer delete(actions.actions)
@@ -375,11 +370,7 @@ focus_ring_hides_for_a_single_window_and_reappears_for_a_visible_peer :: proc(
 		update  = feedback_update,
 	}
 	defer mac.feedback_stop(&state)
-	testing.expect_value(
-		t,
-		mac.flush(&state.manager, state.manager.spaces[0]),
-		"",
-	)
+	testing.expect_value(t, mac.flush(&state.manager, state.manager.spaces[0]), "")
 	mac.focus_ring_tick(&state)
 	testing.expect_value(t, r.created, 8)
 	state.manager.windows[2].minimized = true
@@ -406,20 +397,13 @@ focus_ring_hides_for_a_single_window_and_reappears_for_a_visible_peer :: proc(
 }
 
 @(test)
-rounded_focus_corners_leave_outside_and_inside_pixels_transparent :: proc(
-	t: ^testing.T,
-) {
+rounded_focus_corners_leave_outside_and_inside_pixels_transparent :: proc(t: ^testing.T) {
 	color := mac.CGColorSpaceCreateDeviceRGB()
 	if !testing.expect(t, color != nil) {
 		return
 	}
 	defer mac.CGColorSpaceRelease(color)
-	for corner in ([]mac.Feedback_Corner {
-			.Top_Left,
-			.Top_Right,
-			.Bottom_Left,
-			.Bottom_Right,
-		}) {
+	for corner in ([]mac.Feedback_Corner{.Top_Left, .Top_Right, .Bottom_Left, .Bottom_Right}) {
 		pixels: [10 * 10 * 4]u8
 		ctx := mac.CGBitmapContextCreate(&pixels[0], 10, 10, 8, 40, color, 1)
 		if !testing.expect(t, ctx != nil) {
@@ -462,9 +446,7 @@ rounded_focus_corners_leave_outside_and_inside_pixels_transparent :: proc(
 }
 
 @(test)
-focus_ring_ignores_hover_helpers_but_counts_real_floating_windows :: proc(
-	t: ^testing.T,
-) {
+focus_ring_ignores_hover_helpers_but_counts_real_floating_windows :: proc(t: ^testing.T) {
 	m: mac.Manager; r: Recorder; fixture(&m, &r)
 	defer mac.manager_destroy(&m); defer delete(r.actions)
 	mac.remove_window(&m, 2)
@@ -531,9 +513,9 @@ focus_ring_ignores_hover_helpers_but_counts_real_floating_windows :: proc(
 }
 
 Close_Ring_Check :: struct {
-	t: ^testing.T,
+	t:        ^testing.T,
 	renderer: ^Animation_Recorder,
-	flushed: bool,
+	flushed:  bool,
 }
 
 closed_ring_layout_check :: proc(user: rawptr, action: mac.Action) -> string {
@@ -560,11 +542,7 @@ destroyed_floating_window_drops_its_ring_before_reflow_even_after_focus_changes 
 			update  = feedback_update,
 		}
 		defer mac.feedback_stop(&state)
-		testing.expect_value(
-			t,
-			mac.flush(&state.manager, state.manager.spaces[0]),
-			"",
-		)
+		testing.expect_value(t, mac.flush(&state.manager, state.manager.spaces[0]), "")
 		w := state.manager.windows[1]
 		w.floating = true
 		layout.remove(&state.manager.spaces[0].view, 1)
@@ -590,8 +568,7 @@ destroyed_floating_window_drops_its_ring_before_reflow_even_after_focus_changes 
 			t        = t,
 			renderer = &r,
 		}
-		state.manager.backend, state.manager.backend_user =
-			closed_ring_layout_check, &check
+		state.manager.backend, state.manager.backend_user = closed_ring_layout_check, &check
 		state.windows = make(map[u32]mac.Ref)
 		defer delete(state.windows)
 		// A retained identity stands in for the destroyed AX object; matching
@@ -619,9 +596,7 @@ ordered_owner_probe :: proc(state: ^mac.State, window: u32) -> Maybe(bool) {
 }
 
 @(test)
-ordered_out_retained_window_loses_its_ring_without_waiting_for_destruction :: proc(
-	t: ^testing.T,
-) {
+ordered_out_retained_window_loses_its_ring_without_waiting_for_destruction :: proc(t: ^testing.T) {
 	for proxy in ([2]bool{false, true}) {
 		state: mac.State; actions: Recorder; r: Animation_Recorder
 		fixture(&state.manager, &actions)
@@ -633,11 +608,7 @@ ordered_out_retained_window_loses_its_ring_without_waiting_for_destruction :: pr
 			update  = feedback_update,
 		}
 		defer mac.feedback_stop(&state)
-		testing.expect_value(
-			t,
-			mac.flush(&state.manager, state.manager.spaces[0]),
-			"",
-		)
+		testing.expect_value(t, mac.flush(&state.manager, state.manager.spaces[0]), "")
 		w := state.manager.windows[1]; w.floating = true
 		state.animations = make(map[u32]mac.Animation_Job)
 		defer delete(state.animations)
@@ -664,9 +635,7 @@ ordered_out_retained_window_loses_its_ring_without_waiting_for_destruction :: pr
 }
 
 @(test)
-closing_a_different_window_does_not_remove_a_live_owners_ring :: proc(
-	t: ^testing.T,
-) {
+closing_a_different_window_does_not_remove_a_live_owners_ring :: proc(t: ^testing.T) {
 	state: mac.State; actions: Recorder; r: Animation_Recorder
 	fixture(&state.manager, &actions)
 	defer mac.manager_destroy(&state.manager); defer delete(actions.actions)
@@ -689,11 +658,7 @@ closing_a_different_window_does_not_remove_a_live_owners_ring :: proc(
 			frame = {100, 100, 400, 300},
 		},
 	)
-	testing.expect_value(
-		t,
-		mac.flush(&state.manager, state.manager.spaces[0]),
-		"",
-	)
+	testing.expect_value(t, mac.flush(&state.manager, state.manager.spaces[0]), "")
 	mac.focus_ring_tick(&state)
 	state.windows = make(map[u32]mac.Ref); defer delete(state.windows)
 	element := mac.cf_string("unrelated destroyed window identity")
@@ -710,9 +675,7 @@ closing_a_different_window_does_not_remove_a_live_owners_ring :: proc(
 }
 
 @(test)
-focus_ring_uses_the_next_sublevel_without_integer_overflow :: proc(
-	t: ^testing.T,
-) {
+focus_ring_uses_the_next_sublevel_without_integer_overflow :: proc(t: ^testing.T) {
 	testing.expect_value(t, mac.focus_ring_sublevel(-20), i32(-19))
 	testing.expect_value(t, mac.focus_ring_sublevel(0), i32(1))
 	testing.expect_value(t, mac.focus_ring_sublevel(3), i32(4))
@@ -790,11 +753,7 @@ focus_ring_reuses_surfaces_tracks_presented_geometry_and_recovers_from_failure :
 	mac.focus_ring_tick(&state)
 	testing.expect_value(t, r.created, 8)
 	testing.expect_value(t, r.updates, 8)
-	testing.expect_value(
-		t,
-		state.focus_ring.bars[0].plan.frame,
-		mac.Rect{60, 60, 380, 3},
-	)
+	testing.expect_value(t, state.focus_ring.bars[0].plan.frame, mac.Rect{60, 60, 380, 3})
 	state.animations[w.id] = {
 		generation = w.generation,
 		pid = w.pid,
@@ -805,11 +764,7 @@ focus_ring_reuses_surfaces_tracks_presented_geometry_and_recovers_from_failure :
 	}
 	mac.focus_ring_tick(&state)
 	testing.expect_value(t, state.focus_ring.window, u32(999))
-	testing.expect_value(
-		t,
-		state.focus_ring.bars[0].plan.frame,
-		mac.Rect{110, 50, 280, 3},
-	)
+	testing.expect_value(t, state.focus_ring.bars[0].plan.frame, mac.Rect{110, 50, 280, 3})
 	delete_key(&state.animations, w.id)
 	mac.focus_ring_tick(&state)
 	created := r.created
@@ -831,9 +786,7 @@ focus_ring_reuses_surfaces_tracks_presented_geometry_and_recovers_from_failure :
 }
 
 @(test)
-scroll_drop_indicator_matches_column_insertion_and_preserves_width :: proc(
-	t: ^testing.T,
-) {
+scroll_drop_indicator_matches_column_insertion_and_preserves_width :: proc(t: ^testing.T) {
 	m: mac.Manager; r: Recorder; niri_fixture(&m, &r)
 	defer mac.manager_destroy(&m); defer delete(r.actions)
 	niri_open(&m, 2, 200); niri_open(&m, 3, 200)
@@ -887,9 +840,7 @@ scroll_top_drop_inserts_a_row_without_moving_focus :: proc(t: ^testing.T) {
 }
 
 @(test)
-edge_scroll_waits_accelerates_reverses_and_stops_at_bounds :: proc(
-	t: ^testing.T,
-) {
+edge_scroll_waits_accelerates_reverses_and_stops_at_bounds :: proc(t: ^testing.T) {
 	m: mac.Manager; r: Recorder; niri_fixture(&m, &r)
 	defer mac.manager_destroy(&m); defer delete(r.actions)
 	niri_open(&m, 2); niri_open(&m, 3)
@@ -905,13 +856,9 @@ edge_scroll_waits_accelerates_reverses_and_stops_at_bounds :: proc(
 	testing.expect(t, !moved)
 	moved, _ = mac.drag_edge_scroll(&m, &edge, drag, point, 10.12)
 	testing.expect(t, moved)
-	testing.expect(
-		t,
-		s.view.scroll.offset > before + 29 &&
-		s.view.scroll.offset < before + 31,
-	)
+	testing.expect(t, s.view.scroll.offset > before + 29 && s.view.scroll.offset < before + 31)
 	testing.expect(t, !s.view.scroll.dragging)
-	for i in 1 ..= 100 { mac.drag_edge_scroll(&m, &edge, drag, point, 10.12 + f64(i) * .02) }
+	for i in 1 ..= 100 {mac.drag_edge_scroll(&m, &edge, drag, point, 10.12 + f64(i) * .02)}
 	testing.expect_value(
 		t,
 		s.view.scroll.offset,
@@ -932,9 +879,7 @@ edge_scroll_waits_accelerates_reverses_and_stops_at_bounds :: proc(
 }
 
 @(test)
-edge_scroll_runs_without_new_pointer_events_and_releases_ownership :: proc(
-	t: ^testing.T,
-) {
+edge_scroll_runs_without_new_pointer_events_and_releases_ownership :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder; niri_fixture(&state.manager, &r)
 	defer mac.manager_destroy(&state.manager); defer delete(r.actions)
 	niri_open(&state.manager, 2); niri_open(&state.manager, 3)
@@ -961,19 +906,13 @@ insertion_and_drag_previews_match_split_geometry :: proc(t: ^testing.T) {
 	defer mac.manager_destroy(&m); defer delete(r.actions)
 	s := mac.space_by_id(&m, 100)
 	testing.expect_value(t, mac.flush(&m, s), "")
-	testing.expect(
-		t,
-		!mac.window_command(&m, []string{"1", "--insert", "east"}).failed,
-	)
+	testing.expect(t, !mac.window_command(&m, []string{"1", "--insert", "east"}).failed)
 	plan, valid := mac.insertion_feedback(&m, s)
 	testing.expect(t, valid)
 	n := layout.find(s.view.root, 1)
 	_, right := layout.partition(layout.frame_for(n), .Vertical, s.view.ratio, 0)
 	testing.expect_value(t, plan.frame, right)
-	testing.expect(
-		t,
-		!mac.config(&m, []string{"insert_feedback_color", "0x80334455"}).failed,
-	)
+	testing.expect(t, !mac.config(&m, []string{"insert_feedback_color", "0x80334455"}).failed)
 	plan, valid = mac.insertion_feedback(&m, s)
 	testing.expect_value(t, plan.color, u32(0x80334455))
 	drag := mac.mouse_begin(&m, 1, .Move, {0, 0})
@@ -991,10 +930,7 @@ insertion_and_drag_previews_match_split_geometry :: proc(t: ^testing.T) {
 	testing.expect(t, !valid)
 	_, valid = mac.insertion_feedback(&m, s)
 	testing.expect(t, !valid)
-	testing.expect(
-		t,
-		mac.config(&m, []string{"insert_feedback_color", "0xGG000000"}).failed,
-	)
+	testing.expect(t, mac.config(&m, []string{"insert_feedback_color", "0xGG000000"}).failed)
 }
 
 @(test)
@@ -1009,9 +945,7 @@ invalid_color_names_the_setting_that_failed :: proc(t: ^testing.T) {
 }
 
 @(test)
-feedback_reuses_unchanged_overlays_and_releases_changed_and_removed_plans :: proc(
-	t: ^testing.T,
-) {
+feedback_reuses_unchanged_overlays_and_releases_changed_and_removed_plans :: proc(t: ^testing.T) {
 	state: mac.State; r: Animation_Recorder
 	state.event_user = &r
 	state.feedback_backend = {
@@ -1045,9 +979,7 @@ feedback_reuses_unchanged_overlays_and_releases_changed_and_removed_plans :: pro
 }
 
 @(test)
-moving_solid_insertion_hint_reuses_backing_and_bounds_failure_retries :: proc(
-	t: ^testing.T,
-) {
+moving_solid_insertion_hint_reuses_backing_and_bounds_failure_retries :: proc(t: ^testing.T) {
 	state: mac.State; r: Animation_Recorder; state.event_user = &r
 	state.feedback_backend = {
 		create  = feedback_create,
@@ -1077,9 +1009,7 @@ moving_solid_insertion_hint_reuses_backing_and_bounds_failure_retries :: proc(
 }
 
 @(test)
-floating_pointer_drag_defers_desktop_discovery_until_release :: proc(
-	t: ^testing.T,
-) {
+floating_pointer_drag_defers_desktop_discovery_until_release :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder; fixture(&state.manager, &r)
 	defer mac.manager_destroy(&state.manager); defer delete(r.actions)
 	state.manager.windows[1].floating = true
@@ -1094,14 +1024,16 @@ floating_pointer_drag_defers_desktop_discovery_until_release :: proc(
 }
 
 @(test)
-destroyed_floating_window_drops_its_ring_before_the_structural_refresh :: proc(
-	t: ^testing.T,
-) {
+destroyed_floating_window_drops_its_ring_before_the_structural_refresh :: proc(t: ^testing.T) {
 	state: mac.State; actions: Recorder; r: Animation_Recorder
 	fixture(&state.manager, &actions)
 	defer mac.manager_destroy(&state.manager); defer delete(actions.actions)
 	state.event_user = &r
-	state.feedback_backend = {create = feedback_create, destroy = feedback_destroy, update = feedback_update}
+	state.feedback_backend = {
+		create  = feedback_create,
+		destroy = feedback_destroy,
+		update  = feedback_update,
+	}
 	defer mac.feedback_stop(&state)
 	testing.expect_value(t, mac.flush(&state.manager, state.manager.spaces[0]), "")
 	w := state.manager.windows[1]; w.floating = true
@@ -1128,7 +1060,11 @@ new_tab_keeps_the_tab_bar_while_the_window_is_prepared :: proc(t: ^testing.T) {
 	niri_fixture(&state.manager, &actions)
 	defer mac.manager_destroy(&state.manager); defer delete(actions.actions)
 	state.event_user = &r
-	state.feedback_backend = {create = feedback_create, destroy = feedback_destroy, update = feedback_update}
+	state.feedback_backend = {
+		create  = feedback_create,
+		destroy = feedback_destroy,
+		update  = feedback_update,
+	}
 	defer mac.feedback_stop(&state)
 	niri_open(&state.manager, 2)
 	mac.execute(&state.manager, {"window", "1", "--stack", "2"})
@@ -1138,7 +1074,18 @@ new_tab_keeps_the_tab_bar_while_the_window_is_prepared :: proc(t: ^testing.T) {
 	created, destroyed := r.created, r.destroyed
 	testing.expect_value(t, state.tab_indicator.count, 2)
 	// The new window has focus but is still being prepared concealed.
-	w := mac.discover_window(&state.manager, {id = 30, pid = 70, role = "AXWindow", subrole = "AXStandardWindow", space = 100, display = 10, frame = {100, 100, 440, 288}})
+	w := mac.discover_window(
+		&state.manager,
+		{
+			id = 30,
+			pid = 70,
+			role = "AXWindow",
+			subrole = "AXStandardWindow",
+			space = 100,
+			display = 10,
+			frame = {100, 100, 440, 288},
+		},
+	)
 	mac.focus_window(&state.manager, 30)
 	mac.focus_ring_tick(&state)
 	testing.expect_value(t, r.destroyed, destroyed)

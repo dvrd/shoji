@@ -7,60 +7,67 @@ package windowserver_payload
 // callback records a bounded in-memory snapshot and forwards immediately; file
 // I/O runs on a separate control thread after installation. There is no live
 // unhook path: the payload stays resident until WindowServer exits.
+import inject "../../inject"
+import gate "../../windowserver/gate"
 import "base:intrinsics"
 import "base:runtime"
-import "core:sys/posix"
 import mach "core:sys/darwin"
-import gate "../../windowserver/gate"
-import inject "../../inject"
+import "core:sys/posix"
 
 foreign import system "system:System"
 
 Image_Info :: struct {
-	path: cstring,
-	base: rawptr,
-	symbol: cstring,
+	path:    cstring,
+	base:    rawptr,
+	symbol:  cstring,
 	address: rawptr,
 }
 Region_Info :: struct {
 	protection, max_protection: i32,
-	share_mode: u8,
+	share_mode:                 u8,
 }
-Ordering_Callback :: proc "c" (connection: rawptr, ids: [^]u32, operations: [^]i32, relative: [^]u32, count: u32, flag: u32) -> i32
+Ordering_Callback :: proc "c" (
+	connection: rawptr,
+	ids: [^]u32,
+	operations: [^]i32,
+	relative: [^]u32,
+	count: u32,
+	flag: u32,
+) -> i32
 Mach_Protect :: proc "c" (task: u32, address, size: u64, maximum, protection: i32) -> i32
 
 OBSERVER_EVENTS :: 256
 Observer_Event :: struct {
 	sequence, connection, before, after: u64,
-	count, flag: u32,
-	result: i32,
-	captured, held: u32,
-	ids: [4]u32,
-	operations: [4]i32,
-	relative: [4]u32,
+	count, flag:                         u32,
+	result:                              i32,
+	captured, held:                      u32,
+	ids:                                 [4]u32,
+	operations:                          [4]i32,
+	relative:                            [4]u32,
 }
 Observer_Response :: struct {
-	magic: [8]u8,
-	version, calls: u64,
-	entry, branch_word: u64,
+	magic:                                [8]u8,
+	version, calls:                       u64,
+	entry, branch_word:                   u64,
 	timebase_numer, timebase_denom, torn: u32,
-	events: [OBSERVER_EVENTS]Observer_Event,
+	events:                               [OBSERVER_EVENTS]Observer_Event,
 }
 Install_Result :: struct {
-	magic: [8]u8,
-	version, status: u64,
-	uuid: [16]u8,
-	slide, candidate, trampoline, relay: u64,
-	privatize_code, execute_code, install_code: i64,
-	barrier_leave_code, thread_create_code: i64,
+	magic:                                                  [8]u8,
+	version, status:                                        u64,
+	uuid:                                                   [16]u8,
+	slide, candidate, trampoline, relay:                    u64,
+	privatize_code, execute_code, install_code:             i64,
+	barrier_leave_code, thread_create_code:                 i64,
 	initial_current, initial_max, final_current, final_max: i64,
-	setup_code, allocation_code, search_count: i64,
-	first_candidate, image_base: u64,
-	entry_bytes: [16]u8,
-	threads: u64,
+	setup_code, allocation_code, search_count:              i64,
+	first_candidate, image_base:                            u64,
+	entry_bytes:                                            [16]u8,
+	threads:                                                u64,
 	// Last thread the barrier could not park (status 5): Mach run state and
 	// suspend count. Appended so older readers of the prefix still work.
-	barrier_run_state, barrier_suspend_count: i64,
+	barrier_run_state, barrier_suspend_count:               i64,
 }
 
 STATUS_PATH :: gate.OBSERVER_STATUS_PATH
@@ -71,10 +78,14 @@ RESPONSE_PATH :: gate.OBSERVER_RESPONSE_PATH
 foreign system {
 	dladdr :: proc(address: rawptr, info: ^Image_Info) -> i32 ---
 	proc_pidpath :: proc(pid: i32, buffer: [^]u8, size: u32) -> i32 ---
-	@(link_name = "write") write_fd :: proc "c" (fd: i32, data: rawptr, size: uint) -> int ---
-	@(link_name = "close") close_fd :: proc "c" (fd: i32) -> i32 ---
-	@(link_name = "rename") rename_file :: proc "c" (from, to: cstring) -> i32 ---
-	@(link_name = "mach_timebase_info") mach_timebase_info :: proc "c" (info: ^Timebase_Info) -> i32 ---
+	@(link_name = "write")
+	write_fd :: proc "c" (fd: i32, data: rawptr, size: uint) -> int ---
+	@(link_name = "close")
+	close_fd :: proc "c" (fd: i32) -> i32 ---
+	@(link_name = "rename")
+	rename_file :: proc "c" (from, to: cstring) -> i32 ---
+	@(link_name = "mach_timebase_info")
+	mach_timebase_info :: proc "c" (info: ^Timebase_Info) -> i32 ---
 	usleep :: proc(microseconds: u32) -> i32 ---
 	mach_absolute_time :: proc() -> u64 ---
 	mach_vm_region_recurse :: proc(task: u32, address, size: ^u64, depth: ^u32, info: ^u32, count: ^u32) -> i32 ---
@@ -142,27 +153,46 @@ gate_clients_len: int
 gate_clients_reload :: proc() {
 	gate_clients_len = 0
 	dir: posix.stat_t
-	if posix.lstat(GATE_CLIENTS_DIR, &dir) != .OK {return}
+	if posix.lstat(GATE_CLIENTS_DIR, &dir) != .OK {
+		return
+	}
 	fd := posix.open(GATE_CLIENTS_PATH, {.NOFOLLOW, .CLOEXEC})
-	if fd < 0 {return}
+	if fd < 0 {
+		return
+	}
 	defer posix.close(fd)
 	file: posix.stat_t
-	if posix.fstat(fd, &file) != .OK {return}
+	if posix.fstat(fd, &file) != .OK {
+		return
+	}
 	if !gate.gate_allowlist_trusted(
-		u32(file.st_uid), u32(transmute(u16)file.st_mode), i64(file.st_size),
-		u32(dir.st_uid), u32(transmute(u16)dir.st_mode),
-	) {return}
+		u32(file.st_uid),
+		u32(transmute(u16)file.st_mode),
+		i64(file.st_size),
+		u32(dir.st_uid),
+		u32(transmute(u16)dir.st_mode),
+	) {
+		return
+	}
 	n := posix.read(fd, &gate_clients[0], len(gate_clients))
-	if i64(n) == i64(file.st_size) {gate_clients_len = int(n)}
+	if i64(n) == i64(file.st_size) {
+		gate_clients_len = int(n)
+	}
 }
 gate_last_status: Tgate_Status
 
 gate_register_service :: proc(task: u32) {
-	if code := gate.gate_mach_port_allocate(task, gate.MACH_PORT_RIGHT_RECEIVE, &gate_mach_port); code != 0 {
+	if code := gate.gate_mach_port_allocate(task, gate.MACH_PORT_RIGHT_RECEIVE, &gate_mach_port);
+	   code != 0 {
 		gate_mach_register_code = code
 		return
 	}
-	if code := gate.gate_mach_port_insert_right(task, gate_mach_port, gate_mach_port, gate.MACH_MSG_TYPE_MAKE_SEND); code != 0 {
+	if code := gate.gate_mach_port_insert_right(
+		task,
+		gate_mach_port,
+		gate_mach_port,
+		gate.MACH_MSG_TYPE_MAKE_SEND,
+	); code != 0 {
 		gate_mach_register_code = code
 		return
 	}
@@ -173,22 +203,35 @@ gate_register_service :: proc(task: u32) {
 // msgh_remote_port; msgh_local_port is the gate's own receive right.
 gate_reply_capabilities :: proc(buffer: ^Gate_Buffer, command: u32) {
 	reply_right, right_ok := gate.gate_received_reply_right(buffer[:])
-	if !right_ok {return}
+	if !right_ok {
+		return
+	}
 	ops := gate.GATED_OPS
 	n, ok := gate.gate_pack_capabilities(
-		buffer[:], reply_right, command, 0,
-		gate.GATE_FEATURE_LAYOUT_SUBMIT | gate.GATE_FEATURE_PRESENT, gate.LAYOUT_LIMIT,
-		gate_target.ordering_image_uuid, ops[:],
+		buffer[:],
+		reply_right,
+		command,
+		0,
+		gate.GATE_FEATURE_LAYOUT_SUBMIT | gate.GATE_FEATURE_PRESENT,
+		gate.LAYOUT_LIMIT,
+		gate_target.ordering_image_uuid,
+		ops[:],
 	)
-	if !ok {return}
+	if !ok {
+		return
+	}
 	gate.gate_mach_msg(buffer, gate.MACH_MSG_SEND, u32(n), 0, 0, 0, 0)
 }
 
 gate_reply :: proc(buffer: ^Gate_Buffer, command: u32, status: i32, data0, data1: u64) {
 	reply_right, right_ok := gate.gate_received_reply_right(buffer[:])
-	if !right_ok {return}
+	if !right_ok {
+		return
+	}
 	n, ok := gate.gate_pack_reply(buffer[:], reply_right, command, status, data0, data1)
-	if !ok {return}
+	if !ok {
+		return
+	}
 	gate.gate_mach_msg(buffer, gate.MACH_MSG_SEND, u32(n), 0, 0, 0, 0)
 }
 
@@ -197,11 +240,17 @@ Gate_Buffer :: [gate.GATE_RECEIVE_BUFFER_SIZE]u8
 // Seal the staged plan and arm the inline hold on the marker window; the
 // ordering callback applies the plan when the marker is ordered in.
 gate_layout_arm :: proc(buffer: ^Gate_Buffer, command: u32, marker, budget_us: u64) {
-	if observer_timebase.numer == 0 || observer_timebase.denom == 0 {gate_reply(buffer, command, 8, 0, 0); return}
-	if !gate.layout_seal(&layout_plan, marker, budget_us) {gate_reply(buffer, command, 1, 0, 0); return}
+	if observer_timebase.numer == 0 || observer_timebase.denom == 0 {
+		gate_reply(buffer, command, 8, 0, 0); return
+	}
+	if !gate.layout_seal(&layout_plan, marker, budget_us) {
+		gate_reply(buffer, command, 1, 0, 0); return
+	}
 	layout_budget_us = budget_us
 	layout_generation = hold.generation + 1
-	if layout_generation == 0 {layout_generation = 1}
+	if layout_generation == 0 {
+		layout_generation = 1
+	}
 	intrinsics.atomic_store_explicit(&layout_complete, 0, .Release)
 	generation, _ := gate.hold_arm(&hold, marker, gate.HOLD_SCOPE_INLINE)
 	gate_reply(buffer, command, 0, marker, u64(generation))
@@ -220,21 +269,43 @@ gate_handle_message :: proc(buffer: ^Gate_Buffer) {
 		gate_reply(buffer, request.command, 1, 0, 0)
 		return
 	}
-	if request.command == u32(gate.Gate_Command.Hello) {gate_clients_reload()}
-	if !audit_ok || !gate.gate_client_identity(&token, GATE_CLIENT_CDHASH, string(gate_clients[:gate_clients_len])) {
+	if request.command == u32(gate.Gate_Command.Hello) {
+		gate_clients_reload()
+	}
+	if !audit_ok ||
+	   !gate.gate_client_identity(
+			   &token,
+			   GATE_CLIENT_CDHASH,
+			   string(gate_clients[:gate_clients_len]),
+		   ) {
 		gate_reply(buffer, request.command, 4, 0, 0)
 		return
 	}
 	// Owner-death reclaim: a verified-identity HELLO may take over only when
 	// the registered owner is confirmed gone (ESRCH). The new owner starts
 	// with no armed hold or watch inherited from the dead one.
-	if request.command == u32(gate.Gate_Command.Hello) && gate_owner_pid != 0 &&
-	   gate.gate_should_reclaim(gate_owner_pid, gate_owner_pidversion, pid, pidversion, gate_owner_alive(gate_owner_pid)) {
+	if request.command == u32(gate.Gate_Command.Hello) &&
+	   gate_owner_pid != 0 &&
+	   gate.gate_should_reclaim(
+		   gate_owner_pid,
+		   gate_owner_pidversion,
+		   pid,
+		   pidversion,
+		   gate_owner_alive(gate_owner_pid),
+	   ) {
 		gate_owner_pid, gate_owner_pidversion = 0, 0
 		gate_cancel_staged()
 		gate.receipt_cancel(&watch)
 	}
-	status := gate.gate_decide(&gate_owner_pid, &gate_owner_pidversion, audit_ok, pid, pidversion, request.version, request.command)
+	status := gate.gate_decide(
+		&gate_owner_pid,
+		&gate_owner_pidversion,
+		audit_ok,
+		pid,
+		pidversion,
+		request.version,
+		request.command,
+	)
 	if status != 0 {
 		gate_reply(buffer, request.command, status, u64(gate_owner_pid), request.arg0)
 		return
@@ -251,7 +322,9 @@ gate_handle_message :: proc(buffer: ^Gate_Buffer) {
 			return
 		}
 		items, count, items_ok := gate.gate_unpack_items(buffer[:])
-		if !items_ok {gate_reply(buffer, command, 1, 0, 0); return}
+		if !items_ok {
+			gate_reply(buffer, command, 1, 0, 0); return
+		}
 		gate.layout_begin(&layout_plan)
 		for item in items[:count] {
 			if !gate.layout_add(&layout_plan, u64(item.wid), item.x, item.y) {
@@ -272,16 +345,26 @@ gate_handle_message :: proc(buffer: ^Gate_Buffer) {
 			gate_reply(buffer, command, 0, 0, 0)
 		case .LayoutAdd:
 			x, y := gate.placement_unpack(arg1)
-			if !gate.layout_add(&layout_plan, arg0, x, y) {gate_reply(buffer, command, 1, 0, 0); return}
+			if !gate.layout_add(&layout_plan, arg0, x, y) {
+				gate_reply(buffer, command, 1, 0, 0); return
+			}
 			gate_reply(buffer, command, 0, u64(layout_plan.count), arg0)
 		case .LayoutArm:
 			gate_layout_arm(buffer, command, arg0, arg1)
 		}
 	case .LayoutStatus:
-		if layout_generation == 0 {gate_reply(buffer, command, 8, 0, 0)} else if intrinsics.atomic_load_explicit(&layout_complete, .Acquire) == 0 {
+		if layout_generation == 0 {
+			gate_reply(buffer, command, 8, 0, 0)
+		} else if intrinsics.atomic_load_explicit(&layout_complete, .Acquire) == 0 {
 			gate_reply(buffer, command, 6, u64(layout_generation), 0)
 		} else {
-			gate_reply(buffer, command, layout_result, u64(layout_generation), u64(layout_elapsed_us) << 32 | u64(layout_applied))
+			gate_reply(
+				buffer,
+				command,
+				layout_result,
+				u64(layout_generation),
+				u64(layout_elapsed_us) << 32 | u64(layout_applied),
+			)
 		}
 	case .ArmPlace:
 		x, y := gate.placement_unpack(arg1)
@@ -295,7 +378,9 @@ gate_handle_message :: proc(buffer: ^Gate_Buffer) {
 		}
 		placement_x, placement_y = x, y
 		placement_generation = hold.generation + 1
-		if placement_generation == 0 {placement_generation = 1}
+		if placement_generation == 0 {
+			placement_generation = 1
+		}
 		intrinsics.atomic_store_explicit(&placement_space_only, 0, .Release)
 		intrinsics.atomic_store_explicit(&placement_auto, 0, .Release)
 		intrinsics.atomic_store_explicit(&present_only, 0, .Release)
@@ -317,9 +402,15 @@ gate_handle_message :: proc(buffer: ^Gate_Buffer) {
 		}
 		placement_x, placement_y = x, y
 		placement_generation = hold.generation + 1
-		if placement_generation == 0 {placement_generation = 1}
+		if placement_generation == 0 {
+			placement_generation = 1
+		}
 		intrinsics.atomic_store_explicit(&placement_space_only, 1, .Release)
-		intrinsics.atomic_store_explicit(&placement_auto, command == u32(gate.Gate_Command.SpaceApply) ? 1 : 0, .Release)
+		intrinsics.atomic_store_explicit(
+			&placement_auto,
+			command == u32(gate.Gate_Command.SpaceApply) ? 1 : 0,
+			.Release,
+		)
 		intrinsics.atomic_store_explicit(&placement_complete, 0, .Release)
 		intrinsics.atomic_store_explicit(&present_only, 0, .Release)
 		generation, _ := gate.hold_arm(&hold, arg0, gate.HOLD_SCOPE_TABLE)
@@ -337,7 +428,9 @@ gate_handle_message :: proc(buffer: ^Gate_Buffer) {
 			return
 		}
 		present_generation = hold.generation + 1
-		if present_generation == 0 {present_generation = 1}
+		if present_generation == 0 {
+			present_generation = 1
+		}
 		intrinsics.atomic_store_explicit(&present_mask, mask, .Release)
 		intrinsics.atomic_store_explicit(&present_complete, 0, .Release)
 		intrinsics.atomic_store_explicit(&present_only, 1, .Release)
@@ -350,7 +443,13 @@ gate_handle_message :: proc(buffer: ^Gate_Buffer) {
 		} else if intrinsics.atomic_load_explicit(&placement_complete, .Acquire) == 0 {
 			gate_reply(buffer, command, 6, u64(placement_generation), 0)
 		} else {
-			gate_reply(buffer, command, placement_result, u64(placement_generation), placement_actual)
+			gate_reply(
+				buffer,
+				command,
+				placement_result,
+				u64(placement_generation),
+				placement_actual,
+			)
 		}
 	case .Arm:
 		if arg1 & 3 == 0 {
@@ -373,7 +472,13 @@ gate_handle_message :: proc(buffer: ^Gate_Buffer) {
 		gate_reply(buffer, command, 0, calls, state)
 	case .Dump:
 		write_dump()
-		gate_reply(buffer, command, 0, intrinsics.atomic_load_explicit(&observer_calls, .Acquire), 0)
+		gate_reply(
+			buffer,
+			command,
+			0,
+			intrinsics.atomic_load_explicit(&observer_calls, .Acquire),
+			0,
+		)
 	case .Watch:
 		if arg0 == 0 {
 			gate.receipt_cancel(&watch)
@@ -399,14 +504,26 @@ gate_handle_message :: proc(buffer: ^Gate_Buffer) {
 // layout completes as cancelled (8) so its status never stays pending.
 gate_release :: proc(generation: u32) -> (target: u64, status: i32) {
 	target, status = gate.hold_release(&hold, generation)
-	if _, _, busy := gate.hold_busy(&hold); !busy && status == 0 && placement_generation == hold.generation && intrinsics.atomic_load_explicit(&placement_complete, .Acquire) == 0 {
+	if _, _, busy := gate.hold_busy(&hold);
+	   !busy &&
+	   status == 0 &&
+	   placement_generation == hold.generation &&
+	   intrinsics.atomic_load_explicit(&placement_complete, .Acquire) == 0 {
 		finish_placement(8, 0)
 	}
-	if _, _, busy := gate.hold_busy(&hold); !busy && status == 0 && present_generation == hold.generation && intrinsics.atomic_load_explicit(&present_complete, .Acquire) == 0 {
+	if _, _, busy := gate.hold_busy(&hold);
+	   !busy &&
+	   status == 0 &&
+	   present_generation == hold.generation &&
+	   intrinsics.atomic_load_explicit(&present_complete, .Acquire) == 0 {
 		intrinsics.atomic_store_explicit(&present_complete, 1, .Release)
 		intrinsics.atomic_store_explicit(&present_only, 0, .Release)
 	}
-	if _, _, busy := gate.hold_busy(&hold); !busy && status == 0 && layout_generation == hold.generation && intrinsics.atomic_load_explicit(&layout_complete, .Acquire) == 0 {
+	if _, _, busy := gate.hold_busy(&hold);
+	   !busy &&
+	   status == 0 &&
+	   layout_generation == hold.generation &&
+	   intrinsics.atomic_load_explicit(&layout_complete, .Acquire) == 0 {
 		layout_result = 8
 		layout_applied, layout_elapsed_us = 0, 0
 		intrinsics.atomic_store_explicit(&layout_complete, 1, .Release)
@@ -421,8 +538,12 @@ gate_cancel_staged :: proc() {
 // kill(pid, 0): ESRCH is the only "gone" answer. EPERM (exists, other user)
 // and PID reuse both read as alive, so reclaim errs toward refusing.
 gate_owner_alive :: proc(pid: u32) -> bool {
-	if pid == 0 || pid > 0x7fffffff {return false}
-	if posix.kill(posix.pid_t(pid), posix.Signal(0)) == .OK {return true}
+	if pid == 0 || pid > 0x7fffffff {
+		return false
+	}
+	if posix.kill(posix.pid_t(pid), posix.Signal(0)) == .OK {
+		return true
+	}
 	return posix.errno() != .ESRCH
 }
 
@@ -441,9 +562,13 @@ write_dump :: proc() {
 		consistent := false
 		for _ in 0 ..< 8 {
 			first := intrinsics.atomic_load_explicit(&src.sequence, .Acquire)
-			if first == 0 {dst^ = {}; consistent = true; break}
+			if first == 0 {
+				dst^ = {}; consistent = true; break
+			}
 			dst^ = src^
-			if intrinsics.atomic_load_explicit(&src.sequence, .Acquire) == first {consistent = true; break}
+			if intrinsics.atomic_load_explicit(&src.sequence, .Acquire) == first {
+				consistent = true; break
+			}
 		}
 		if !consistent {
 			dst^ = {}
@@ -459,10 +584,24 @@ gate_call_handler :: asm(handler: u64, ctx: rawptr) -> (result: u64) [
 	handler = %x8,
 	ctx = %x0,
 	result = %x10,
-	#clobber %x1, #clobber %x2, #clobber %x3, #clobber %x4, #clobber %x5,
-	#clobber %x6, #clobber %x7, #clobber %x9, #clobber %x11,
-	#clobber %x12, #clobber %x13, #clobber %x14, #clobber %x15,
-	#clobber %x16, #clobber %x17, #clobber %x30, #clobber memory, #volatile,
+	#clobber %x1,
+	#clobber %x2,
+	#clobber %x3,
+	#clobber %x4,
+	#clobber %x5,
+	#clobber %x6,
+	#clobber %x7,
+	#clobber %x9,
+	#clobber %x11,
+	#clobber %x12,
+	#clobber %x13,
+	#clobber %x14,
+	#clobber %x15,
+	#clobber %x16,
+	#clobber %x17,
+	#clobber %x30,
+	#clobber memory,
+	#volatile,
 ] {
 	blraaz handler;
 	mov result, ctx;
@@ -480,27 +619,38 @@ auth_ptr :: asm(p: u64) -> (r: u64) {
 // Mirrors the shared reader at 0x187138bf0: tag <= 0x0f encodes sbfx(tag,0,1);
 // otherwise tag>>4 bytes, big-endian, sign-filled from tag bit 0.
 tlv_peek :: proc "contextless" (ctx: rawptr) -> (value: i64, ok: bool) {
-	if ctx == nil {return}
+	if ctx == nil {
+		return
+	}
 	base := uintptr(ctx)
 	cursor := (^u64)(base + 0x10)^
 	remaining := (^u64)(base + 0x18)^
-	if cursor == 0 || remaining == 0 {return}
+	if cursor == 0 || remaining == 0 {
+		return
+	}
 	p := ([^]u8)(uintptr(cursor))
 	tag := p[0]
 	if tag <= 0x0f {
 		return -i64(tag & 1), true
 	}
 	n := u64(tag >> 4)
-	if n > 8 || remaining < 1 + n {return}
+	if n > 8 || remaining < 1 + n {
+		return
+	}
 	acc := i64(0)
-	if tag & 1 != 0 {acc = -1}
+	if tag & 1 != 0 {
+		acc = -1
+	}
 	for i in 0 ..< n {acc = (acc << 8) | i64(p[1 + i])}
 	return acc, true
 }
 
 gate_deadline :: proc "contextless" (before: u64) -> u64 {
 	if observer_timebase.denom != 0 {
-		return before + 3 * 1_000_000_000 * u64(observer_timebase.denom) / u64(observer_timebase.numer)
+		return(
+			before +
+			3 * 1_000_000_000 * u64(observer_timebase.denom) / u64(observer_timebase.numer) \
+		)
 	}
 	return before + 72_000_000
 }
@@ -509,23 +659,31 @@ gate_shim_impl :: proc "c" (ctx: rawptr, op: u64) -> u64 {
 	before := mach_absolute_time()
 	held := u32(0)
 	wid, wid_ok := tlv_peek(ctx)
-	space_armed := intrinsics.atomic_load_explicit(&placement_complete, .Acquire) == 0 &&
+	space_armed :=
+		intrinsics.atomic_load_explicit(&placement_complete, .Acquire) == 0 &&
 		intrinsics.atomic_load_explicit(&placement_space_only, .Acquire) != 0
-	present_armed := intrinsics.atomic_load_explicit(&present_complete, .Acquire) == 0 &&
+	present_armed :=
+		intrinsics.atomic_load_explicit(&present_complete, .Acquire) == 0 &&
 		intrinsics.atomic_load_explicit(&present_only, .Acquire) != 0
 	claimable := true
 	if space_armed {
 		claimable = op >= SPACE_OP_MIN && op <= SPACE_OP_MAX
 	} else if present_armed {
-		claimable = gate.present_claims(u16(op), intrinsics.atomic_load_explicit(&present_mask, .Acquire))
+		claimable = gate.present_claims(
+			u16(op),
+			intrinsics.atomic_load_explicit(&present_mask, .Acquire),
+		)
 	}
-	claimed := wid_ok && op <= TABLE_OP_MAX && claimable && gate.hold_try_claim(&hold, u64(wid), false)
+	claimed :=
+		wid_ok && op <= TABLE_OP_MAX && claimable && gate.hold_try_claim(&hold, u64(wid), false)
 	if claimed && present_generation == hold.generation && present_armed {
 		// The transaction's own arguments are the presentation. Forward now.
 		held = 3
 		intrinsics.atomic_store_explicit(&present_complete, 1, .Release)
 		intrinsics.atomic_store_explicit(&present_only, 0, .Release)
-	} else if claimed && placement_generation == hold.generation && intrinsics.atomic_load_explicit(&placement_auto, .Acquire) != 0 {
+	} else if claimed &&
+	   placement_generation == hold.generation &&
+	   intrinsics.atomic_load_explicit(&placement_auto, .Acquire) != 0 {
 		// SpaceApply: frame-scale; the owner's own commit is blocked on us.
 		// held=3 matches the C1 automatic layout callback.
 		held = 3
@@ -535,10 +693,14 @@ gate_shim_impl :: proc "c" (ctx: rawptr, op: u64) -> u64 {
 		held = 1
 		deadline := gate_deadline(before)
 		for mach_absolute_time() < deadline {
-			if gate.hold_released(&hold, false) {break}
+			if gate.hold_released(&hold, false) {
+				break
+			}
 			usleep(1_000)
 		}
-		if !gate.hold_released(&hold, false) {held = 2}
+		if !gate.hold_released(&hold, false) {
+			held = 2
+		}
 		if placement_generation == hold.generation {
 			if held == 1 {
 				// The transaction context holds its connection
@@ -555,7 +717,9 @@ gate_shim_impl :: proc "c" (ctx: rawptr, op: u64) -> u64 {
 	if op <= TABLE_OP_MAX && gate_originals[op] != 0 {
 		result = gate_call_handler(gate_originals[op], ctx)
 	}
-	if held != 0 {gate.hold_finish(&hold)}
+	if held != 0 {
+		gate.hold_finish(&hold)
+	}
 	after := mach_absolute_time()
 	sequence := intrinsics.atomic_add_explicit(&observer_calls, 1, .Relaxed)
 	event := &observer_events[sequence % OBSERVER_EVENTS]
@@ -568,7 +732,9 @@ gate_shim_impl :: proc "c" (ctx: rawptr, op: u64) -> u64 {
 	event.result = i32(result)
 	event.captured = 1
 	event.held = held
-	if wid_ok {event.ids[0] = u32(wid)}
+	if wid_ok {
+		event.ids[0] = u32(wid)
+	}
 	event.operations[0] = i32(op)
 	intrinsics.atomic_store_explicit(&event.sequence, sequence + 1, .Release)
 	return result
@@ -587,11 +753,18 @@ gate_write_stub :: proc(slot: u64, op, impl: u64) {
 	(^u64)(uintptr(slot) + 12)^ = impl
 }
 
-install_transaction_gate :: proc(task: u32, slide: u64, allocate: proc "c" (_: u32, _: ^u64, _: u64, _: i32) -> i32, deallocate: gate.Deallocate, protect: Mach_Protect, page_size: u64) {
+install_transaction_gate :: proc(
+	task: u32,
+	slide: u64,
+	allocate: proc "c" (_: u32, _: ^u64, _: u64, _: i32) -> i32,
+	deallocate: gate.Deallocate,
+	protect: Mach_Protect,
+	page_size: u64,
+) {
 	result := Tgate_Status {
-		magic = gate.TGATE_MAGIC,
+		magic   = gate.TGATE_MAGIC,
 		version = gate.TGATE_VERSION,
-		status = 1,
+		status  = 1,
 	}
 	result.windowserver_pid = u64(posix.getpid())
 	defer gate_last_status = result
@@ -677,7 +850,11 @@ prepare_table_copy :: proc(
 	protect: Mach_Protect,
 	page_size: u64,
 	result: ^Tgate_Status,
-) -> (copy_page: u64, words: [2]u32, ok: bool) {
+) -> (
+	copy_page: u64,
+	words: [2]u32,
+	ok: bool,
+) {
 	// install_transaction_gate refused a limit below TABLE_OP_MAX.
 	table_bytes := (gate_target.dispatch_op_limit + 1) * 16
 	if table_bytes > page_size {
@@ -739,7 +916,9 @@ redirect_dispatch_site :: proc(
 	if code != 0 {
 		result.status = 7
 		result.protect_code = i64(code)
-		if !gate.leave_execution_barrier(&barrier) {result.protect_code = -1}
+		if !gate.leave_execution_barrier(&barrier) {
+			result.protect_code = -1
+		}
 		return false
 	}
 	// Storing the unchanged words forces the private copy, as the ordering hook does.
@@ -762,12 +941,16 @@ redirect_dispatch_site :: proc(
 
 write_file :: proc(path: cstring, data: rawptr, size: int) {
 	fd := posix.open(path, {.WRONLY, .CREAT, .TRUNC}, {.IRUSR, .IWUSR, .IRGRP, .IROTH})
-	if fd < 0 {return}
+	if fd < 0 {
+		return
+	}
 	bytes := ([^]u8)(data)
 	written := 0
 	for written < size {
 		code := write_fd(i32(fd), &bytes[written], uint(size - written))
-		if code <= 0 {break}
+		if code <= 0 {
+			break
+		}
 		written += code
 	}
 	close_fd(i32(fd))
@@ -799,10 +982,24 @@ region_info :: proc(page, page_size: u64) -> (info: Region_Info, ok: bool) {
 		size: u64
 		words: [19]u32
 		count := u32(len(words))
-		code := mach_vm_region_recurse(inject.mach_task_self(), &address, &size, &depth, &words[0], &count)
-		if code != 0 || count < 13 || address > page || page - address > size ||
-		   page_size > size - (page - address) {return {}, false}
-		if words[12] == 0 {return {i32(words[0]), i32(words[1]), u8(words[11] >> 24)}, true}
+		code := mach_vm_region_recurse(
+			inject.mach_task_self(),
+			&address,
+			&size,
+			&depth,
+			&words[0],
+			&count,
+		)
+		if code != 0 ||
+		   count < 13 ||
+		   address > page ||
+		   page - address > size ||
+		   page_size > size - (page - address) {
+			return {}, false
+		}
+		if words[12] == 0 {
+			return {i32(words[0]), i32(words[1]), u8(words[11] >> 24)}, true
+		}
 		depth += 1
 	}
 	return {}, false
@@ -810,15 +1007,27 @@ region_info :: proc(page, page_size: u64) -> (info: Region_Info, ok: bool) {
 
 running_in_windowserver :: proc() -> bool {
 	buffer: [4096]u8
-	if proc_pidpath(i32(posix.getpid()), &buffer[0], u32(len(buffer))) <= 0 {return false}
+	if proc_pidpath(i32(posix.getpid()), &buffer[0], u32(len(buffer))) <= 0 {
+		return false
+	}
 	return gate.valid_path(string(cstring(&buffer[0])))
 }
 
-ordering_observer :: proc "c" (connection: rawptr, ids: [^]u32, operations: [^]i32, relative: [^]u32, count: u32, flag: u32) -> i32 {
+ordering_observer :: proc "c" (
+	connection: rawptr,
+	ids: [^]u32,
+	operations: [^]i32,
+	relative: [^]u32,
+	count: u32,
+	flag: u32,
+) -> i32 {
 	before := mach_absolute_time()
 	held := u32(0)
 	// Claim exactly once: a concurrent matching call must not double-hold.
-	if count > 0 && ids != nil && operations != nil && operations[0] == 1 &&
+	if count > 0 &&
+	   ids != nil &&
+	   operations != nil &&
+	   operations[0] == 1 &&
 	   gate.hold_try_claim(&hold, u64(ids[0]), true) {
 		if layout_generation == hold.generation {
 			// held=3 is an automatic bounded layout callback, distinct from
@@ -831,22 +1040,33 @@ ordering_observer :: proc "c" (connection: rawptr, ids: [^]u32, operations: [^]i
 			// oversleeps (3,000 ms of requested sleeps measured 4.8 s).
 			deadline := before
 			if observer_timebase.denom != 0 {
-				deadline += 3 * 1_000_000_000 * u64(observer_timebase.denom) / u64(observer_timebase.numer)
+				deadline +=
+					3 * 1_000_000_000 * u64(observer_timebase.denom) / u64(observer_timebase.numer)
 			} else {
 				deadline += 72_000_000
 			}
 			for mach_absolute_time() < deadline {
-				if gate.hold_released(&hold, true) {break}
+				if gate.hold_released(&hold, true) {
+					break
+				}
 				usleep(1_000)
 			}
-			if !gate.hold_released(&hold, true) {held = 2}
+			if !gate.hold_released(&hold, true) {
+				held = 2
+			}
 			if placement_generation == hold.generation {
-				if held == 1 {apply_server_placement(connection, ids[0])} else {finish_placement(9, 0)}
+				if held == 1 {
+					apply_server_placement(connection, ids[0])
+				} else {
+					finish_placement(9, 0)
+				}
 			}
 		}
 	}
 	result := observer_original(connection, ids, operations, relative, count, flag)
-	if held != 0 {gate.hold_finish(&hold)}
+	if held != 0 {
+		gate.hold_finish(&hold)
+	}
 	after := mach_absolute_time()
 	// The receipt fires on the forwarded order-in, never delaying it.
 	if count > 0 && ids != nil && operations != nil && operations[0] == 1 {
@@ -879,38 +1099,62 @@ control_thread :: proc "c" (_: rawptr) -> rawptr {
 	context = runtime.default_context()
 	// Control enters only through authenticated Mach messages. The retired
 	// file channel must not bypass the signed-client identity policy.
-	buffer: struct #align(16) {bytes: Gate_Buffer}
+	buffer: struct #align (16) {
+		bytes: Gate_Buffer,
+	}
 	for {
 		if gate_mach_port != 0 {
-			code := gate.gate_mach_msg(&buffer.bytes[0], gate.gate_receive_audit_options(), 0, len(buffer.bytes), gate_mach_port, 10, 0)
+			code := gate.gate_mach_msg(
+				&buffer.bytes[0],
+				gate.gate_receive_audit_options(),
+				0,
+				len(buffer.bytes),
+				gate_mach_port,
+				10,
+				0,
+			)
 			if code == 0 {
 				gate_handle_message(&buffer.bytes)
 			}
 		}
-		if gate_mach_port == 0 {usleep(1_000)}
+		if gate_mach_port == 0 {
+			usleep(1_000)
+		}
 	}
 }
 
 install_observer :: proc() {
 	result := Install_Result {
-		magic = {'W', 'S', 'O', 'B', 'I', 'N', 'S', 'T'},
+		magic   = {'W', 'S', 'O', 'B', 'I', 'N', 'S', 'T'},
 		version = 1,
-		status = 1,
+		status  = 1,
 	}
 	defer write_file(STATUS_PATH, &result, size_of(result))
-	if !running_in_windowserver() {return}
+	if !running_in_windowserver() {
+		return
+	}
 	mach_timebase_info(&observer_timebase)
 	handle := inject.dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", 2)
-	if handle == nil {result.status = 20; return}
+	if handle == nil {
+		result.status = 20; return
+	}
 	server := inject.raw_symbol(handle, "SLXServer")
-	if server == nil {result.status = 21; return}
+	if server == nil {
+		result.status = 21; return
+	}
 	info: Image_Info
-	if dladdr(server, &info) == 0 {result.status = 22; return}
+	if dladdr(server, &info) == 0 {
+		result.status = 22; return
+	}
 	result.image_base = u64(uintptr(info.base))
 	location, image_ok := gate.inspect_ordering_image(info.base)
-	if !image_ok {result.status = 23; return}
+	if !image_ok {
+		result.status = 23; return
+	}
 	target, known := gate.target_by_uuid(location.uuid)
-	if !known {result.status = 23; return}
+	if !known {
+		result.status = 23; return
+	}
 	gate_target = target
 	entry := location.candidate
 	bytes := ([^]u8)(uintptr(entry))
@@ -918,22 +1162,37 @@ install_observer :: proc() {
 	result.slide = location.slide
 	result.candidate = entry
 	for index in 0 ..< 16 {result.entry_bytes[index] = bytes[index]}
-	if !gate.matches_ordering_entry(location, bytes[:16]) {result.status = 24; return}
-	if !verify_placement_helpers(location.slide) {result.status = 25; return}
+	if !gate.matches_ordering_entry(location, bytes[:16]) {
+		result.status = 24; return
+	}
+	if !verify_placement_helpers(location.slide) {
+		result.status = 25; return
+	}
 	page_size := mach.vm_page_size
-	if page_size == 0 || page_size & (page_size - 1) != 0 {result.status = 3; return}
+	if page_size == 0 || page_size & (page_size - 1) != 0 {
+		result.status = 3; return
+	}
 	page := entry & ~(page_size - 1)
 	initial, region_ok := region_info(page, page_size)
-	if !region_ok || initial.protection != 5 || initial.max_protection != 5 {result.status = 3; return}
+	if !region_ok || initial.protection != 5 || initial.max_protection != 5 {
+		result.status = 3; return
+	}
 	result.initial_current = i64(initial.protection)
 	result.initial_max = i64(initial.max_protection)
 
 	kernel := inject.dlopen("/usr/lib/system/libsystem_kernel.dylib", 2)
-	if kernel == nil {result.status = 3; return}
-	allocate := cast(proc "c" (_: u32, _: ^u64, _: u64, _: i32) -> i32)inject.raw_symbol(kernel, "mach_vm_allocate")
+	if kernel == nil {
+		result.status = 3; return
+	}
+	allocate := cast(proc "c" (_: u32, _: ^u64, _: u64, _: i32) -> i32)inject.raw_symbol(
+		kernel,
+		"mach_vm_allocate",
+	)
 	deallocate := cast(gate.Deallocate)inject.raw_symbol(kernel, "mach_vm_deallocate")
 	protect := cast(Mach_Protect)inject.raw_symbol(kernel, "mach_vm_protect")
-	if allocate == nil || deallocate == nil || protect == nil {result.status = 3; return}
+	if allocate == nil || deallocate == nil || protect == nil {
+		result.status = 3; return
+	}
 
 	task := inject.mach_task_self()
 	entry_words := ([^]u32)(uintptr(entry))
@@ -983,7 +1242,9 @@ install_observer :: proc() {
 	for _ in 0 ..< 64 {
 		entered := false
 		for _ in 0 ..< 64 {
-			if gate.enter_execution_barrier(&barrier, deallocate) {entered = true; break}
+			if gate.enter_execution_barrier(&barrier, deallocate) {
+				entered = true; break
+			}
 			usleep(10_000)
 		}
 		if !entered {
@@ -998,7 +1259,9 @@ install_observer :: proc() {
 		result.privatize_code = i64(protect(task, page, page_size, 0, 1 | 2 | 16))
 		if result.privatize_code != 0 {
 			result.status = 6
-			if !gate.leave_execution_barrier(&barrier) {result.barrier_leave_code = 1}
+			if !gate.leave_execution_barrier(&barrier) {
+				result.barrier_leave_code = 1
+			}
 			return
 		}
 		for index in 0 ..< 4 {intrinsics.volatile_store(&entry_words[index], expected[index])}
@@ -1011,7 +1274,9 @@ install_observer :: proc() {
 		}
 		if !gate.write_inline_loop_via_alias(entry, expected, deallocate) {
 			result.install_code = 1
-			if !gate.leave_execution_barrier(&barrier) {result.barrier_leave_code = 1}
+			if !gate.leave_execution_barrier(&barrier) {
+				result.barrier_leave_code = 1
+			}
 			result.status = 8
 			return
 		}
@@ -1023,7 +1288,9 @@ install_observer :: proc() {
 		for _ in 0 ..< 100_000 {intrinsics.cpu_relax()}
 		reentered := false
 		for _ in 0 ..< 64 {
-			if gate.enter_execution_barrier(&barrier, deallocate) {reentered = true; break}
+			if gate.enter_execution_barrier(&barrier, deallocate) {
+				reentered = true; break
+			}
 			usleep(10_000)
 		}
 		if !reentered {
@@ -1038,7 +1305,11 @@ install_observer :: proc() {
 			result.barrier_suspend_count = i64(gate.barrier_last_suspend_count)
 			return
 		}
-		inside, checked := gate.barrier_has_pc_in_range(&barrier, entry + 4, gate.INLINE_PATCH_BYTES - 4)
+		inside, checked := gate.barrier_has_pc_in_range(
+			&barrier,
+			entry + 4,
+			gate.INLINE_PATCH_BYTES - 4,
+		)
 		if checked && !inside {
 			parked = true
 			break
@@ -1073,12 +1344,16 @@ install_observer :: proc() {
 		result.final_current = i64(final.protection)
 		result.final_max = i64(final.max_protection)
 	}
-	if !gate.leave_execution_barrier(&barrier) {result.barrier_leave_code = 1}
+	if !gate.leave_execution_barrier(&barrier) {
+		result.barrier_leave_code = 1
+	}
 	if barrier.active {
 		write_file(STATUS_PATH, &result, size_of(result))
 		for {intrinsics.cpu_relax()}
 	}
-	if result.install_code != 0 {result.status = 8; return}
+	if result.install_code != 0 {
+		result.status = 8; return
+	}
 	if result.barrier_leave_code != 0 || !final_ok || final.protection != 5 {
 		result.status = 9
 		return
@@ -1089,7 +1364,9 @@ install_observer :: proc() {
 	gate_last_status.mach_code = i64(gate_mach_register_code)
 	write_file(TGATE_STATUS_PATH, &gate_last_status, size_of(gate_last_status))
 	thread: posix.pthread_t
-	worker := transmute(proc "c" (rawptr) -> rawptr)uintptr(inject.sign_function(u64(uintptr(rawptr(control_thread)))))
+	worker := transmute(proc "c" (_: rawptr) -> rawptr)uintptr(
+		inject.sign_function(u64(uintptr(rawptr(control_thread)))),
+	)
 	thread_result := posix.pthread_create(&thread, nil, worker, nil)
 	result.thread_create_code = i64(thread_result)
 	if thread_result != nil {
@@ -1101,7 +1378,9 @@ install_observer :: proc() {
 
 @(export)
 shoji_ws_observer_start :: proc "c" () {
-	if intrinsics.atomic_add_explicit(&observer_start_calls, 1, .Acquire) != 0 {return}
+	if intrinsics.atomic_add_explicit(&observer_start_calls, 1, .Acquire) != 0 {
+		return
+	}
 	context = runtime.default_context()
 	marker := [16]u8{'W', 'S', 'O', 'B', 'S', 'T', 'A', 'R', 'T', 0, 0, 0, 0, 0, 0, 1}
 	write_file(STARTED_PATH, &marker, size_of(marker))

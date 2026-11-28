@@ -29,7 +29,10 @@ focus_owner_keeps_independent_windows_and_rejects_foreign_app_ancestors :: proc(
 	testing.expect_value(t, mac.focus_owner(&m, 9999, {44939, 1, 0}), u32(44939))
 	testing.expect_value(t, mac.focus_owner(&m, 9999, nil), u32(0))
 	testing.expect_value(t, mac.focus_owner(&m, 9999, {44939, 0}), u32(44939))
-	child := mac.add_window(&m, {id = 9, pid = m.windows[1].pid, role = "AXSheet", root_window = false})
+	child := mac.add_window(
+		&m,
+		{id = 9, pid = m.windows[1].pid, role = "AXSheet", root_window = false},
+	)
 	testing.expect_value(t, mac.focus_owner(&m, child.pid, {9, 1, 0}), u32(1))
 	testing.expect_value(t, mac.focus_owner(&m, child.pid, {9, 0}), u32(9))
 }

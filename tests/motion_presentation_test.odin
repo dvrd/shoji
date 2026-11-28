@@ -5,10 +5,10 @@ import "core:testing"
 import "core:time"
 
 Motion_Recorder :: struct {
-	frame: mac.Rect,
-	applied, presented, destroyed: int,
+	frame:                           mac.Rect,
+	applied, presented, destroyed:   int,
 	geometry_batched, cover_batched: bool,
-	alpha: f64,
+	alpha:                           f64,
 }
 motion_apply :: proc(state: ^mac.State, window: u32, frame: mac.Rect) -> string {
 	r := (^Motion_Recorder)(state.event_user)
@@ -24,7 +24,7 @@ motion_cover_create :: proc(
 ) -> (
 	mac.Owned_Surface,
 	string,
-) { return {id = 900, frame = frame}, "" }
+) {return {id = 900, frame = frame}, ""}
 motion_cover_update :: proc(
 	state: ^mac.State,
 	_: mac.Owned_Surface,
@@ -61,9 +61,7 @@ three_finger_drag_uses_the_display_presentation_batch :: proc(t: ^testing.T) {
 }
 
 @(test)
-display_pulse_coordinates_bsp_geometry_and_contents_in_one_batch :: proc(
-	t: ^testing.T,
-) {
+display_pulse_coordinates_bsp_geometry_and_contents_in_one_batch :: proc(t: ^testing.T) {
 	state: mac.State; actions: Recorder; r := Motion_Recorder {
 		frame = {0, 0, 500, 800},
 	}; updates: Frame_Update_Recorder
@@ -84,33 +82,17 @@ display_pulse_coordinates_bsp_geometry_and_contents_in_one_batch :: proc(
 		motion_cover_destroy,
 		motion_cover_bounds,
 	}
-	state.frame_updates.user, state.frame_updates.set_enabled =
-		&updates, frame_update_set
+	state.frame_updates.user, state.frame_updates.set_enabled = &updates, frame_update_set
 	began := time.now()
 	mac.animation_start_at(
 		&state,
-		{
-			window = 1,
-			frame = {0, 0, 900, 800},
-			duration = 1,
-			live_resize = true,
-		},
+		{window = 1, frame = {0, 0, 900, 800}, duration = 1, live_resize = true},
 		began,
 	)
 	testing.expect(t, mac.motion_active(&state))
-	mac.motion_frame_tick(
-		&state,
-		false,
-		time.time_add(began, 400 * time.Millisecond),
-		10,
-	)
+	mac.motion_frame_tick(&state, false, time.time_add(began, 400 * time.Millisecond), 10)
 	testing.expect_value(t, r.applied, 0)
-	mac.motion_frame_tick(
-		&state,
-		true,
-		time.time_add(began, 500 * time.Millisecond),
-		10.01,
-	)
+	mac.motion_frame_tick(&state, true, time.time_add(began, 500 * time.Millisecond), 10.01)
 	testing.expect_value(t, r.frame.w, f64(700))
 	testing.expect_value(t, r.alpha, f64(.5))
 	testing.expect_value(t, r.presented, 1)
@@ -120,27 +102,12 @@ display_pulse_coordinates_bsp_geometry_and_contents_in_one_batch :: proc(
 	middle := time.time_add(began, 500 * time.Millisecond)
 	mac.animation_start_at(
 		&state,
-		{
-			window = 1,
-			frame = {0, 0, 400, 800},
-			duration = 1,
-			live_resize = true,
-		},
+		{window = 1, frame = {0, 0, 400, 800}, duration = 1, live_resize = true},
 		middle,
 	)
-	mac.motion_frame_tick(
-		&state,
-		true,
-		time.time_add(middle, 50 * time.Millisecond),
-		10.06,
-	)
+	mac.motion_frame_tick(&state, true, time.time_add(middle, 50 * time.Millisecond), 10.06)
 	testing.expect(t, r.alpha > .524 && r.alpha < .526)
-	mac.motion_frame_tick(
-		&state,
-		true,
-		time.time_add(middle, time.Second),
-		11.01,
-	)
+	mac.motion_frame_tick(&state, true, time.time_add(middle, time.Second), 11.01)
 	testing.expect_value(t, len(state.resize_covers), 0)
 	testing.expect_value(t, r.destroyed, 1)
 	testing.expect_value(t, state.frame_updates.depth, 0)

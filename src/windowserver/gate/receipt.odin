@@ -38,9 +38,18 @@ receipt_arm :: proc "contextless" (slot: ^Receipt_Slot, wid: u64) -> (generation
 
 // Called from the forwarding callback after the original returns. Fires at
 // most once per arm; returns true when this call produced the receipt.
-receipt_fire :: proc "contextless" (slot: ^Receipt_Slot, wid: u64, result: i32, ticks: u64) -> bool {
-	if intrinsics.atomic_load_explicit(&slot.state, .Acquire) != u32(Receipt_State.Armed) {return false}
-	if wid != slot.target {return false}
+receipt_fire :: proc "contextless" (
+	slot: ^Receipt_Slot,
+	wid: u64,
+	result: i32,
+	ticks: u64,
+) -> bool {
+	if intrinsics.atomic_load_explicit(&slot.state, .Acquire) != u32(Receipt_State.Armed) {
+		return false
+	}
+	if wid != slot.target {
+		return false
+	}
 	slot.result = result
 	slot.ticks = ticks
 	intrinsics.atomic_store_explicit(&slot.state, u32(Receipt_State.Fired), .Release)
@@ -53,11 +62,24 @@ receipt_cancel :: proc "contextless" (slot: ^Receipt_Slot) {
 
 // Consume-once read: a fired receipt is returned exactly once, then the slot
 // returns to Idle. A nonzero generation must match the armed generation.
-receipt_take :: proc "contextless" (slot: ^Receipt_Slot, generation: u32) -> (status: i32, result: i32, ticks: u64) {
+receipt_take :: proc "contextless" (
+	slot: ^Receipt_Slot,
+	generation: u32,
+) -> (
+	status: i32,
+	result: i32,
+	ticks: u64,
+) {
 	state := intrinsics.atomic_load_explicit(&slot.state, .Acquire)
-	if state == u32(Receipt_State.Idle) {return 8, 0, 0}
-	if generation != 0 && generation != slot.generation {return 7, 0, 0}
-	if state == u32(Receipt_State.Armed) {return 6, 0, 0}
+	if state == u32(Receipt_State.Idle) {
+		return 8, 0, 0
+	}
+	if generation != 0 && generation != slot.generation {
+		return 7, 0, 0
+	}
+	if state == u32(Receipt_State.Armed) {
+		return 6, 0, 0
+	}
 	result = slot.result
 	ticks = slot.ticks
 	intrinsics.atomic_store_explicit(&slot.state, u32(Receipt_State.Idle), .Release)

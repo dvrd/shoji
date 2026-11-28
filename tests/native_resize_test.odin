@@ -1,9 +1,9 @@
 package tests
 
 import mac "../src"
+import layout "../src/layout"
 import "core:testing"
 import "core:time"
-import layout "../src/layout"
 
 resize_collect :: proc(state: ^mac.State) {
 	r := (^Recorder)(state.event_user)
@@ -27,9 +27,7 @@ sticky_drag_defers_desktop_rediscovery_until_release :: proc(t: ^testing.T) {
 }
 
 @(test)
-native_drag_defers_desktop_rediscovery_and_reconciles_after_release :: proc(
-	t: ^testing.T,
-) {
+native_drag_defers_desktop_rediscovery_and_reconciles_after_release :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder
 	mac.manager_init(&state.manager)
 	defer mac.manager_destroy(&state.manager)
@@ -69,13 +67,7 @@ native_drag_defers_desktop_rediscovery_and_reconciles_after_release :: proc(
 resize_hit_test :: proc(state: ^mac.State, point: mac.Mouse_Point) -> u32 {
 	return 1
 }
-resize_frame_from_pointer :: proc(
-	state: ^mac.State,
-	_: u32,
-) -> (
-	mac.Rect,
-	bool,
-) {
+resize_frame_from_pointer :: proc(state: ^mac.State, _: u32) -> (mac.Rect, bool) {
 	d := state.mouse.drag; point := state.mouse.point
 	if d.lock_x {
 		point.x = d.origin.x
@@ -85,20 +77,12 @@ resize_frame_from_pointer :: proc(
 	return mac.mouse_drag_frame(d, point), true
 }
 
-native_resize_observation :: proc(
-	state: ^mac.State,
-	_: u32,
-) -> (
-	mac.Rect,
-	bool,
-) {
+native_resize_observation :: proc(state: ^mac.State, _: u32) -> (mac.Rect, bool) {
 	return (^mac.Rect)(state.event_user)^, true
 }
 
 @(test)
-native_resize_follows_app_commits_without_writing_back_to_dragged_window :: proc(
-	t: ^testing.T,
-) {
+native_resize_follows_app_commits_without_writing_back_to_dragged_window :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder; fixture(&state.manager, &r)
 	defer mac.manager_destroy(&state.manager); defer delete(r.actions)
 	defer mac.mouse_stop(&state)
@@ -133,9 +117,7 @@ native_resize_follows_app_commits_without_writing_back_to_dragged_window :: proc
 }
 
 @(test)
-new_edge_drag_interrupts_fill_at_the_current_real_frame :: proc(
-	t: ^testing.T,
-) {
+new_edge_drag_interrupts_fill_at_the_current_real_frame :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder; fixture(&state.manager, &r)
 	defer mac.manager_destroy(&state.manager); defer delete(r.actions)
 	defer mac.mouse_stop(&state)
@@ -161,9 +143,7 @@ new_edge_drag_interrupts_fill_at_the_current_real_frame :: proc(
 }
 
 @(test)
-single_tile_follows_drag_then_fills_space_on_mouse_release :: proc(
-	t: ^testing.T,
-) {
+single_tile_follows_drag_then_fills_space_on_mouse_release :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder; fixture(&state.manager, &r)
 	defer mac.manager_destroy(&state.manager); defer delete(r.actions)
 	defer mac.mouse_stop(&state)
@@ -266,9 +246,7 @@ native_edge_drag_resizes_the_split_without_animation :: proc(t: ^testing.T) {
 }
 
 @(test)
-native_resize_leaves_application_clicks_and_floating_edges_alone :: proc(
-	t: ^testing.T,
-) {
+native_resize_leaves_application_clicks_and_floating_edges_alone :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder; fixture(&state.manager, &r)
 	defer mac.manager_destroy(&state.manager); defer delete(r.actions)
 	mac.flush(&state.manager, mac.space_by_id(&state.manager, 100))
@@ -282,35 +260,19 @@ native_resize_leaves_application_clicks_and_floating_edges_alone :: proc(
 }
 
 @(test)
-native_resize_reflows_nested_neighbors_and_resizes_single_tiles :: proc(
-	t: ^testing.T,
-) {
+native_resize_reflows_nested_neighbors_and_resizes_single_tiles :: proc(t: ^testing.T) {
 	m: mac.Manager; r: Recorder; fixture(&m, &r)
 	defer mac.manager_destroy(&m); defer delete(r.actions)
 	s := mac.space_by_id(&m, 100)
 	mac.add_window(
 		&m,
-		{
-			id = 3,
-			role = "AXWindow",
-			subrole = "AXStandardWindow",
-			space = 100,
-			display = 10,
-		},
+		{id = 3, role = "AXWindow", subrole = "AXStandardWindow", space = 100, display = 10},
 	)
 	mac.flush(&m, s)
 	w := m.windows[1]; before := w.frame
-	d := mac.mouse_border_resize(
-		&m,
-		1,
-		{before.x + before.w - 1, before.y + before.h - 1},
-	)
+	d := mac.mouse_border_resize(&m, 1, {before.x + before.w - 1, before.y + before.h - 1})
 	testing.expect_value(t, d.window, u32(1))
-	testing.expect_value(
-		t,
-		mac.mouse_update(&m, &d, {d.origin.x + 70, d.origin.y + 60}),
-		"",
-	)
+	testing.expect_value(t, mac.mouse_update(&m, &d, {d.origin.x + 70, d.origin.y + 60}), "")
 	testing.expect(t, w.frame.w > before.w && w.frame.h > before.h)
 	for _, window in m.windows {
 		n := layout.find(s.view.root, window.id)
@@ -318,17 +280,9 @@ native_resize_reflows_nested_neighbors_and_resizes_single_tiles :: proc(
 	}
 	mac.remove_window(&m, 2); mac.remove_window(&m, 3); mac.flush(&m, s)
 	before = w.frame; clear(&r.actions)
-	d = mac.mouse_border_resize(
-		&m,
-		1,
-		{before.x + before.w - 1, before.y + before.h / 2},
-	)
+	d = mac.mouse_border_resize(&m, 1, {before.x + before.w - 1, before.y + before.h / 2})
 	testing.expect_value(t, d.window, u32(1))
-	testing.expect_value(
-		t,
-		mac.mouse_update(&m, &d, {d.origin.x - 100, d.origin.y}),
-		"",
-	)
+	testing.expect_value(t, mac.mouse_update(&m, &d, {d.origin.x - 100, d.origin.y}), "")
 	expected := before; expected.w -= 100
 	testing.expect_value(t, w.frame, expected)
 	testing.expect_value(t, len(r.actions), 1)
@@ -337,43 +291,23 @@ native_resize_reflows_nested_neighbors_and_resizes_single_tiles :: proc(
 	testing.expect(t, !w.floating)
 	mac.add_window(
 		&m,
-		{
-			id = 4,
-			role = "AXWindow",
-			subrole = "AXStandardWindow",
-			space = 100,
-			display = 10,
-		},
+		{id = 4, role = "AXWindow", subrole = "AXStandardWindow", space = 100, display = 10},
 	)
 	mac.flush(&m, s)
 	testing.expect_value(t, w.frame, layout.frame_for(layout.find(s.view.root, 1)))
-	testing.expect_value(
-		t,
-		m.windows[4].frame,
-		layout.frame_for(layout.find(s.view.root, 4)),
-	)
+	testing.expect_value(t, m.windows[4].frame, layout.frame_for(layout.find(s.view.root, 4)))
 }
 
 @(test)
-native_scrolling_resize_changes_column_width_and_repositions_neighbors :: proc(
-	t: ^testing.T,
-) {
+native_scrolling_resize_changes_column_width_and_repositions_neighbors :: proc(t: ^testing.T) {
 	m: mac.Manager; r: Recorder; fixture(&m, &r)
 	defer mac.manager_destroy(&m); defer delete(r.actions)
 	s := mac.space_by_id(&m, 100); mac.set_layout(&m, s, .Scroll); mac.flush(&m, s)
 	w := m.windows[1]; before := w.frame
 	neighbor_x := m.windows[2].frame.x
-	d := mac.mouse_border_resize(
-		&m,
-		1,
-		{before.x + before.w - 1, before.y + before.h / 2},
-	)
+	d := mac.mouse_border_resize(&m, 1, {before.x + before.w - 1, before.y + before.h / 2})
 	testing.expect_value(t, d.window, u32(1))
-	testing.expect_value(
-		t,
-		mac.mouse_update(&m, &d, {d.origin.x + 80, d.origin.y + 40}),
-		"",
-	)
+	testing.expect_value(t, mac.mouse_update(&m, &d, {d.origin.x + 80, d.origin.y + 40}), "")
 	testing.expect_value(t, w.frame.w, before.w + 80)
 	testing.expect_value(t, m.windows[2].frame.x, neighbor_x + 80)
 	testing.expect_value(t, w.frame.h, before.h)
@@ -385,9 +319,7 @@ native_scrolling_resize_changes_column_width_and_repositions_neighbors :: proc(
 }
 
 @(test)
-single_tile_resize_preserves_opposite_edges_and_survives_refresh :: proc(
-	t: ^testing.T,
-) {
+single_tile_resize_preserves_opposite_edges_and_survives_refresh :: proc(t: ^testing.T) {
 	m: mac.Manager; r: Recorder; fixture(&m, &r)
 	defer mac.manager_destroy(&m); defer delete(r.actions)
 	s := mac.space_by_id(&m, 100); mac.remove_window(&m, 2); mac.flush(&m, s)

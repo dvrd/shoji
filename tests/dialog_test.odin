@@ -1,12 +1,12 @@
 package tests
 
 import e "../src"
-import "core:testing"
 import layout "../src/layout"
+import "core:testing"
 
 @(test)
 fixed_size_standard_windows_float_without_changing_the_tiled_view :: proc(t: ^testing.T) {
-	m: e.Manager;recorder: Recorder
+	m: e.Manager; recorder: Recorder
 	fixture(&m, &recorder)
 	defer e.manager_destroy(&m)
 	defer delete(recorder.actions)
@@ -41,7 +41,7 @@ fixed_size_standard_windows_float_without_changing_the_tiled_view :: proc(t: ^te
 
 @(test)
 explicit_management_can_tile_a_fixed_size_window :: proc(t: ^testing.T) {
-	m: e.Manager;recorder: Recorder
+	m: e.Manager; recorder: Recorder
 	fixture(&m, &recorder)
 	defer e.manager_destroy(&m)
 	defer delete(recorder.actions)
@@ -65,7 +65,7 @@ explicit_management_can_tile_a_fixed_size_window :: proc(t: ^testing.T) {
 
 @(test)
 unknown_resize_capability_does_not_exclude_standard_windows :: proc(t: ^testing.T) {
-	m: e.Manager;recorder: Recorder
+	m: e.Manager; recorder: Recorder
 	fixture(&m, &recorder)
 	defer e.manager_destroy(&m)
 	defer delete(recorder.actions)
@@ -86,7 +86,7 @@ unknown_resize_capability_does_not_exclude_standard_windows :: proc(t: ^testing.
 
 @(test)
 accessory_panels_float_above_tiled_documents_and_respect_layer_overrides :: proc(t: ^testing.T) {
-	m: e.Manager;recorder: Recorder
+	m: e.Manager; recorder: Recorder
 	fixture(&m, &recorder)
 	defer e.manager_destroy(&m)
 	defer delete(recorder.actions)

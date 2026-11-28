@@ -37,10 +37,16 @@ tgate_status_decode :: proc(
 	status: Tgate_Status,
 	ok: bool,
 ) {
-	if len(data) != size_of(Tgate_Status) || owner_uid != UID || windowserver <= 0 {return}
+	if len(data) != size_of(Tgate_Status) || owner_uid != UID || windowserver <= 0 {
+		return
+	}
 	intrinsics.mem_copy_non_overlapping(&status, raw_data(data), size_of(Tgate_Status))
-	if status.magic != TGATE_MAGIC || status.version != TGATE_VERSION {return {}, false}
-	if status.windowserver_pid != u64(windowserver) {return {}, false}
+	if status.magic != TGATE_MAGIC || status.version != TGATE_VERSION {
+		return {}, false
+	}
+	if status.windowserver_pid != u64(windowserver) {
+		return {}, false
+	}
 	return status, true
 }
 
@@ -73,7 +79,9 @@ gate_deliver_to_rendezvous :: proc(
 	code: i32,
 ) {
 	bootstrap, bootstrap_ok := gate_process_bootstrap_port()
-	if !bootstrap_ok {return .No_Bootstrap, 0}
+	if !bootstrap_ok {
+		return .No_Bootstrap, 0
+	}
 	self := gate_mach_task_self()
 	send, acquired: u32
 	code = gate_mach_port_extract_right(
@@ -83,24 +91,34 @@ gate_deliver_to_rendezvous :: proc(
 		&send,
 		&acquired,
 	)
-	if code != 0 {return .Extract, code}
+	if code != 0 {
+		return .Extract, code
+	}
 	defer gate_mach_port_deallocate(self, send)
 	POLL :: 50 * time.Millisecond
 	rendezvous: u32
 	deadline := time.time_add(time.now(), wait)
 	for {
 		code = gate_bootstrap_look_up(bootstrap, GATE_RENDEZVOUS_NAME, &rendezvous)
-		if code == 0 || time.diff(time.now(), deadline) <= 0 {break}
+		if code == 0 || time.diff(time.now(), deadline) <= 0 {
+			break
+		}
 		time.sleep(POLL)
 	}
-	if code != 0 {return .No_Rendezvous, code}
+	if code != 0 {
+		return .No_Rendezvous, code
+	}
 	defer gate_mach_port_deallocate(self, rendezvous)
 	message: struct #align (16) {
 		bytes: [GATE_HANDSHAKE_SIZE]u8,
 	}
 	n, packed := gate_pack_handshake(message.bytes[:], rendezvous, send)
-	if !packed {return .Pack, 0}
+	if !packed {
+		return .Pack, 0
+	}
 	code = gate_mach_msg(&message.bytes[0], MACH_MSG_SEND, u32(n), 0, 0, 0, 0)
-	if code != 0 {return .Send, code}
+	if code != 0 {
+		return .Send, code
+	}
 	return .None, 0
 }

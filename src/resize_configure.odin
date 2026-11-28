@@ -1,9 +1,9 @@
 package shoji
 
-import "core:time"
 import "core:fmt"
 import "core:sync"
 import "core:thread"
+import "core:time"
 
 // Keyboard resize configure
 // ------------------------------------------------------------------------
@@ -26,20 +26,25 @@ Resize_Configure_Slot :: struct {
 }
 
 Resize_Configure_Queue :: struct {
-	mutex:   sync.Mutex,
-	wake:    sync.Sema,
-	slots:   [RESIZE_CONFIGURE_SLOTS]Resize_Configure_Slot,
-	count:   int,
-	key:     Ref, // "AXSize", created on the main thread
+	mutex:      sync.Mutex,
+	wake:       sync.Sema,
+	slots:      [RESIZE_CONFIGURE_SLOTS]Resize_Configure_Slot,
+	count:      int,
+	key:        Ref, // "AXSize", created on the main thread
 	origin_key: Ref, // "AXPosition"
-	worker:  ^thread.Thread,
-	failed:  bool,
+	worker:     ^thread.Thread,
+	failed:     bool,
 }
 
 resize_configure_queue: Resize_Configure_Queue
 
 // Main thread. A window already queued gets the newer size.
-resize_configure_push :: proc(window: u32, element: Ref, size: Size, origin: Maybe(Point) = nil) -> string {
+resize_configure_push :: proc(
+	window: u32,
+	element: Ref,
+	size: Size,
+	origin: Maybe(Point) = nil,
+) -> string {
 	q := &resize_configure_queue
 	if q.worker == nil {
 		q.key = cf_string("AXSize")
@@ -96,7 +101,11 @@ resize_configure_worker :: proc() {
 			CFRelease(slot.element)
 			if code != 0 && !q.failed {
 				q.failed = true
-				fmt.eprintf("shoji: resize writer: window %d size write failed (%d)\n", slot.window, code)
+				fmt.eprintf(
+					"shoji: resize writer: window %d size write failed (%d)\n",
+					slot.window,
+					code,
+				)
 			}
 		}
 	}
@@ -113,7 +122,9 @@ resize_configure :: proc(user: rawptr, window: u32, request: Rect) -> string {
 	}
 	observed: Rect
 	previous: Maybe(Rect)
-	if SLSGetWindowBounds(state.connection, window, &observed) == 0 && observed.w > 0 && observed.h > 0 {
+	if SLSGetWindowBounds(state.connection, window, &observed) == 0 &&
+	   observed.w > 0 &&
+	   observed.h > 0 {
 		previous = observed
 	}
 	resize_cover_frame(state, window, request, previous, CACurrentMediaTime())
@@ -126,9 +137,19 @@ resize_configure :: proc(user: rawptr, window: u32, request: Rect) -> string {
 
 // The app's answer to the size is checked like a direct write's, so a
 // refused width is learned (Window.learned_min_width).
-resize_configure_feedback :: proc(state: ^State, w: ^Window, request: Rect, previous: Maybe(Rect)) {
+resize_configure_feedback :: proc(
+	state: ^State,
+	w: ^Window,
+	request: Rect,
+	previous: Maybe(Rect),
+) {
 	if before, known := previous.?; known {
-		size_feedback_request(w, request, before, time.duration_seconds(time.diff(time.Time{}, time.now())))
+		size_feedback_request(
+			w,
+			request,
+			before,
+			time.duration_seconds(time.diff(time.Time{}, time.now())),
+		)
 	}
 }
 
@@ -140,13 +161,19 @@ resize_configure_hidden :: proc(user: rawptr, window: u32, request: Rect) -> str
 	if w == nil || element == nil {
 		return "window no longer has an Accessibility reference"
 	}
-	if err := resize_configure_push(window, element, {request.w, request.h}, Point{request.x, request.y});
-	   err != "" {
+	if err := resize_configure_push(
+		window,
+		element,
+		{request.w, request.h},
+		Point{request.x, request.y},
+	); err != "" {
 		return err
 	}
 	observed: Rect
 	previous: Maybe(Rect)
-	if SLSGetWindowBounds(state.connection, window, &observed) == 0 && observed.w > 0 && observed.h > 0 {
+	if SLSGetWindowBounds(state.connection, window, &observed) == 0 &&
+	   observed.w > 0 &&
+	   observed.h > 0 {
 		previous = observed
 	}
 	resize_configure_feedback(state, w, request, previous)

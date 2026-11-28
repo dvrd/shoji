@@ -760,7 +760,8 @@ resize_window :: proc(m: ^Manager, w: ^Window, handle: string, dx, dy: f64) -> s
 			limit: ^Window
 			for i in 0 ..< n.count {
 				if member := m.windows[n.windows[i]]; member != nil {
-					if narrowest := max(member.min_width, member.learned_min_width); narrowest > floor {
+					if narrowest := max(member.min_width, member.learned_min_width);
+					   narrowest > floor {
 						floor, limit = narrowest, member
 					}
 				}

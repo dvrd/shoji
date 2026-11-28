@@ -1,6 +1,5 @@
 package shoji
 
-import n "native"
 import "base:intrinsics"
 import "base:runtime"
 import "core:fmt"
@@ -9,6 +8,7 @@ import "core:mem"
 import "core:strings"
 import objc "core:sys/darwin/Foundation"
 import "core:time"
+import n "native"
 
 foreign import cf "system:CoreFoundation.framework"
 foreign import cg "system:CoreGraphics.framework"
@@ -33,7 +33,7 @@ __error :: n.__error
 // Native framework declarations
 // ------------------------------------------------------------------------
 
-foreign cocoa { NSApplicationLoad :: proc "c" () -> bool --- }
+foreign cocoa {NSApplicationLoad :: proc "c" () -> bool ---}
 Ref :: n.Ref
 Point :: n.Point
 
@@ -199,8 +199,8 @@ Running_Application :: struct {
 // Each nested AX callback owns a separate arena; resetting an inner callback
 // must never invalidate the outer callback's borrowed text.
 Callback_Scratch :: struct {
-	arenas: [dynamic]^mem.Dynamic_Arena,
-	depth: int,
+	arenas:    [dynamic]^mem.Dynamic_Arena,
+	depth:     int,
 	allocator: mem.Allocator,
 }
 scratch_reset :: proc(arena: ^mem.Dynamic_Arena) {
@@ -241,84 +241,84 @@ callback_scratch_destroy :: proc(pool: ^Callback_Scratch) {
 
 Application :: struct {
 	element, observer: Ref,
-	name: string,
-	hidden: bool,
-	policy: int,
+	name:              string,
+	hidden:            bool,
+	policy:            int,
 }
 
 State :: struct {
-	layout_snapshot: Layout_Snapshot,
-	callback_scratch: Callback_Scratch,
-	opening_tracking: bool,
-	opening_collecting: bool,
-	structural_dirty: bool,
-	opening_backend: Opening_Backend,
-	opening_guards: map[u32]Opening_Guard,
-	opening_notice: Owned_Surface,
-	resize_covers: map[u32]Resize_Cover,
-	capture_memory: Capture_Memory,
-	resize_cover_backend: Resize_Cover_Backend,
-	resize_snapshots: map[u32]Resize_Snapshots,
-	resize_cover_retry: f64,
-	resize_cover_cancel: bool,
-	display_clock: Display_Clock,
-	opening_windows: map[u32]bool,
-	frame_updates: Frame_Updates,
-	validation_pid: i32,
-	display_probe: Display_Probe,
-	window_probe: Window_Probe,
-	animation_journal: Animation_Journal,
-	observed: Snapshot,
-	observation_next: Snapshot,
+	layout_snapshot:       Layout_Snapshot,
+	callback_scratch:      Callback_Scratch,
+	opening_tracking:      bool,
+	opening_collecting:    bool,
+	structural_dirty:      bool,
+	opening_backend:       Opening_Backend,
+	opening_guards:        map[u32]Opening_Guard,
+	opening_notice:        Owned_Surface,
+	resize_covers:         map[u32]Resize_Cover,
+	capture_memory:        Capture_Memory,
+	resize_cover_backend:  Resize_Cover_Backend,
+	resize_snapshots:      map[u32]Resize_Snapshots,
+	resize_cover_retry:    f64,
+	resize_cover_cancel:   bool,
+	display_clock:         Display_Clock,
+	opening_windows:       map[u32]bool,
+	frame_updates:         Frame_Updates,
+	validation_pid:        i32,
+	display_probe:         Display_Probe,
+	window_probe:          Window_Probe,
+	animation_journal:     Animation_Journal,
+	observed:              Snapshot,
+	observation_next:      Snapshot,
 	display_focus_backend: Display_Focus_Backend,
-	feedback: map[u32]Feedback_Window,
-	feedback_backend: Feedback_Backend,
-	focus_ring: Focus_Ring,
-	tab_indicator: Tab_Indicator_State,
+	feedback:              map[u32]Feedback_Window,
+	feedback_backend:      Feedback_Backend,
+	focus_ring:            Focus_Ring,
+	tab_indicator:         Tab_Indicator_State,
 	// Owned surfaces queued for the open camera layout batch.
-	frame_owned: [OWNED_BATCH_LIMIT]Layout_Move,
-	frame_owned_count: int,
+	frame_owned:           [OWNED_BATCH_LIMIT]Layout_Move,
+	frame_owned_count:     int,
 	// Ring and tab bars ride the camera batch. Off: releasing the origin
 	// placement left the ring at its creation origin for a frame (flicker).
 	feedback_batch_origin: bool,
-	focus_geometry_dirty: bool,
-	focus_frame_probe: proc(state: ^State, window: u32) -> (Rect, bool),
-	focus_scroll_pending: u32,
+	focus_geometry_dirty:  bool,
+	focus_frame_probe:     proc(state: ^State, window: u32) -> (Rect, bool),
+	focus_scroll_pending:  u32,
 	focus_scroll_deadline: f64,
-	read_only: bool,
+	read_only:             bool,
 	// Hides focus feedback until startup configuration applies its style.
-	focus_ring_held: bool,
-	animations: map[u32]Animation_Job,
-	animation_backend: Animation_Backend,
-	event_sink: proc(user: rawptr, event: Event),
-	event_user: rawptr,
-	workspace_events: Workspace_State,
-	close_focus: Close_Focus_Recovery,
+	focus_ring_held:       bool,
+	animations:            map[u32]Animation_Job,
+	animation_backend:     Animation_Backend,
+	event_sink:            proc(user: rawptr, event: Event),
+	event_user:            rawptr,
+	workspace_events:      Workspace_State,
+	close_focus:           Close_Focus_Recovery,
 	// WindowServer gate (C4). Opt-in; never required by native paths.
-	ws: Ws_Adapter,
-	mouse: Mouse_State,
-	stack_touch: Stack_Touch_State,
-	manager: Manager,
-	windows: map[u32]Ref,
-	applications: map[i32]Application,
-	connection: i32,
-	dirty: bool,
+	ws:                    Ws_Adapter,
+	mouse:                 Mouse_State,
+	stack_touch:           Stack_Touch_State,
+	manager:               Manager,
+	windows:               map[u32]Ref,
+	applications:          map[i32]Application,
+	connection:            i32,
+	dirty:                 bool,
 	// Running applications from the last NSWorkspace sweep. Each sweep costs
 	// one LaunchServices round trip per process (20-260 ms with ~90 apps),
 	// so window-level notifications rescan from this list instead.
-	app_sweep: [dynamic]App_Sweep_Entry,
-	app_sweep_at: time.Time,
-	app_sweep_frontmost: i32,
-	apps_dirty: bool,
+	app_sweep:             [dynamic]App_Sweep_Entry,
+	app_sweep_at:          time.Time,
+	app_sweep_frontmost:   i32,
+	apps_dirty:            bool,
 	// Windows whose AXMoved, AXResized or AXTitleChanged arrived. They are
 	// re-read alone instead of rescanning every application.
-	window_dirty: map[u32]bool,
+	window_dirty:          map[u32]bool,
 	// Apps whose Accessibility read timed out, skipped until the tick. A hung
 	// app otherwise costs a 250 ms timeout per read on every rescan.
-	app_quiet: map[i32]time.Tick,
-	desktop_signature: u64,
-	desktop_scanned_at: time.Time,
-	windows_refreshed_at: time.Time,
+	app_quiet:             map[i32]time.Tick,
+	desktop_signature:     u64,
+	desktop_scanned_at:    time.Time,
+	windows_refreshed_at:  time.Time,
 }
 
 App_Sweep_Entry :: struct {
@@ -327,10 +327,7 @@ App_Sweep_Entry :: struct {
 	hidden: bool,
 }
 
-observer_callback :: proc "c" (
-	observer, element, notification: Ref,
-	user: rawptr,
-) {
+observer_callback :: proc "c" (observer, element, notification: Ref, user: rawptr) {
 	context = runtime.default_context()
 	state := (^State)(user)
 	pool := pool_push(); defer pool_pop(pool)
@@ -355,10 +352,8 @@ observer_callback :: proc "c" (
 	} else {
 		state.dirty = true
 	}
-	if (name == "AXMoved" || name == "AXResized") &&
-	   state.focus_ring.owner != 0 {
-		if ref := state.windows[state.focus_ring.owner];
-		   ref != nil && CFEqual(ref, element) {
+	if (name == "AXMoved" || name == "AXResized") && state.focus_ring.owner != 0 {
+		if ref := state.windows[state.focus_ring.owner]; ref != nil && CFEqual(ref, element) {
 			state.focus_geometry_dirty = true
 		}
 	}
@@ -383,8 +378,7 @@ observer_callback :: proc "c" (
 	// AXCreated can precede AXWindowCreated for AppKit, but also announces
 	// controls. Only independent windows require a structural refresh.
 	if name == "AXWindowCreated" ||
-	   (name == "AXCreated" &&
-			   attribute_text(element, "AXRole") == "AXWindow") {
+	   (name == "AXCreated" && attribute_text(element, "AXRole") == "AXWindow") {
 		state.structural_dirty = true
 		opening_created(state, observer, element)
 	}
@@ -396,9 +390,15 @@ observer_callback :: proc "c" (
 // does) and drop its decorations now.
 window_destroyed :: proc(state: ^State, element: Ref) {
 	for id, ref in state.windows {
-		if ref == nil || !CFEqual(ref, element) {continue}
-		if w := state.manager.windows[id]; w != nil {w.ordered_in = false}
-		if id == state.focus_ring.owner {focus_ring_stop(state); tab_indicator_stop(state)}
+		if ref == nil || !CFEqual(ref, element) {
+			continue
+		}
+		if w := state.manager.windows[id]; w != nil {
+			w.ordered_in = false
+		}
+		if id == state.focus_ring.owner {
+			focus_ring_stop(state); tab_indicator_stop(state)
+		}
 		return
 	}
 }
@@ -458,19 +458,31 @@ Focus_Verifier :: proc(user: rawptr, pid: i32, window: u32) -> bool
 native_focus_verified :: proc(user: rawptr, pid: i32, window: u32) -> bool {
 	state := (^State)(user)
 	app, exists := state.applications[pid]
-	if !exists || app.element == nil {return false}
+	if !exists || app.element == nil {
+		return false
+	}
 	front := intrinsics.objc_send(^objc.Object, workspace(), "frontmostApplication")
 	if front == nil || intrinsics.objc_send(i32, front, "processIdentifier") != pid {
 		return false
 	}
 	focused := attribute(app.element, "AXFocusedWindow")
-	if focused == nil {return false}
+	if focused == nil {
+		return false
+	}
 	defer CFRelease(focused)
 	return native_focus_owner(state, pid, focused) == window
 }
 
-focus_raise_result :: proc(code: i32, pid: i32, window: u32, user: rawptr, verify: Focus_Verifier) -> string {
-	if code == 0 || (verify != nil && verify(user, pid, window)) {return ""}
+focus_raise_result :: proc(
+	code: i32,
+	pid: i32,
+	window: u32,
+	user: rawptr,
+	verify: Focus_Verifier,
+) -> string {
+	if code == 0 || (verify != nil && verify(user, pid, window)) {
+		return ""
+	}
 	return fmt.tprintf("Accessibility raise failed (%d)", code)
 }
 
@@ -483,9 +495,7 @@ perform_native :: proc(user: rawptr, action: Action) -> string {
 		// Moving one fixture window to another Space is window-scoped (C4);
 		// focusing, creating, destroying or moving Spaces is not.
 		if action.kind >= .Display_Focus {
-			return(
-				"global desktop operations are disabled during owned-window validation" \
-			)
+			return "global desktop operations are disabled during owned-window validation"
 		}
 		window := state.manager.windows[action.window]
 		if window == nil || window.pid != state.validation_pid {
@@ -499,16 +509,28 @@ perform_native :: proc(user: rawptr, action: Action) -> string {
 		// C4: land at the destination tile inside the move's own commit.
 		// Unhandled → today's managed-space move below.
 		move := ws_space_move(
-			&state.ws, action.window, action.space, window_space(state, action.window),
-			i32(math.round(action.frame.x)), i32(math.round(action.frame.y)),
-			addition_space_transaction, nil,
+			&state.ws,
+			action.window,
+			action.space,
+			window_space(state, action.window),
+			i32(math.round(action.frame.x)),
+			i32(math.round(action.frame.y)),
+			addition_space_transaction,
+			nil,
 		)
 		if move.moved {
 			state.dirty = true
 			if w := state.manager.windows[action.window]; w != nil && move.placed {
 				w.server_placed = true
 			}
-			motion_trace_record(&state.manager.motion_trace, {kind = move.placed ? "ws-space-placed" : "ws-space-moved", window = action.window, space = action.space})
+			motion_trace_record(
+				&state.manager.motion_trace,
+				{
+					kind = move.placed ? "ws-space-placed" : "ws-space-moved",
+					window = action.window,
+					space = action.space,
+				},
+			)
 			focus_ring_note_action(state, action)
 			return ""
 		}
@@ -540,8 +562,7 @@ perform_native :: proc(user: rawptr, action: Action) -> string {
 	}
 	#partial switch action.kind {
 	case .Expose:
-		if err := perform_native(state, {kind = .Focus, window = action.window});
-		   err != "" {
+		if err := perform_native(state, {kind = .Focus, window = action.window}); err != "" {
 			return err
 		}
 		notification := cf_string("com.apple.expose.front.awake")
@@ -551,10 +572,7 @@ perform_native :: proc(user: rawptr, action: Action) -> string {
 		}
 	case .Frame:
 		if action.duration > 0 {
-			return animation_start(
-				state,
-				animation_frame_action(state, action),
-			)
+			return animation_start(state, animation_frame_action(state, action))
 		}
 		if err := animation_interrupt(state, action.window); err != "" {
 			return err
@@ -574,12 +592,16 @@ perform_native :: proc(user: rawptr, action: Action) -> string {
 		// C2: arm a once-only ordering receipt before activation, which can
 		// itself bring the window forward (adapter only). One watch at a time.
 		if superseded := ws_focus_cancel(&state.ws); superseded != 0 {
-			motion_trace_record(&state.manager.motion_trace, {kind = "ws-focus-receipt-superseded", window = superseded})
+			motion_trace_record(
+				&state.manager.motion_trace,
+				{kind = "ws-focus-receipt-superseded", window = superseded},
+			)
 		}
 		receipt_generation, watching := ws_watch(&state.ws, w.id)
-		if app == nil ||
-		   !intrinsics.objc_send(bool, app, "activateWithOptions:", uint(2)) {
-			if watching {ws_watch(&state.ws, 0)}
+		if app == nil || !intrinsics.objc_send(bool, app, "activateWithOptions:", uint(2)) {
+			if watching {
+				ws_watch(&state.ws, 0)
+			}
 			return "could not activate application"
 		}
 		set_attribute(element, "AXMain", n.kCFBooleanTrue)
@@ -596,7 +618,14 @@ perform_native :: proc(user: rawptr, action: Action) -> string {
 			}
 			if ordered || code != 0 {
 				ws_watch(&state.ws, 0)
-				motion_trace_record(&state.manager.motion_trace, {kind = ordered ? "ws-focus-receipt-fired" : "ws-focus-receipt-timeout", window = w.id, value = f64(code)})
+				motion_trace_record(
+					&state.manager.motion_trace,
+					{
+						kind = ordered ? "ws-focus-receipt-fired" : "ws-focus-receipt-timeout",
+						window = w.id,
+						value = f64(code),
+					},
+				)
 			} else {
 				// The app orders the window in after AXRaise returns; resolve
 				// the receipt on later loop ticks instead of blocking here.
@@ -604,7 +633,10 @@ perform_native :: proc(user: rawptr, action: Action) -> string {
 			}
 		}
 		if !ordered {
-			if err := focus_raise_result(code, w.pid, w.id, state, native_focus_verified); err != "" {return err}
+			if err := focus_raise_result(code, w.pid, w.id, state, native_focus_verified);
+			   err != "" {
+				return err
+			}
 		}
 	case .Close:
 		button := attribute(element, "AXCloseButton")
@@ -667,7 +699,10 @@ window_is_root :: proc(
 	state: ^State,
 	id: u32,
 	element, application: Ref,
-) -> (root: Maybe(bool), parent: u32) {
+) -> (
+	root: Maybe(bool),
+	parent: u32,
+) {
 	id := id
 	number := CFNumberCreate(nil, 3, &id); defer CFRelease(number)
 	array := CFArrayCreate(nil, &number, 1, nil); defer CFRelease(array)
@@ -679,8 +714,7 @@ window_is_root :: proc(
 		iterator := SLSWindowQueryResultCopyWindows(query)
 		if iterator != nil {
 			defer CFRelease(iterator)
-			if SLSWindowIteratorGetCount(iterator) == 1 &&
-			   SLSWindowIteratorAdvance(iterator) {
+			if SLSWindowIteratorGetCount(iterator) == 1 && SLSWindowIteratorAdvance(iterator) {
 				parent_id = SLSWindowIteratorGetParentID(iterator)
 				known = true
 			}
@@ -690,18 +724,17 @@ window_is_root :: proc(
 		return nil, 0
 	}
 	parent = parent_id
-	if parent_id == 0 {return true, 0}
+	if parent_id == 0 {
+		return true, 0
+	}
 	ax_parent := attribute(element, "AXParent")
-	if ax_parent == nil {return false, parent_id}
+	if ax_parent == nil {
+		return false, parent_id
+	}
 	defer CFRelease(ax_parent)
 	return CFEqual(ax_parent, application), parent_id
 }
-native_frame_read :: proc(
-	element: Ref,
-	name: string,
-	kind: u32,
-	output: rawptr,
-) -> bool {
+native_frame_read :: proc(element: Ref, name: string, kind: u32, output: rawptr) -> bool {
 	value := attribute(element, name)
 	if value == nil {
 		return false
@@ -721,17 +754,11 @@ valid_frame :: proc(frame: Rect) -> bool {
 
 window_frame :: proc(
 	element: Ref,
-	read: proc(
-		_: Ref,
-		_: string,
-		_: u32,
-		_: rawptr,
-	) -> bool = native_frame_read,
+	read: proc(_: Ref, _: string, _: u32, _: rawptr) -> bool = native_frame_read,
 ) -> Maybe(Rect) {
 	p: Point
 	size: Size
-	if !read(element, "AXPosition", 1, &p) ||
-	   !read(element, "AXSize", 2, &size) {
+	if !read(element, "AXPosition", 1, &p) || !read(element, "AXSize", 2, &size) {
 		return nil
 	}
 	frame := Rect{p.x, p.y, size.w, size.h}
@@ -741,11 +768,7 @@ window_frame :: proc(
 	return frame
 }
 
-observe_application :: proc(
-	state: ^State,
-	pid: i32,
-	activation_policy: int,
-) -> bool {
+observe_application :: proc(state: ^State, pid: i32, activation_policy: int) -> bool {
 	// Accessory apps include System Information's About This Mac window.
 	// Prohibited/background apps remain outside window management.
 	return(
@@ -758,31 +781,22 @@ observe_application :: proc(
 // ------------------------------------------------------------------------
 
 Frame_Attributes :: struct {
-	user: rawptr,
+	user:     rawptr,
 	enhanced: proc(user: rawptr, application: Ref) -> bool,
-	set: proc(user: rawptr, element: Ref, name: string, value: Ref) -> i32,
+	set:      proc(user: rawptr, element: Ref, name: string, value: Ref) -> i32,
 }
 
 native_frame_enhanced :: proc(_: rawptr, application: Ref) -> bool {
 	return attribute_bool(application, "AXEnhancedUserInterface")
 }
-native_frame_set :: proc(
-	_: rawptr,
-	element: Ref,
-	name: string,
-	value: Ref,
-) -> i32 {
+native_frame_set :: proc(_: rawptr, element: Ref, name: string, value: Ref) -> i32 {
 	return set_attribute(element, name, value)
 }
 
 apply_accessibility_frame :: proc(
 	application, element: Ref,
 	frame: Rect,
-	attributes := Frame_Attributes {
-		nil,
-		native_frame_enhanced,
-		native_frame_set,
-	},
+	attributes := Frame_Attributes{nil, native_frame_enhanced, native_frame_set},
 	previous: Maybe(Rect) = nil,
 	size_tolerance: f64 = 0,
 ) -> string {
@@ -793,20 +807,17 @@ apply_accessibility_frame :: proc(
 	defer {
 		if enhanced {
 			attributes.set(
-				attributes.user, application,
-				"AXEnhancedUserInterface", n.kCFBooleanTrue,
+				attributes.user,
+				application,
+				"AXEnhancedUserInterface",
+				n.kCFBooleanTrue,
 			)
 		}
 	}
 	if enhanced {
-		attributes.set(
-			attributes.user, application,
-			"AXEnhancedUserInterface", n.kCFBooleanFalse,
-		)
+		attributes.set(attributes.user, application, "AXEnhancedUserInterface", n.kCFBooleanFalse)
 	}
-	return write_accessibility_frame(
-		element, frame, attributes, previous, size_tolerance,
-	)
+	return write_accessibility_frame(element, frame, attributes, previous, size_tolerance)
 }
 
 write_accessibility_frame :: proc(
@@ -845,30 +856,15 @@ write_accessibility_frame :: proc(
 			if !resized {
 				return ""
 			}
-			if code := attributes.set(
-				attributes.user,
-				element,
-				"AXSize",
-				dimensions,
-			); code != 0 {
-				return fmt.tprintf(
-					"Accessibility could not set window size (%d)",
-					code,
-				)
+			if code := attributes.set(attributes.user, element, "AXSize", dimensions); code != 0 {
+				return fmt.tprintf("Accessibility could not set window size (%d)", code)
 			}
 			return ""
 		}
 		if !resized {
-			if code := attributes.set(
-				attributes.user,
-				element,
-				"AXPosition",
-				position,
-			); code != 0 {
-				return fmt.tprintf(
-					"Accessibility could not set window position (%d)",
-					code,
-				)
+			if code := attributes.set(attributes.user, element, "AXPosition", position);
+			   code != 0 {
+				return fmt.tprintf("Accessibility could not set window position (%d)", code)
 			}
 			return ""
 		}
@@ -878,11 +874,7 @@ write_accessibility_frame :: proc(
 	a := attributes.set(attributes.user, element, "AXPosition", position)
 	b := attributes.set(attributes.user, element, "AXSize", dimensions)
 	if a != 0 || b != 0 {
-		return fmt.tprintf(
-			"Accessibility could not set window frame (%d, %d)",
-			a,
-			b,
-		)
+		return fmt.tprintf("Accessibility could not set window frame (%d, %d)", a, b)
 	}
 	return ""
 }
@@ -891,7 +883,9 @@ write_accessibility_frame :: proc(
 // (c1c2-foreign-20261105). Keep the size, forget the position.
 frame_write_previous :: proc(previous: Maybe(Rect), server_placed: bool) -> Maybe(Rect) {
 	p, known := previous.?
-	if !known || !server_placed {return previous}
+	if !known || !server_placed {
+		return previous
+	}
 	return Rect{math.INF_F64, math.INF_F64, p.w, p.h}
 }
 

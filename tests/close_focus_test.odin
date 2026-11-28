@@ -1,9 +1,9 @@
 package tests
 
 import mac "../src"
+import layout "../src/layout"
 import "core:testing"
 import "core:time"
-import layout "../src/layout"
 
 @(test)
 closing_focused_scroll_window_focuses_the_surviving_visible_window :: proc(t: ^testing.T) {
@@ -16,7 +16,11 @@ closing_focused_scroll_window_focuses_the_surviving_visible_window :: proc(t: ^t
 	mac.close_focus_tick(&state, time.time_add(time.now(), 200 * time.Millisecond))
 	testing.expect_value(t, m.focused, u32(2))
 	focused := false
-	for action in r.actions { if action.kind == .Focus && action.window == 2 { focused = true } }
+	for action in r.actions {
+		if action.kind == .Focus && action.window == 2 {
+			focused = true
+		}
+	}
 	testing.expect(t, focused)
 }
 
@@ -40,10 +44,14 @@ close_focus_preserves_intervening_focus_and_space_changes :: proc(t: ^testing.T)
 		niri_open(m, 2); niri_open(m, 3)
 		mac.remove_observed_window(&state, 3); mac.flush(m, m.spaces[0])
 		clear(&r.actions)
-		if switch_space { m.active_space = 200 } else { mac.focus_window(m, 1) }
+		if switch_space {
+			m.active_space = 200
+		} else {
+			mac.focus_window(m, 1)
+		}
 		mac.close_focus_tick(&state, time.time_add(time.now(), 200 * time.Millisecond))
 		testing.expect_value(t, m.focused, switch_space ? u32(0) : u32(1))
-		for action in r.actions { testing.expect(t, action.kind != .Focus) }
+		for action in r.actions {testing.expect(t, action.kind != .Focus)}
 		testing.expect_value(t, state.close_focus.space, u64(0))
 		mac.manager_destroy(m); delete(r.actions)
 	}
@@ -68,7 +76,7 @@ close_focus_retries_transient_backend_failure_and_has_a_deadline :: proc(t: ^tes
 	mac.close_focus_tick(&state, time.time_add(time.now(), 3 * time.Second))
 	testing.expect_value(t, m.focused, u32(0))
 	testing.expect_value(t, state.close_focus.space, u64(0))
-	for action in r.actions { testing.expect(t, action.kind != .Focus) }
+	for action in r.actions {testing.expect(t, action.kind != .Focus)}
 }
 
 @(test)

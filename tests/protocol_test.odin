@@ -1,7 +1,7 @@
 package tests
 
-import "core:testing"
 import ipc "../src/ipc"
+import "core:testing"
 
 @(test)
 message_round_trip_preserves_empty_and_unicode_arguments :: proc(t: ^testing.T) {

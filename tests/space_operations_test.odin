@@ -1,20 +1,22 @@
 package tests
 
 import e "../src"
+import layout "../src/layout"
 import "core:strings"
 import "core:testing"
-import layout "../src/layout"
 
 fail_reorder_and_compensation :: proc(user: rawptr, action: e.Action) -> string {
 	r := (^Recorder)(user)
-	if r.calls >= 1 {r.fail = true}
+	if r.calls >= 1 {
+		r.fail = true
+	}
 	return record(user, action)
 }
 
 @(test)
 space_reorder_reports_failed_compensation_and_keeps_observed_moves :: proc(t: ^testing.T) {
-	m: e.Manager;r: Recorder;fixture(&m, &r)
-	defer e.manager_destroy(&m);defer delete(r.actions)
+	m: e.Manager; r: Recorder; fixture(&m, &r)
+	defer e.manager_destroy(&m); defer delete(r.actions)
 	for i in 2 ..= 4 {e.add_space(&m, u64(i * 100), 10, u32(i), {0, 0, 1000, 800})}
 	m.backend = fail_reorder_and_compensation
 	response := e.space_command(&m, []string{"4", "--move", "1"})
@@ -33,7 +35,7 @@ space_reorder_failures_preserve_every_original_position :: proc(t: ^testing.T) {
 		for source in ([]string{"1", "2", "3", "4"}) {
 			for target in ([]string{"1", "2", "3", "4"}) {
 				for fail_at in 1 ..= 2 {
-					m: e.Manager;r: Recorder;fixture(&m, &r)
+					m: e.Manager; r: Recorder; fixture(&m, &r)
 					for i in 2 ..= 4 {e.add_space(&m, u64(i * 100), 10, u32(i), {0, 0, 1000, 800})}
 					r.fail_at = fail_at
 					response := e.space_command(&m, []string{source, operation, target})
@@ -43,7 +45,7 @@ space_reorder_failures_preserve_every_original_position :: proc(t: ^testing.T) {
 							testing.expect_value(t, space.index, u32(i + 1))
 						}
 					}
-					e.manager_destroy(&m);delete(r.actions)
+					e.manager_destroy(&m); delete(r.actions)
 				}
 			}
 		}
@@ -53,7 +55,7 @@ space_reorder_failures_preserve_every_original_position :: proc(t: ^testing.T) {
 @(test)
 space_reorder_second_failure_restores_original_order :: proc(t: ^testing.T) {
 	for operation in ([]string{"--move", "--swap"}) {
-		m: e.Manager;r: Recorder;fixture(&m, &r)
+		m: e.Manager; r: Recorder; fixture(&m, &r)
 		e.add_space(&m, 200, 10, 2, {0, 0, 1000, 800})
 		e.add_space(&m, 300, 10, 3, {0, 0, 1000, 800})
 		e.add_space(&m, 400, 10, 4, {0, 0, 1000, 800})
@@ -64,15 +66,24 @@ space_reorder_second_failure_restores_original_order :: proc(t: ^testing.T) {
 			testing.expect_value(t, space.index, u32(i + 1))
 			testing.expect_value(t, m.displays[0].spaces[i], space.id)
 		}
-		e.manager_destroy(&m);delete(r.actions)
+		e.manager_destroy(&m); delete(r.actions)
 	}
 }
 
 @(test)
 cross_display_swap_preserves_views_and_space_settings :: proc(t: ^testing.T) {
-	m: e.Manager;r: Recorder;fixture(&m, &r)
-	defer e.manager_destroy(&m);defer delete(r.actions)
-	append(&m.displays, e.Display{id = 20, index = 2, active_space = 200, frame = {1000,0,1200,900}, usable = {1000,0,1200,900}})
+	m: e.Manager; r: Recorder; fixture(&m, &r)
+	defer e.manager_destroy(&m); defer delete(r.actions)
+	append(
+		&m.displays,
+		e.Display {
+			id = 20,
+			index = 2,
+			active_space = 200,
+			frame = {1000, 0, 1200, 900},
+			usable = {1000, 0, 1200, 900},
+		},
+	)
 	a := e.space_by_id(&m, 100)
 	b := e.add_space(&m, 200, 20, 2, {1000, 0, 1200, 900})
 	e.add_window(
@@ -106,8 +117,8 @@ cross_display_swap_preserves_views_and_space_settings :: proc(t: ^testing.T) {
 
 @(test)
 space_moves_and_swaps_resolve_position_not_insert_after :: proc(t: ^testing.T) {
-	m: e.Manager;r: Recorder;fixture(&m, &r)
-	defer e.manager_destroy(&m);defer delete(r.actions)
+	m: e.Manager; r: Recorder; fixture(&m, &r)
+	defer e.manager_destroy(&m); defer delete(r.actions)
 	e.add_space(&m, 200, 10, 2, {0, 0, 1000, 800})
 	e.add_space(&m, 300, 10, 3, {0, 0, 1000, 800})
 	e.add_space(&m, 400, 10, 4, {0, 0, 1000, 800})
@@ -127,8 +138,8 @@ space_moves_and_swaps_resolve_position_not_insert_after :: proc(t: ^testing.T) {
 
 @(test)
 cross_display_space_swaps_move_windows_and_compensate_failure :: proc(t: ^testing.T) {
-	m: e.Manager;r: Recorder;fixture(&m, &r)
-	defer e.manager_destroy(&m);defer delete(r.actions)
+	m: e.Manager; r: Recorder; fixture(&m, &r)
+	defer e.manager_destroy(&m); defer delete(r.actions)
 	append(&m.displays, e.Display{id = 20, index = 2, active_space = 200})
 	s := e.add_space(&m, 200, 20, 2, {1000, 0, 1000, 800})
 	e.add_window(

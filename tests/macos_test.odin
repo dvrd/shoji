@@ -1,11 +1,11 @@
 package tests
 
 import mac "../src"
+import ipc "../src/ipc"
 import "core:fmt"
 import "core:strings"
 import "core:testing"
 import "core:time"
-import ipc "../src/ipc"
 
 foreign import libc "system:c"
 foreign libc {
@@ -120,9 +120,7 @@ server_returns_query_response_over_socket :: proc(t: ^testing.T) {
 }
 
 @(test)
-socket_readiness_wakes_the_current_loop_and_rearms_without_owning_fd :: proc(
-	t: ^testing.T,
-) {
+socket_readiness_wakes_the_current_loop_and_rearms_without_owning_fd :: proc(t: ^testing.T) {
 	fds: [2]i32
 	if !testing.expect_value(t, socketpair(1, 1, 0, &fds), i32(0)) {
 		return
@@ -153,11 +151,7 @@ socket_readiness_wakes_the_current_loop_and_rearms_without_owning_fd :: proc(
 event_driven_listener_and_fragmented_client_wake_without_executing_callbacks :: proc(
 	t: ^testing.T,
 ) {
-	path := fmt.tprintf(
-		"/tmp/shoji-readiness-%d-%d",
-		mac.getpid(),
-		time.tick_now()._nsec,
-	)
+	path := fmt.tprintf("/tmp/shoji-readiness-%d-%d", mac.getpid(), time.tick_now()._nsec)
 	cpath := strings.clone_to_cstring(path, context.temp_allocator)
 	defer mac.unlink(cpath)
 	fd := mac.socket(1, 1, 0)
@@ -169,8 +163,7 @@ event_driven_listener_and_fragmented_client_wake_without_executing_callbacks :: 
 	if !testing.expect(t, valid) {
 		return
 	}
-	if code := mac.bind(fd, &address, size_of(address));
-	   !testing.expect_value(t, code, i32(0)) {
+	if code := mac.bind(fd, &address, size_of(address)); !testing.expect_value(t, code, i32(0)) {
 		fmt.eprintln("bind error", mac.__error()^, path); return
 	}
 	if !testing.expect_value(t, mac.listen(fd, 8), i32(0)) {
@@ -190,11 +183,7 @@ event_driven_listener_and_fragmented_client_wake_without_executing_callbacks :: 
 	data, ok := ipc.encode_message({"config", "window_gap", "37"})
 	testing.expect(t, ok); defer delete(data)
 	testing.expect(t, mac.write_all(peer, data[:2]))
-	testing.expect_value(
-		t,
-		mac.CFRunLoopRunInMode(mac.kCFRunLoopDefaultMode, .25, true),
-		i32(4),
-	)
+	testing.expect_value(t, mac.CFRunLoopRunInMode(mac.kCFRunLoopDefaultMode, .25, true), i32(4))
 	testing.expect_value(t, state.manager.gap, f64(0))
 	mac.command_server_tick(&server, &state.manager)
 	if !testing.expect_value(t, len(server.clients), 1) {
@@ -203,11 +192,7 @@ event_driven_listener_and_fragmented_client_wake_without_executing_callbacks :: 
 	deadline := server.clients[0].deadline
 	testing.expect_value(t, server.clients[0].received, 2)
 	testing.expect(t, mac.write_all(peer, data[2:]))
-	testing.expect_value(
-		t,
-		mac.CFRunLoopRunInMode(mac.kCFRunLoopDefaultMode, .25, true),
-		i32(4),
-	)
+	testing.expect_value(t, mac.CFRunLoopRunInMode(mac.kCFRunLoopDefaultMode, .25, true), i32(4))
 	testing.expect_value(t, state.manager.gap, f64(0))
 	testing.expect_value(t, server.clients[0].deadline, deadline)
 	last := time.now()
@@ -223,9 +208,7 @@ refresh_command_space :: proc(state: ^mac.State) {
 	state.dirty = false
 }
 @(test)
-commands_use_reconciled_space_state_before_presentation :: proc(
-	t: ^testing.T,
-) {
+commands_use_reconciled_space_state_before_presentation :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder; fixture(&state.manager, &r)
 	defer mac.manager_destroy(&state.manager); defer delete(r.actions)
 	mac.add_space(&state.manager, 200, 10, 2, {0, 0, 1000, 800})
@@ -241,33 +224,21 @@ commands_use_reconciled_space_state_before_presentation :: proc(
 	testing.expect(t, valid); defer delete(data)
 	testing.expect(t, mac.write_all(fds[0], data))
 	now := time.now(); last := now
-	mac.desktop_commands_tick(
-		&server,
-		&state,
-		&last,
-		now,
-		refresh_command_space,
-	)
+	mac.desktop_commands_tick(&server, &state, &last, now, refresh_command_space)
 	testing.expect_value(t, mac.space_by_id(&state.manager, 200).label, "fresh")
 	testing.expect_value(t, mac.space_by_id(&state.manager, 100).label, "")
 }
 
 @(test)
-blocked_command_replies_rearm_write_readiness_until_they_drain :: proc(
-	t: ^testing.T,
-) {
+blocked_command_replies_rearm_write_readiness_until_they_drain :: proc(t: ^testing.T) {
 	manager: mac.Manager; mac.manager_init(&manager)
 	defer mac.manager_destroy(&manager)
 	mac.add_window(
 		&manager,
-		mac.Window {
-			id = 1,
-			title = strings.repeat("x", 256 * 1024, context.temp_allocator),
-		},
+		mac.Window{id = 1, title = strings.repeat("x", 256 * 1024, context.temp_allocator)},
 	)
-	expected := strings.concatenate(
-		{mac.query(&manager, {"--windows"}).text, "\n"},
-	); defer delete(expected)
+	expected := strings.concatenate({mac.query(&manager, {"--windows"}).text, "\n"})
+	defer delete(expected)
 	fds: [2]i32
 	if !testing.expect_value(t, socketpair(1, 1, 0, &fds), i32(0)) {
 		return
@@ -277,10 +248,7 @@ blocked_command_replies_rearm_write_readiness_until_they_drain :: proc(
 	if !testing.expect(t, mac.command_accept(&server, fds[1])) {
 		return
 	}
-	if !testing.expect(
-		t,
-		mac.socket_watch_start(&server.clients[0].watch, fds[1], 1),
-	) {
+	if !testing.expect(t, mac.socket_watch_start(&server.clients[0].watch, fds[1], 1)) {
 		return
 	}
 	data, valid := ipc.encode_message({"query", "--windows"})

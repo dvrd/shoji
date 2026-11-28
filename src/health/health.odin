@@ -149,11 +149,11 @@ Health_Transition :: enum u8 {
 }
 
 Payload_Health :: struct {
-	state: Payload_Health_State,
-	failures: u32, // Consecutive failed recovery attempts.
-	cause: Bounded_Text(HEALTH_TEXT_BYTES),
+	state:        Payload_Health_State,
+	failures:     u32, // Consecutive failed recovery attempts.
+	cause:        Bounded_Text(HEALTH_TEXT_BYTES),
 	crash_report: Bounded_Text(HEALTH_PATH_BYTES),
-	changed_at: time.Time,
+	changed_at:   time.Time,
 }
 
 payload_health_failure :: proc(
@@ -165,7 +165,9 @@ payload_health_failure :: proc(
 	bounded_set(&h.cause, cause)
 	bounded_set(&h.crash_report, crash_report)
 	if h.failures < PAYLOAD_FAILURE_ESCALATION {
-		if h.state != .Failed {h.state = .Recovering}
+		if h.state != .Failed {
+			h.state = .Recovering
+		}
 		return .None
 	}
 	if h.state == .Failed {
@@ -244,21 +246,21 @@ user_crash_report_directory :: proc() -> string {
 // ------------------------------------------------------------------------
 
 Config_Failure :: struct {
-	line: i32, // 0 when the shell did not report a line.
+	line:    i32, // 0 when the shell did not report a line.
 	command: Bounded_Text(HEALTH_TEXT_BYTES),
-	error: Bounded_Text(HEALTH_TEXT_BYTES),
+	error:   Bounded_Text(HEALTH_TEXT_BYTES),
 }
 
 Config_Report :: struct {
-	failures: [CONFIG_FAILURE_LIMIT]Config_Failure,
-	count: int,
-	dropped: int, // Failures beyond CONFIG_FAILURE_LIMIT.
-	exit: Child_Exit,
-	finished: bool,
+	failures:     [CONFIG_FAILURE_LIMIT]Config_Failure,
+	count:        int,
+	dropped:      int, // Failures beyond CONFIG_FAILURE_LIMIT.
+	exit:         Child_Exit,
+	finished:     bool,
 	// Parser state: the most recent traced command.
-	last_line: i32,
+	last_line:    i32,
 	last_command: Bounded_Text(HEALTH_TEXT_BYTES),
-	pending: Bounded_Text(HEALTH_TEXT_BYTES), // Partial output line.
+	pending:      Bounded_Text(HEALTH_TEXT_BYTES), // Partial output line.
 }
 
 // Feeds complete stderr lines from 'sh -x' with PS4=CONFIG_TRACE_PREFIX.
@@ -276,7 +278,9 @@ config_report_line :: proc(report: ^Config_Report, line: string) -> (recorded: b
 		}
 		number := 0
 		for c in rest[:colon] {
-			if c < '0' || c > '9' || number > 1_000_000 {number = 0; break}
+			if c < '0' || c > '9' || number > 1_000_000 {
+				number = 0; break
+			}
 			number = number * 10 + int(c - '0')
 		}
 		report.last_line = i32(number)
@@ -302,7 +306,9 @@ config_report_line :: proc(report: ^Config_Report, line: string) -> (recorded: b
 config_report_feed :: proc(report: ^Config_Report, data: []u8) -> (new_failures: int) {
 	start := 0
 	for i in 0 ..< len(data) {
-		if data[i] != '\n' {continue}
+		if data[i] != '\n' {
+			continue
+		}
 		piece := string(data[start:i])
 		if report.pending.count > 0 {
 			joined := strings.concatenate(
@@ -312,7 +318,9 @@ config_report_feed :: proc(report: ^Config_Report, data: []u8) -> (new_failures:
 			bounded_set(&report.pending, "")
 			piece = joined
 		}
-		if config_report_line(report, piece) {new_failures += 1}
+		if config_report_line(report, piece) {
+			new_failures += 1
+		}
 		start = i + 1
 	}
 	if start < len(data) {
@@ -339,23 +347,23 @@ config_failure_text :: proc(failure: ^Config_Failure) -> string {
 
 // Daemon health as reported by `query --health` and read by `service status`.
 Health_Config_Failure_JSON :: struct {
-	line: i32,
+	line:    i32,
 	command: string,
-	error: string,
+	error:   string,
 }
 
 Health_JSON :: struct {
-	payload: string,
-	payload_enabled: bool,
-	payload_failures: u32,
-	payload_cause: string,
-	crash_report: string,
-	config_finished: bool,
-	config_exit: string,
-	config_failures: []Health_Config_Failure_JSON,
-	config_failures_dropped: int,
-	notifications: string,
+	payload:                  string,
+	payload_enabled:          bool,
+	payload_failures:         u32,
+	payload_cause:            string,
+	crash_report:             string,
+	config_finished:          bool,
+	config_exit:              string,
+	config_failures:          []Health_Config_Failure_JSON,
+	config_failures_dropped:  int,
+	notifications:            string,
 	notifications_suppressed: int,
-	gate: string,
-	gate_cause: string,
+	gate:                     string,
+	gate_cause:               string,
 }

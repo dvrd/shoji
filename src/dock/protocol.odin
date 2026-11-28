@@ -79,7 +79,9 @@ Native_Failure :: struct {
 	code:  i32,
 }
 note_native_failure :: proc(failure: ^Native_Failure, stage: Native_Stage, code: i32) {
-	if failure != nil && failure.stage == .None && code != 0 {failure^ = {stage, code}}
+	if failure != nil && failure.stage == .None && code != 0 {
+		failure^ = {stage, code}
+	}
 }
 Packet :: struct {
 	data:  [MAX_PACKET]u8,
@@ -91,26 +93,34 @@ Reader :: struct {
 	offset: int,
 	valid:  bool,
 }
-begin :: proc(op: Opcode) -> Packet {p := Packet {
+begin :: proc(op: Opcode) -> Packet {
+	p := Packet {
 		count = 3,
 		valid = true,
-	};p.data[2] = u8(op);return p}
+	}; p.data[2] = u8(op); return p
+}
 pack :: proc(p: ^Packet, value: $T) {
-	if !p.valid || p.count + size_of(T) > MAX_PACKET {p.valid = false;return}
+	if !p.valid || p.count + size_of(T) > MAX_PACKET {
+		p.valid = false; return
+	}
 	value := value
 	copy(p.data[p.count:], (([^]u8)(&value))[:size_of(T)])
 	p.count += size_of(T)
 }
 finish :: proc(p: ^Packet) -> []u8 {
-	if !p.valid {return nil}
-	n := p.count - 2;p.data[0] = u8(n);p.data[1] = u8(n >> 8)
+	if !p.valid {
+		return nil
+	}
+	n := p.count - 2; p.data[0] = u8(n); p.data[1] = u8(n >> 8)
 	return p.data[:p.count]
 }
 reader :: proc(bytes: []u8) -> Reader {return {data = bytes, valid = true}}
 unpack :: proc(r: ^Reader, $T: typeid) -> (value: T) {
-	if !r.valid || r.offset + size_of(T) > len(r.data) {r.valid = false;return}
+	if !r.valid || r.offset + size_of(T) > len(r.data) {
+		r.valid = false; return
+	}
 	copy(((^[size_of(T)]u8)(&value))[:], r.data[r.offset:r.offset + size_of(T)])
-	r.offset += size_of(T);return
+	r.offset += size_of(T); return
 }
 complete :: proc(r: Reader) -> bool {return r.valid && r.offset == len(r.data)}
 expected_size :: proc(op: Opcode) -> int {
@@ -139,31 +149,43 @@ expected_size :: proc(op: Opcode) -> int {
 	return -2
 }
 validate :: proc(op: Opcode, data: []u8) -> bool {
-	if u8(op) < 1 || u8(op) > u8(Opcode.Window_Present) {return false}
+	if u8(op) < 1 || u8(op) > u8(Opcode.Window_Present) {
+		return false
+	}
 	expected := expected_size(op)
-	if expected >= 0 {return len(data) == expected}
+	if expected >= 0 {
+		return len(data) == expected
+	}
 	r := reader(data)
-	if op == .Window_List_To_Space {unpack(&r, u64)}
+	if op == .Window_List_To_Space {
+		unpack(&r, u64)
+	}
 	count := unpack(&r, i32)
-	if !r.valid || count < 0 || count > MAX_PACKET / 4 {return false}
+	if !r.valid || count < 0 || count > MAX_PACKET / 4 {
+		return false
+	}
 	for _ in 0 ..< count {
 		id := unpack(&r, u32)
-		if (op == .Proxy_In || op == .Proxy_Out) && id != 0 {unpack(&r, u32)}
+		if (op == .Proxy_In || op == .Proxy_Out) && id != 0 {
+			unpack(&r, u32)
+		}
 	}
 	return complete(r)
 }
 Present_Request :: struct {
-	window:     u32,
-	mask:       u8,
-	event_kind: u8, // 0 empty, 1 rectangle
-	alpha:      f32,
-	x, y, w, h: i32,
-	p0, p1:     i32,
+	window:             u32,
+	mask:               u8,
+	event_kind:         u8, // 0 empty, 1 rectangle
+	alpha:              f32,
+	x, y, w, h:         i32,
+	p0, p1:             i32,
 	a, b, c, d, tx, ty: f64,
 }
 
 present_read :: proc(data: []u8) -> (req: Present_Request, ok: bool) {
-	if len(data) != PRESENT_SIZE {return}
+	if len(data) != PRESENT_SIZE {
+		return
+	}
 	r := reader(data)
 	req.window = unpack(&r, u32)
 	req.mask = unpack(&r, u8)
@@ -191,19 +213,31 @@ present_finite :: proc(value: f64) -> bool {
 
 present_valid :: proc(req: Present_Request) -> bool {
 	known := PRESENT_ALPHA | PRESENT_EVENT | PRESENT_TRANSFORM | PRESENT_CLIP
-	if req.window == 0 || req.mask == 0 || req.mask & known != req.mask {return false}
+	if req.window == 0 || req.mask == 0 || req.mask & known != req.mask {
+		return false
+	}
 	if req.mask & PRESENT_ALPHA != 0 {
-		if math.is_nan(req.alpha) || req.alpha < 0 || req.alpha > 1 {return false}
+		if math.is_nan(req.alpha) || req.alpha < 0 || req.alpha > 1 {
+			return false
+		}
 	}
 	// Event and clip share one rect. Kind 0 is an empty region. Kind 1 needs
 	// a positive size; a zero rect is not sent.
 	if req.mask & (PRESENT_EVENT | PRESENT_CLIP) != 0 {
-		if req.event_kind > 1 {return false}
-		if req.event_kind == 1 && (req.w <= 0 || req.h <= 0) {return false}
+		if req.event_kind > 1 {
+			return false
+		}
+		if req.event_kind == 1 && (req.w <= 0 || req.h <= 0) {
+			return false
+		}
 	}
 	if req.mask & PRESENT_TRANSFORM != 0 {
-		if !present_finite(req.a) || !present_finite(req.b) || !present_finite(req.c) ||
-		   !present_finite(req.d) || !present_finite(req.tx) || !present_finite(req.ty) {
+		if !present_finite(req.a) ||
+		   !present_finite(req.b) ||
+		   !present_finite(req.c) ||
+		   !present_finite(req.d) ||
+		   !present_finite(req.tx) ||
+		   !present_finite(req.ty) {
 			return false
 		}
 	}
@@ -212,15 +246,21 @@ present_valid :: proc(req: Present_Request) -> bool {
 
 handshake :: proc(data: []u8) -> (caps: Capabilities, ok: bool) {
 	at := strings.index_byte(string(data), 0)
-	if at < 0 || string(data[:at]) != VERSION || len(data) != at + 5 {return}
-	r := reader(data[at + 1:]);caps = unpack(&r, Capabilities);ok = complete(r);return
+	if at < 0 || string(data[:at]) != VERSION || len(data) != at + 5 {
+		return
+	}
+	r := reader(data[at + 1:]); caps = unpack(&r, Capabilities); ok = complete(r); return
 }
 
 // These are CGWindowLevelKey values, not native sublevels. MinimumWindow (1)
 // wraps to a positive sublevel on macOS 15; BackstopMenu (3) is the below level.
 window_layer_key :: proc(value: f64, caps: Capabilities) -> i32 {
-	if value < 0 {return .Window_Layer_Keys in caps ? 3 : 4}
-	if value > 0 {return .Window_Layer_Keys in caps ? 5 : 6}
+	if value < 0 {
+		return .Window_Layer_Keys in caps ? 3 : 4
+	}
+	if value > 0 {
+		return .Window_Layer_Keys in caps ? 5 : 6
+	}
 	return 4
 }
 

@@ -1,9 +1,9 @@
 package tests
 
-import "core:testing"
-import "core:time"
 import shoji "../src"
 import gate "../src/windowserver/gate"
+import "core:testing"
+import "core:time"
 
 // Scripted gate: answers each command with the queued status, records calls.
 Fake_Gate :: struct {
@@ -35,22 +35,29 @@ fake_exchange :: proc(
 	command: gate.Gate_Command,
 	arg0, arg1: u64,
 	items: []gate.Layout_Item,
-) -> (gate.Gate_Reply, bool) {
+) -> (
+	gate.Gate_Reply,
+	bool,
+) {
 	g := (^Fake_Gate)(user)
 	index := g.calls
 	g.commands[index] = command
 	g.items[index] = len(items)
 	g.calls += 1
-	if g.fail_at == g.calls || index >= g.count {return {}, false}
+	if g.fail_at == g.calls || index >= g.count {
+		return {}, false
+	}
 	magic := u32(gate.GATE_REPLY_MAGIC)
-	if g.bad_magic {magic = 0}
-	reply := gate.Gate_Reply{
-		magic = magic,
+	if g.bad_magic {
+		magic = 0
+	}
+	reply := gate.Gate_Reply {
+		magic   = magic,
 		version = gate.GATE_VERSION,
 		command = u32(command),
-		status = g.statuses[index],
-		data0 = g.data0[index],
-		data1 = g.data1[index],
+		status  = g.statuses[index],
+		data0   = g.data0[index],
+		data1   = g.data1[index],
 	}
 	if command == .Capabilities {
 		reply.identity = g.identity
@@ -63,14 +70,19 @@ fake_exchange :: proc(
 }
 
 fake_adapter :: proc(g: ^Fake_Gate) -> shoji.Ws_Adapter {
-	a := shoji.Ws_Adapter{exchange = fake_exchange, user = g}
+	a := shoji.Ws_Adapter {
+		exchange = fake_exchange,
+		user     = g,
+	}
 	shoji.ws_adapter_claim(&a)
 	return a
 }
 
 @(test)
 ws_adapter_disabled_does_no_io_and_handles_nothing :: proc(t: ^testing.T) {
-	a := shoji.Ws_Adapter{state = .Disabled}
+	a := shoji.Ws_Adapter {
+		state = .Disabled,
+	}
 	_, handled := shoji.ws_space_place(&a, 42, 10, 20)
 	testing.expect(t, !handled)
 	_, handled = shoji.ws_layout_stage(&a, {{1, 0, 0}}, 9, 4000)
@@ -243,10 +255,10 @@ ws_adapter_receipt_kinds :: proc(t: ^testing.T) {
 }
 
 Fake_Dock :: struct {
-	calls:                  int,
-	target, source:         u64,
-	wid:                    u32,
-	err:                    string,
+	calls:          int,
+	target, source: u64,
+	wid:            u32,
+	err:            string,
 }
 
 fake_dock_send :: proc(user: rawptr, target: u64, wid: u32, source: u64) -> string {
@@ -294,7 +306,9 @@ ws_space_move_dock_failure_releases_and_falls_back :: proc(t: ^testing.T) {
 	fake_push(&g, 0, 42, 9)
 	fake_push(&g, 0) // release
 	a := fake_adapter(&g)
-	d := Fake_Dock{err = "Dock payload lacks transactional Space moves"}
+	d := Fake_Dock {
+		err = "Dock payload lacks transactional Space moves",
+	}
 	move := shoji.ws_space_move(&a, 42, 4, 1, 500, 30, fake_dock_send, &d)
 	testing.expect(t, !move.moved && !move.placed)
 	testing.expect_value(t, g.commands[2], gate.Gate_Command.Release)
@@ -321,10 +335,14 @@ ws_space_move_not_serving_never_moves :: proc(t: ^testing.T) {
 	testing.expect_value(t, d.calls, 0)
 }
 
-@(thread_local) order_calls: [4][2]i32
-@(thread_local) order_count: int
+@(thread_local)
+order_calls: [4][2]i32
+@(thread_local)
+order_count: int
 fake_order :: proc "c" (cid: i32, window: u32, order: i32, relative: u32) -> i32 {
-	if order_count < len(order_calls) {order_calls[order_count] = {i32(window), order}}
+	if order_count < len(order_calls) {
+		order_calls[order_count] = {i32(window), order}
+	}
 	order_count += 1
 	return 0
 }
@@ -398,16 +416,19 @@ ws_receipt_wait_polls_until_fired_or_deadline :: proc(t: ^testing.T) {
 @(test)
 ws_focus_receipt_resolves_on_later_ticks_without_blocking :: proc(t: ^testing.T) {
 	g: Fake_Gate
-	fake_push(&g, 0)                       // hello
-	fake_push(&g, shoji.WS_STATUS_BUSY)    // tick 1: pending, inside window
-	fake_push(&g, 0)                       // tick 2: fired
-	fake_push(&g, 0)                       // watch 0
+	fake_push(&g, 0) // hello
+	fake_push(&g, shoji.WS_STATUS_BUSY) // tick 1: pending, inside window
+	fake_push(&g, 0) // tick 2: fired
+	fake_push(&g, 0) // watch 0
 	a := fake_adapter(&g)
 	start := time.now()
 	shoji.ws_focus_pending(&a, 7, 42, start)
 	_, _, _, resolved := shoji.ws_focus_tick(&a, time.time_add(start, 10 * time.Millisecond))
 	testing.expect(t, !resolved)
-	window, outcome, waited, done := shoji.ws_focus_tick(&a, time.time_add(start, 30 * time.Millisecond))
+	window, outcome, waited, done := shoji.ws_focus_tick(
+		&a,
+		time.time_add(start, 30 * time.Millisecond),
+	)
 	testing.expect(t, done)
 	testing.expect_value(t, window, 42)
 	testing.expect_value(t, outcome, shoji.Ws_Receipt.Fired)
@@ -421,14 +442,17 @@ ws_focus_receipt_resolves_on_later_ticks_without_blocking :: proc(t: ^testing.T)
 @(test)
 ws_focus_receipt_times_out_and_cancel_supersedes :: proc(t: ^testing.T) {
 	g: Fake_Gate
-	fake_push(&g, 0)                    // hello
+	fake_push(&g, 0) // hello
 	fake_push(&g, shoji.WS_STATUS_BUSY) // still pending past the window
-	fake_push(&g, 0)                    // watch 0
-	fake_push(&g, 0)                    // watch 0 from cancel
+	fake_push(&g, 0) // watch 0
+	fake_push(&g, 0) // watch 0 from cancel
 	a := fake_adapter(&g)
 	start := time.now()
 	shoji.ws_focus_pending(&a, 7, 42, start)
-	_, outcome, _, done := shoji.ws_focus_tick(&a, time.time_add(start, shoji.WS_FOCUS_RECEIPT_WINDOW))
+	_, outcome, _, done := shoji.ws_focus_tick(
+		&a,
+		time.time_add(start, shoji.WS_FOCUS_RECEIPT_WINDOW),
+	)
 	testing.expect(t, done)
 	testing.expect_value(t, outcome, shoji.Ws_Receipt.Pending)
 	testing.expect_value(t, shoji.ws_focus_cancel(&a), 0) // nothing left
@@ -508,14 +532,20 @@ ws_adapter_capabilities_malformed_trailer_leaves_features_off :: proc(t: ^testin
 	testing.expect_value(t, a.layout_limit, 0)
 }
 
-@(thread_local) present_send_err: string
+@(thread_local)
+present_send_err: string
 present_send :: proc() -> string {return present_send_err}
 
 @(test)
 ws_present_stages_when_the_payload_advertises_it :: proc(t: ^testing.T) {
 	g: Fake_Gate
 	fake_push(&g, 0)
-	fake_push(&g, 0, gate.GATE_FEATURE_LAYOUT_SUBMIT | gate.GATE_FEATURE_PRESENT, u64(gate.LAYOUT_LIMIT))
+	fake_push(
+		&g,
+		0,
+		gate.GATE_FEATURE_LAYOUT_SUBMIT | gate.GATE_FEATURE_PRESENT,
+		u64(gate.LAYOUT_LIMIT),
+	)
 	fake_push(&g, 0, 0, 9) // PresentApply → generation 9
 	fake_push(&g, 0) // Release after the send returns
 	a := fake_adapter(&g)

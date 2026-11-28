@@ -1,8 +1,8 @@
 package tests
 
 import dock "../src/dock"
-import "core:testing"
 import inject "../src/inject"
+import "core:testing"
 
 @(test)
 dock_focus_is_blocked_on_the_crashing_host_version :: proc(t: ^testing.T) {
@@ -24,7 +24,9 @@ proxy_diagnostics_preserve_the_first_native_failure :: proc(t: ^testing.T) {
 	testing.expect_value(t, failure.stage, dock.Native_Stage.System_Alpha)
 	testing.expect_value(t, failure.code, i32(1000))
 	dock.note_native_failure(nil, .Proxy_Order, 1002)
-	packet := dock.Packet{valid = true}
+	packet := dock.Packet {
+		valid = true,
+	}
 	dock.pack(&packet, dock.Status.Native_Error)
 	dock.pack(&packet, failure.stage)
 	dock.pack(&packet, failure.code)
@@ -39,11 +41,15 @@ proxy_diagnostics_preserve_the_first_native_failure :: proc(t: ^testing.T) {
 @(test)
 addition_protocol_rejects_truncation_and_trailing_bytes :: proc(t: ^testing.T) {
 	for code in 1 ..= int(dock.Opcode.Window_Conceal) {
-		op := dock.Opcode(code);n := dock.expected_size(op)
-		if n < 0 {continue}
+		op := dock.Opcode(code); n := dock.expected_size(op)
+		if n < 0 {
+			continue
+		}
 		data: [32]u8
 		testing.expect(t, dock.validate(op, data[:n]))
-		if n > 0 {testing.expect(t, !dock.validate(op, data[:n - 1]))}
+		if n > 0 {
+			testing.expect(t, !dock.validate(op, data[:n - 1]))
+		}
 		testing.expect(t, !dock.validate(op, data[:n + 1]))
 	}
 	testing.expect(t, !dock.validate(dock.Opcode(255), nil))
@@ -84,13 +90,12 @@ addition_protocol_rejects_truncation_and_trailing_bytes :: proc(t: ^testing.T) {
 	req.mask = 16
 	testing.expect(t, !dock.present_valid(req))
 	packet = dock.begin(.Window_List_To_Space)
-	dock.pack(&packet, u64(123));dock.pack(&packet, i32(2));dock.pack(&packet, u32(7))
+	dock.pack(&packet, u64(123)); dock.pack(&packet, i32(2)); dock.pack(&packet, u32(7))
 	testing.expect(t, !dock.validate(.Window_List_To_Space, dock.finish(&packet)[3:]))
 	dock.pack(&packet, u32(9))
 	testing.expect(t, dock.validate(.Window_List_To_Space, dock.finish(&packet)[3:]))
-	r := dock.reader(
-		packet.data[3:packet.count],
-	);testing.expect_value(t, dock.unpack(&r, u64), u64(123))
+	r := dock.reader(packet.data[3:packet.count])
+	testing.expect_value(t, dock.unpack(&r, u64), u64(123))
 	testing.expect_value(t, dock.unpack(&r, i32), i32(2))
 	for _ in 0 ..< dock.MAX_PACKET {dock.pack(&packet, u64(0))}
 	testing.expect(t, dock.finish(&packet) == nil)
@@ -102,38 +107,37 @@ addition_handshake_checks_version :: proc(t: ^testing.T) {
 	}
 	version := string(dock.VERSION)
 	for byte in transmute([]u8)version {dock.pack(&packet, byte)}
-	dock.pack(&packet, u8(0));dock.pack(&packet, dock.Capabilities{.Dock_Spaces, .Add_Space})
-	caps, ok := dock.handshake(
-		packet.data[:packet.count],
-	);testing.expect(t, ok && .Add_Space in caps)
-	packet.data[0] = 'X';_, ok = dock.handshake(packet.data[:packet.count]);testing.expect(t, !ok)
+	dock.pack(&packet, u8(0)); dock.pack(&packet, dock.Capabilities{.Dock_Spaces, .Add_Space})
+	caps, ok := dock.handshake(packet.data[:packet.count])
+	testing.expect(t, ok && .Add_Space in caps)
+	packet.data[0] = 'X'; _, ok = dock.handshake(packet.data[:packet.count])
+	testing.expect(t, !ok)
 }
 @(test)
 addition_pattern_bounds_and_wildcards :: proc(t: ^testing.T) {
-	pattern, ok := dock.compile("AA ?? ?8 CC");testing.expect(t, ok);defer dock.destroy(pattern)
+	pattern, ok := dock.compile("AA ?? ?8 CC"); testing.expect(t, ok); defer dock.destroy(pattern)
 	bytes := []u8{0, 0xaa, 0xff, 0x12, 0xcc}
-	at, found := dock.find(bytes, pattern);testing.expect(t, found && at == 1)
-	_, found = dock.find(bytes[:3], pattern);testing.expect(t, !found)
+	at, found := dock.find(bytes, pattern); testing.expect(t, found && at == 1)
+	_, found = dock.find(bytes[:3], pattern); testing.expect(t, !found)
 	for malformed in ([]string {
 			"",
 			"A",
 			"GG",
 			"AAA",
-		}) {_, ok = dock.compile(malformed);testing.expect(t, !ok)}
+		}) {_, ok = dock.compile(malformed); testing.expect(t, !ok)}
 	address, valid := dock.decode_adrp_add(0x90000000, 0x91008000, 0x1234)
 	testing.expect(t, valid && address == 0x1020)
 	address, valid = dock.decode_adrp_add(0xf0ffffe0, 0x91000000, 0x5000)
 	testing.expect(t, valid && address == 0x4000)
-	_, valid = dock.decode_adrp_add(0, 0, 0);testing.expect(t, !valid)
+	_, valid = dock.decode_adrp_add(0, 0, 0); testing.expect(t, !valid)
 	testing.expect(t, !dock.supported({major = 99}))
 }
 bridge_callee :: proc "c" (object: rawptr) {
-	owner := (^uintptr)(read_owner());owner^ = uintptr(object)
+	owner := (^uintptr)(read_owner()); owner^ = uintptr(object)
 }
 bridge_move_callee :: proc "c" (source, destination, uuid: rawptr) {
-	owner := (^[3]uintptr)(
-		read_owner(),
-	);owner[0] = uintptr(source);owner[1] = uintptr(destination);owner[2] = uintptr(uuid)
+	owner := (^[3]uintptr)(read_owner()); owner[0] = uintptr(source)
+	owner[1] = uintptr(destination); owner[2] = uintptr(uuid)
 }
 @(test)
 addition_native_swift_context_bridge :: proc(t: ^testing.T) {
@@ -154,9 +158,9 @@ addition_native_swift_context_bridge :: proc(t: ^testing.T) {
 	)
 	testing.expect_value(t, values, [3]uintptr{1, 2, 3})
 }
-bootstrap_fake_open :: proc "c" (path: cstring, mode: i32) -> rawptr {return rawptr(
-		uintptr(mode + 40),
-	)}
+bootstrap_fake_open :: proc "c" (path: cstring, mode: i32) -> rawptr {
+	return rawptr(uintptr(mode + 40))
+}
 bootstrap_fake_self :: proc "c" () -> uint {return 123}
 bootstrap_fake_detach :: proc "c" (thread: uint) -> i32 {
 	return thread == 123 ? 0 : -1
@@ -196,7 +200,9 @@ addition_bootstrap_worker_uses_explicit_abi :: proc(t: ^testing.T) {
 @(test)
 addition_bootstrap_worker_executes_after_relocation :: proc(t: ^testing.T) {
 	library := inject.dlopen("/usr/lib/system/libsystem_kernel.dylib", 2)
-	if !testing.expect(t, library != nil) {return};defer inject.dlclose(library)
+	if !testing.expect(t, library != nil) {
+		return
+	}; defer inject.dlclose(library)
 	allocate := cast(proc "c" (_: u32, _: ^u64, _: u64, _: i32) -> i32)inject.dlsym(
 		library,
 		"mach_vm_allocate",
@@ -212,27 +218,35 @@ addition_bootstrap_worker_executes_after_relocation :: proc(t: ^testing.T) {
 		"__shoji_boot",
 		&size,
 	)
-	if !testing.expect(t, section != nil && size > 0) {return}
-	self := inject.mach_task_self();address: u64;stack: u64
-	if !testing.expect_value(t, allocate(self, &address, u64(size), 1), i32(0)) {return}
+	if !testing.expect(t, section != nil && size > 0) {
+		return
+	}
+	self := inject.mach_task_self(); address: u64; stack: u64
+	if !testing.expect_value(t, allocate(self, &address, u64(size), 1), i32(0)) {
+		return
+	}
 	defer deallocate(self, address, u64(size))
-	if !testing.expect_value(t, allocate(self, &stack, 16 * 1024, 1), i32(0)) {return}
+	if !testing.expect_value(t, allocate(self, &stack, 16 * 1024, 1), i32(0)) {
+		return
+	}
 	defer deallocate(self, stack, 16 * 1024)
-	if !testing.expect_value(
-		t,
-		inject.mach_vm_protect(self, stack, 16 * 1024, 1, 1 | 2),
-		i32(0),
-	) {return}
+	if !testing.expect_value(t, inject.mach_vm_protect(self, stack, 16 * 1024, 1, 1 | 2), i32(0)) {
+		return
+	}
 	if !testing.expect_value(
 		t,
 		inject.mach_vm_write(self, address, uintptr(section), u32(size)),
 		i32(0),
-	) {return}
+	) {
+		return
+	}
 	if !testing.expect_value(
 		t,
 		inject.mach_vm_protect(self, address, u64(size), 0, 1 | 4),
 		i32(0),
-	) {return}
+	) {
+		return
+	}
 	offset := uintptr(rawptr(inject.remote_worker)) - uintptr(section)
 	worker := cast(proc "c" (_: rawptr) -> rawptr)rawptr(uintptr(address) + offset)
 	data := inject.Bootstrap {
@@ -268,14 +282,18 @@ addition_upstream_pattern_tables_compile :: proc(t: ^testing.T) {
 				minor = minor,
 				patch = 0,
 			}
-			if !dock.supported(version) {continue}
+			if !dock.supported(version) {
+				continue
+			}
 			for provider in providers {
-				text := provider(version);if text == "" {continue}
+				text := provider(version); if text == "" {
+					continue
+				}
 				pattern, ok := dock.compile(text)
-				if testing.expect(
-					t,
-					ok,
-				) {_, found := dock.find(pattern.bytes, pattern);testing.expect(t, found);dock.destroy(pattern)}
+				if testing.expect(t, ok) {
+					_, found := dock.find(pattern.bytes, pattern); testing.expect(t, found)
+					dock.destroy(pattern)
+				}
 			}
 		}
 	}

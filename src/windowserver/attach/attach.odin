@@ -13,13 +13,13 @@ package attach
 // The send right authorizes nothing by itself: the gate still checks the
 // receiver's audit token against the allowlist on HELLO.
 
+import inject "../../inject"
+import gate "../gate"
 import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:sys/posix"
 import "core:time"
-import gate "../gate"
-import inject "../../inject"
 
 WS_ATTACH_PAYLOAD :: WS_PAYLOAD_DIR + "/shoji-ws.dylib"
 WS_ATTACH_START_WAIT :: 5 * time.Second
@@ -68,7 +68,9 @@ ws_attach_cli :: proc(args: []string) -> int {
 	result, err := ws_attach()
 	if err != .None {
 		fmt.eprintf("WindowServer gate attach failed: %v", err)
-		if result.detail != "" {fmt.eprintf(" (%s)", result.detail)}
+		if result.detail != "" {
+			fmt.eprintf(" (%s)", result.detail)
+		}
 		fmt.eprintln()
 		#partial switch err {
 		case .Disabled, .Unsupported_Build, .Payload_Unsafe, .Stale_Payload, .Install_Failed:
@@ -86,9 +88,13 @@ ws_attach_cli :: proc(args: []string) -> int {
 }
 
 ws_attach :: proc() -> (result: Ws_Attach_Result, err: Ws_Attach_Error) {
-	if err = ws_attach_preflight(&result); err != .None {return}
+	if err = ws_attach_preflight(&result); err != .None {
+		return
+	}
 	result.windowserver = ws_attach_find_windowserver()
-	if result.windowserver <= 0 {return result, .No_WindowServer}
+	if result.windowserver <= 0 {
+		return result, .No_WindowServer
+	}
 	self := gate.gate_mach_task_self()
 	task: u32
 	if code := gate.gate_task_for_pid(self, result.windowserver, &task); code != 0 {
@@ -99,14 +105,18 @@ ws_attach :: proc() -> (result: Ws_Attach_Result, err: Ws_Attach_Error) {
 	status, resident := ws_attach_read_status(result.windowserver)
 	if !resident {
 		status, err = ws_attach_load(&result, task)
-		if err != .None {return}
+		if err != .None {
+			return
+		}
 	}
 	result.table_status = status.status
 	if status.mach_port == 0 || status.mach_port > u64(max(u32)) {
 		result.detail = fmt.tprintf("gate port missing, mach code %d", status.mach_code)
 		return result, .Not_Started
 	}
-	if err = ws_attach_trust_self(); err != .None {return}
+	if err = ws_attach_trust_self(); err != .None {
+		return
+	}
 	err = ws_attach_deliver(task, u32(status.mach_port), &result.detail)
 	return
 }
@@ -117,13 +127,19 @@ gate_supports :: proc(build: string) -> bool {
 }
 
 ws_attach_preflight :: proc(result: ^Ws_Attach_Result) -> Ws_Attach_Error {
-	if posix.geteuid() != 0 {return .Not_Root}
-	if os.exists(WS_DISABLE_SENTINEL) {return .Disabled}
+	if posix.geteuid() != 0 {
+		return .Not_Root
+	}
+	if os.exists(WS_DISABLE_SENTINEL) {
+		return .Disabled
+	}
 	if build := os_build(); !gate_supports(build) {
 		result.detail = build
 		return .Unsupported_Build
 	}
-	if !ws_attach_payload_installed() {return .Payload_Unsafe}
+	if !ws_attach_payload_installed() {
+		return .Payload_Unsafe
+	}
 	return .None
 }
 
@@ -163,7 +179,9 @@ ws_attach_load :: proc(
 	result.injected = true
 	ok: bool
 	status, ok = ws_attach_wait_status(result.windowserver)
-	if ok {return status, .None}
+	if ok {
+		return status, .None
+	}
 	if install, install_ok := ws_attach_install_status(); install_ok && install != 0 {
 		result.detail = fmt.tprintf("payload install status %d; restart WindowServer", install)
 		return {}, .Install_Failed
@@ -175,18 +193,24 @@ ws_attach_load :: proc(
 // Root must own the payload and its directory, and nobody else may write
 // either: whoever can replace the file chooses code that runs in WindowServer.
 ws_attach_payload_safe :: proc(file_uid, file_mode, dir_uid, dir_mode: u32) -> bool {
-	return file_uid == 0 &&
+	return(
+		file_uid == 0 &&
 		file_mode & gate.S_IFMT_BITS == gate.S_IFREG_BITS &&
 		file_mode & 0o022 == 0 &&
 		dir_uid == 0 &&
 		dir_mode & gate.S_IFMT_BITS == gate.S_IFDIR_BITS &&
-		dir_mode & 0o022 == 0
+		dir_mode & 0o022 == 0 \
+	)
 }
 
 ws_attach_payload_installed :: proc() -> bool {
 	file, dir: posix.stat_t
-	if posix.lstat(WS_ATTACH_PAYLOAD, &file) != .OK {return false}
-	if posix.lstat(WS_PAYLOAD_DIR, &dir) != .OK {return false}
+	if posix.lstat(WS_ATTACH_PAYLOAD, &file) != .OK {
+		return false
+	}
+	if posix.lstat(WS_PAYLOAD_DIR, &dir) != .OK {
+		return false
+	}
 	return ws_attach_payload_safe(
 		u32(file.st_uid),
 		u32(transmute(u16)file.st_mode),
@@ -198,12 +222,18 @@ ws_attach_payload_installed :: proc() -> bool {
 ws_attach_find_windowserver :: proc() -> i32 {
 	pids := make([]i32, WS_ATTACH_PIDS_LIMIT, context.temp_allocator)
 	count := proc_listallpids(raw_data(pids), i32(len(pids) * size_of(i32)))
-	if count <= 0 {return 0}
+	if count <= 0 {
+		return 0
+	}
 	found: i32 = 0
 	for pid in pids[:min(int(count), len(pids))] {
-		if pid <= 0 || !gate.valid_path(inject.windowserver_process_path(pid)) {continue}
+		if pid <= 0 || !gate.valid_path(inject.windowserver_process_path(pid)) {
+			continue
+		}
 		// Two system WindowServers would make the target ambiguous.
-		if found != 0 {return 0}
+		if found != 0 {
+			return 0
+		}
 		found = pid
 	}
 	return found
@@ -211,14 +241,20 @@ ws_attach_find_windowserver :: proc() -> i32 {
 
 ws_attach_read_status :: proc(windowserver: i32) -> (status: gate.Tgate_Status, ok: bool) {
 	fd := posix.open(gate.TGATE_STATUS_PATH, {.NOFOLLOW, .CLOEXEC})
-	if fd < 0 {return}
+	if fd < 0 {
+		return
+	}
 	defer posix.close(fd)
 	st: posix.stat_t
-	if posix.fstat(fd, &st) != .OK {return}
+	if posix.fstat(fd, &st) != .OK {
+		return
+	}
 	// One extra byte detects a file longer than the expected status.
 	data: [size_of(gate.Tgate_Status) + 1]u8
 	n := posix.read(fd, &data[0], len(data))
-	if n < 0 {return}
+	if n < 0 {
+		return
+	}
 	return gate.tgate_status_decode(data[:n], u32(st.st_uid), windowserver)
 }
 
@@ -226,7 +262,9 @@ ws_attach_wait_status :: proc(windowserver: i32) -> (status: gate.Tgate_Status, 
 	deadline := time.time_add(time.now(), WS_ATTACH_START_WAIT)
 	for {
 		status, ok = ws_attach_read_status(windowserver)
-		if ok || time.diff(time.now(), deadline) <= 0 {return}
+		if ok || time.diff(time.now(), deadline) <= 0 {
+			return
+		}
 		time.sleep(WS_ATTACH_START_POLL)
 	}
 }
@@ -239,8 +277,12 @@ ws_attach_clients_merge :: proc(existing, self: string, keep: int) -> string {
 	rest := existing
 	for entry in strings.fields_iterator(&rest) {
 		for part in strings.split(entry, ",", context.temp_allocator) {
-			if !ws_attach_cdhash_hex(part) || part == self {continue}
-			if len(entries) == keep - 1 {ordered_remove(&entries, 0)}
+			if !ws_attach_cdhash_hex(part) || part == self {
+				continue
+			}
+			if len(entries) == keep - 1 {
+				ordered_remove(&entries, 0)
+			}
 			append(&entries, part)
 		}
 	}
@@ -254,23 +296,33 @@ ws_attach_clients_merge :: proc(existing, self: string, keep: int) -> string {
 }
 
 ws_attach_cdhash_hex :: proc(text: string) -> bool {
-	if len(text) != CDHASH_HEX_LENGTH {return false}
+	if len(text) != CDHASH_HEX_LENGTH {
+		return false
+	}
 	for c in transmute([]u8)text {
-		if !(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'f') {return false}
+		if !(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'f') {
+			return false
+		}
 	}
 	return true
 }
 
 ws_attach_trust_self :: proc() -> Ws_Attach_Error {
 	hash: [20]u8
-	if csops(i32(posix.getpid()), 5, &hash, len(hash)) != 0 {return .Self_Identity}
+	if csops(i32(posix.getpid()), 5, &hash, len(hash)) != 0 {
+		return .Self_Identity
+	}
 	existing := ""
 	if data, _, ok := read_limited(WS_CLIENTS_PATH, gate.GATE_CLIENTS_LIMIT); ok {
 		existing = string(data)
 	}
 	merged := ws_attach_clients_merge(existing, hex(hash[:]), WS_ATTACH_CLIENTS_KEEP)
-	if merged == existing {return .None}
-	if len(merged) > gate.GATE_CLIENTS_LIMIT {return .Clients_Write}
+	if merged == existing {
+		return .None
+	}
+	if len(merged) > gate.GATE_CLIENTS_LIMIT {
+		return .Clients_Write
+	}
 	return ws_attach_write_clients(merged) ? .None : .Clients_Write
 }
 
@@ -280,7 +332,9 @@ ws_attach_write_clients :: proc(content: string) -> bool {
 	posix.unlink(temporary)
 	flags := posix.O_Flags{.WRONLY, .CREAT, .EXCL, .NOFOLLOW, .CLOEXEC}
 	fd := posix.open(temporary, flags, {.IRUSR, .IWUSR, .IRGRP, .IROTH})
-	if fd < 0 {return false}
+	if fd < 0 {
+		return false
+	}
 	written := posix.write(fd, raw_data(content), uint(len(content))) == len(content)
 	// fchmod: the creation mode is filtered by the caller's umask.
 	owned := posix.fchmod(fd, {.IRUSR, .IWUSR, .IRGRP, .IROTH}) == .OK

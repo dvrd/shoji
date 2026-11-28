@@ -17,13 +17,22 @@ windowserver_hook_pending_release_preserves_ownership_until_retry :: proc(t: ^te
 	// injected callback models an alias whose release has not completed.
 	state := gate.Hook_State {
 		alias_page = 0x4000,
-		page_size = 0x4000,
+		page_size  = 0x4000,
 		deallocate = windowserver_hook_reject_release,
 	}
 	testing.expect(t, !gate.teardown_quiescent(&state))
 	testing.expect_value(t, state.alias_page, u64(0x4000))
 	testing.expect_value(t, state.page_size, u64(0x4000))
-	testing.expect(t, !gate.install_entry_via_alias(&state, 0, 4, gate.PACIBSP, windowserver_hook_accept_release))
+	testing.expect(
+		t,
+		!gate.install_entry_via_alias(
+			&state,
+			0,
+			4,
+			gate.PACIBSP,
+			windowserver_hook_accept_release,
+		),
+	)
 	state.deallocate = windowserver_hook_accept_release
 	testing.expect(t, gate.teardown_quiescent(&state))
 	testing.expect_value(t, state.alias_page, u64(0))
@@ -37,11 +46,31 @@ windowserver_hook_teardown_recognizes_completed_restore :: proc(t: ^testing.T) {
 	// Its next teardown must accept that completed restore without overwriting
 	// an unrelated partial or conflicting state.
 	branch := u32(0x14000001)
-	testing.expect_value(t, gate.restore_decision(gate.PACIBSP, gate.PACIBSP, gate.PACIBSP, branch), gate.Restore_Decision.Restored)
-	testing.expect_value(t, gate.restore_decision(branch, branch, gate.PACIBSP, branch), gate.Restore_Decision.Write)
-	testing.expect_value(t, gate.restore_decision(branch, gate.PACIBSP, gate.PACIBSP, branch), gate.Restore_Decision.Conflict)
-	testing.expect_value(t, gate.restore_decision(gate.PACIBSP, branch, gate.PACIBSP, branch), gate.Restore_Decision.Conflict)
-	testing.expect_value(t, gate.restore_decision(0, 0, gate.PACIBSP, branch), gate.Restore_Decision.Conflict)
+	testing.expect_value(
+		t,
+		gate.restore_decision(gate.PACIBSP, gate.PACIBSP, gate.PACIBSP, branch),
+		gate.Restore_Decision.Restored,
+	)
+	testing.expect_value(
+		t,
+		gate.restore_decision(branch, branch, gate.PACIBSP, branch),
+		gate.Restore_Decision.Write,
+	)
+	testing.expect_value(
+		t,
+		gate.restore_decision(branch, gate.PACIBSP, gate.PACIBSP, branch),
+		gate.Restore_Decision.Conflict,
+	)
+	testing.expect_value(
+		t,
+		gate.restore_decision(gate.PACIBSP, branch, gate.PACIBSP, branch),
+		gate.Restore_Decision.Conflict,
+	)
+	testing.expect_value(
+		t,
+		gate.restore_decision(0, 0, gate.PACIBSP, branch),
+		gate.Restore_Decision.Conflict,
+	)
 }
 
 @(test)
@@ -57,7 +86,11 @@ windowserver_hook_empty_ownership_and_invalid_install :: proc(t: ^testing.T) {
 
 @(test)
 windowserver_hook_branch_checks_alignment_and_signed_range :: proc(t: ^testing.T) {
-	cases := []struct {source, target: u64, instruction: u32, ok: bool} {
+	cases := []struct {
+		source, target: u64,
+		instruction:    u32,
+		ok:             bool,
+	} {
 		{0x10000000, 0x10000000, 0x14000000, true},
 		{0x10000000, 0x10000004, 0x14000001, true},
 		{0x10000000, 0x0ffffffc, 0x17ffffff, true},
@@ -72,7 +105,9 @@ windowserver_hook_branch_checks_alignment_and_signed_range :: proc(t: ^testing.T
 	for c in cases {
 		instruction, ok := gate.encode_branch(c.source, c.target)
 		testing.expect_value(t, ok, c.ok)
-		if ok {testing.expect_value(t, instruction, c.instruction)}
+		if ok {
+			testing.expect_value(t, instruction, c.instruction)
+		}
 	}
 }
 
@@ -84,7 +119,9 @@ windowserver_hook_nearby_allocation_is_bounded_in_both_directions :: proc(t: ^te
 		candidate, ok := gate.nearby_region_base(base, page, 3 * page, page, below)
 		testing.expect(t, ok)
 		expected := base + page
-		if below {expected = base - page}
+		if below {
+			expected = base - page
+		}
 		testing.expect_value(t, candidate, expected)
 	}
 	candidate, ok := gate.nearby_region_base(base, 0x08000000 - 3 * page, 3 * page, page, true)
@@ -149,12 +186,28 @@ windowserver_hook_plans_inline_absolute_forwarding :: proc(t: ^testing.T) {
 windowserver_hook_inline_restore_requires_matching_words :: proc(t: ^testing.T) {
 	original := [4]u32{1, 2, 3, 4}
 	jump := [4]u32{5, 6, 7, 8}
-	testing.expect_value(t, gate.inline_restore_decision(original, original, original, jump), gate.Restore_Decision.Restored)
-	testing.expect_value(t, gate.inline_restore_decision(jump, jump, original, jump), gate.Restore_Decision.Write)
-	testing.expect_value(t, gate.inline_restore_decision(original, jump, original, jump), gate.Restore_Decision.Conflict)
+	testing.expect_value(
+		t,
+		gate.inline_restore_decision(original, original, original, jump),
+		gate.Restore_Decision.Restored,
+	)
+	testing.expect_value(
+		t,
+		gate.inline_restore_decision(jump, jump, original, jump),
+		gate.Restore_Decision.Write,
+	)
+	testing.expect_value(
+		t,
+		gate.inline_restore_decision(original, jump, original, jump),
+		gate.Restore_Decision.Conflict,
+	)
 	partial := original
 	partial[3] = 99
-	testing.expect_value(t, gate.inline_restore_decision(partial, partial, original, jump), gate.Restore_Decision.Conflict)
+	testing.expect_value(
+		t,
+		gate.inline_restore_decision(partial, partial, original, jump),
+		gate.Restore_Decision.Conflict,
+	)
 	state: gate.Inline_State
 	testing.expect(t, gate.teardown_inline_quiescent(&state))
 	testing.expect(t, !gate.install_inline_via_alias(&state, 0, 4, original, nil))

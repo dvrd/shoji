@@ -10,13 +10,19 @@ import layout "layout"
 // window is inserted into the destination tree (staged) so the frame is the
 // one flush will apply. Scroll and Float destinations carry no landing.
 space_landing :: proc(w: ^Window, source, target: ^Space) -> (landing: Rect, staged: bool) {
-	if target == nil || target == source || !layout_admitted(w) ||
+	if target == nil ||
+	   target == source ||
+	   !layout_admitted(w) ||
 	   (target.view.layout != .BSP && target.view.layout != .Stack) {
 		return
 	}
-	if !layout.add(&target.view, w.id) {return}
+	if !layout.add(&target.view, w.id) {
+		return
+	}
 	layout.view_update(&target.view)
-	if n := layout.find(target.view.root, w.id); n != nil {landing = layout.frame_for(n)}
+	if n := layout.find(target.view.root, w.id); n != nil {
+		landing = layout.frame_for(n)
+	}
 	return landing, true
 }
 
@@ -38,8 +44,7 @@ scratchpad_show :: proc(m: ^Manager, w: ^Window) -> string {
 		return "could not locate active space"
 	}
 	if w.space != s.id {
-		if err := perform(m, {kind = .Space, window = w.id, space = s.id});
-		   err != "" {
+		if err := perform(m, {kind = .Space, window = w.id, space = s.id}); err != "" {
 			return err
 		}
 		if previous := space_by_id(m, w.space); previous != nil {
@@ -47,8 +52,7 @@ scratchpad_show :: proc(m: ^Manager, w: ^Window) -> string {
 		}
 		w.space, w.display = s.id, s.display
 	}
-	if err := perform(m, {kind = .Order, window = w.id, value = 1});
-	   err != "" {
+	if err := perform(m, {kind = .Order, window = w.id, value = 1}); err != "" {
 		return err
 	}
 	w.scratchpad_hidden = false
@@ -64,8 +68,7 @@ scratchpad_toggle :: proc(m: ^Manager, w: ^Window) -> string {
 	if w.scratchpad_hidden || (w.space != m.active_space && !w.sticky) {
 		return scratchpad_show(m, w)
 	}
-	if err := perform(m, {kind = .Order, window = w.id, value = 0});
-	   err != "" {
+	if err := perform(m, {kind = .Order, window = w.id, value = 0}); err != "" {
 		return err
 	}
 	w.scratchpad_hidden = true
@@ -108,8 +111,7 @@ scratchpad_recover :: proc(m: ^Manager) -> string {
 		if w.scratchpad == "" {
 			continue
 		}
-		if err := perform(m, {kind = .Order, window = w.id, value = 1});
-		   err != "" {
+		if err := perform(m, {kind = .Order, window = w.id, value = 1}); err != "" {
 			return err
 		}
 		w.scratchpad_hidden = false

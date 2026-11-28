@@ -23,15 +23,15 @@ Status :: enum u8 {
 }
 
 Packet :: struct {
-	data: [MAX_PACKET]u8,
+	data:  [MAX_PACKET]u8,
 	count: int,
 	valid: bool,
 }
 
 Reader :: struct {
-	data: []u8,
+	data:   []u8,
 	offset: int,
-	valid: bool,
+	valid:  bool,
 }
 
 begin :: proc(op: Opcode) -> Packet {
@@ -72,10 +72,7 @@ unpack :: proc(r: ^Reader, $T: typeid) -> (value: T) {
 		r.valid = false
 		return
 	}
-	copy(
-		((^[size_of(T)]u8)(&value))[:],
-		r.data[r.offset:r.offset + size_of(T)],
-	)
+	copy(((^[size_of(T)]u8)(&value))[:], r.data[r.offset:r.offset + size_of(T)])
 	r.offset += size_of(T)
 	return
 }
@@ -92,7 +89,7 @@ encode_handshake :: proc(p: ^Packet, caps: Capabilities) {
 	p^ = Packet {
 		valid = true,
 	}
-	for byte in transmute([]u8)string(VERSION) { pack(p, byte) }
+	for byte in transmute([]u8)string(VERSION) {pack(p, byte)}
 	pack(p, u8(0))
 	pack(p, caps)
 }

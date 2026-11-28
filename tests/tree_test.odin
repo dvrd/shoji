@@ -1,10 +1,15 @@
 package tests
 
 import e "../src"
-import "core:testing"
 import layout "../src/layout"
+import "core:testing"
 
-assert_tree :: proc(t: ^testing.T, n: ^layout.Node, parent: ^layout.Node, seen: ^map[u32]bool) -> int {
+assert_tree :: proc(
+	t: ^testing.T,
+	n: ^layout.Node,
+	parent: ^layout.Node,
+	seen: ^map[u32]bool,
+) -> int {
 	testing.expect(t, n != nil)
 	if n == nil {
 		return 0

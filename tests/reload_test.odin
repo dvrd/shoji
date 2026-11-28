@@ -1,19 +1,19 @@
 package tests
 
 import mac "../src"
+import health "../src/health"
 import "core:sys/posix"
 import "core:testing"
 import "core:time"
-import health "../src/health"
 
 config_launch_count: int
-record_config_launch :: proc(_: string) -> bool {config_launch_count += 1;return true}
+record_config_launch :: proc(_: string) -> bool {config_launch_count += 1; return true}
 fail_config_launch :: proc(_: string) -> bool {return false}
 
 @(test)
 startup_config_waits_for_verified_payload_and_runs_only_once :: proc(t: ^testing.T) {
-	r: mac.Addition_Reload;rec: Reload_Recorder
-	reload_fixture(&r, &rec);defer delete(rec.phases)
+	r: mac.Addition_Reload; rec: Reload_Recorder
+	reload_fixture(&r, &rec); defer delete(rec.phases)
 	started := false
 	config_launch_count = 0
 	now := time.now()
@@ -32,7 +32,7 @@ startup_config_waits_for_verified_payload_and_runs_only_once :: proc(t: ^testing
 	mac.addition_reload_tick(&r, 43, now)
 	testing.expect(t, mac.startup_config_start("test-config", &r, &started, record_config_launch))
 	testing.expect_value(t, config_launch_count, 1)
-	started = false;r.payload = ""
+	started = false; r.payload = ""
 	testing.expect(t, !mac.startup_config_start("test-config", &r, &started, fail_config_launch))
 	testing.expect(t, !started)
 }
@@ -54,7 +54,9 @@ reload_spawn :: proc(
 ) {
 	r := (^Reload_Recorder)(user)
 	append(&r.phases, phase)
-	if r.fail_spawn {return 0, -1, "test spawn failure"}
+	if r.fail_spawn {
+		return 0, -1, "test spawn failure"
+	}
 	return i32(len(r.phases) + 100), -1, ""
 }
 reload_fixture :: proc(r: ^mac.Addition_Reload, rec: ^Reload_Recorder) {
@@ -66,8 +68,8 @@ reload_fixture :: proc(r: ^mac.Addition_Reload, rec: ^Reload_Recorder) {
 }
 @(test)
 reload_checks_before_loading_and_verifies_success :: proc(t: ^testing.T) {
-	r: mac.Addition_Reload;rec: Reload_Recorder
-	reload_fixture(&r, &rec);defer delete(rec.phases)
+	r: mac.Addition_Reload; rec: Reload_Recorder
+	reload_fixture(&r, &rec); defer delete(rec.phases)
 	now := time.now()
 	mac.addition_reload_tick(&r, 42, now)
 	testing.expect_value(t, rec.phases[0], mac.Addition_Reload_Phase.Check)
@@ -86,8 +88,8 @@ reload_checks_before_loading_and_verifies_success :: proc(t: ^testing.T) {
 }
 @(test)
 reload_handles_dock_disappearance_and_stale_child_result :: proc(t: ^testing.T) {
-	r: mac.Addition_Reload;rec: Reload_Recorder
-	reload_fixture(&r, &rec);defer delete(rec.phases)
+	r: mac.Addition_Reload; rec: Reload_Recorder
+	reload_fixture(&r, &rec); defer delete(rec.phases)
 	now := time.now()
 	mac.addition_reload_tick(&r, 42, now)
 	old_child := r.child
@@ -106,8 +108,8 @@ reload_handles_dock_disappearance_and_stale_child_result :: proc(t: ^testing.T) 
 }
 @(test)
 reload_retries_failed_load_with_capped_backoff :: proc(t: ^testing.T) {
-	r: mac.Addition_Reload;rec: Reload_Recorder
-	reload_fixture(&r, &rec);defer delete(rec.phases)
+	r: mac.Addition_Reload; rec: Reload_Recorder
+	reload_fixture(&r, &rec); defer delete(rec.phases)
 	now := time.now()
 	mac.addition_reload_tick(&r, 42, now)
 	mac.addition_reload_finished(&r, r.child, reload_failed, now)
@@ -131,11 +133,11 @@ reload_retries_failed_load_with_capped_backoff :: proc(t: ^testing.T) {
 }
 @(test)
 reload_spawn_failure_and_disabled_mode_are_safe :: proc(t: ^testing.T) {
-	r: mac.Addition_Reload;rec: Reload_Recorder
+	r: mac.Addition_Reload; rec: Reload_Recorder
 	now := time.now()
 	mac.addition_reload_tick(&r, 42, now)
 	testing.expect_value(t, r.child, i32(0))
-	reload_fixture(&r, &rec);defer delete(rec.phases)
+	reload_fixture(&r, &rec); defer delete(rec.phases)
 	rec.fail_spawn = true
 	mac.addition_reload_tick(&r, 42, now)
 	testing.expect_value(t, r.child, i32(0))
@@ -144,8 +146,8 @@ reload_spawn_failure_and_disabled_mode_are_safe :: proc(t: ^testing.T) {
 }
 @(test)
 reload_does_not_reinject_after_successful_load_with_bad_handshake :: proc(t: ^testing.T) {
-	r: mac.Addition_Reload;rec: Reload_Recorder
-	reload_fixture(&r, &rec);defer delete(rec.phases)
+	r: mac.Addition_Reload; rec: Reload_Recorder
+	reload_fixture(&r, &rec); defer delete(rec.phases)
 	now := time.now()
 	mac.addition_reload_tick(&r, 42, now)
 	mac.addition_reload_finished(&r, r.child, reload_failed, now)
@@ -169,8 +171,8 @@ reload_restart_detection_survives_missing_dock_poll :: proc(t: ^testing.T) {
 
 @(test)
 reload_existing_payload_avoids_injection_and_duplicate_notifications :: proc(t: ^testing.T) {
-	r: mac.Addition_Reload;rec: Reload_Recorder
-	reload_fixture(&r, &rec);defer delete(rec.phases)
+	r: mac.Addition_Reload; rec: Reload_Recorder
+	reload_fixture(&r, &rec); defer delete(rec.phases)
 	now := time.now()
 	mac.addition_reload_tick(&r, 42, now)
 	mac.addition_reload_finished(&r, r.child, reload_ok, now)
@@ -188,18 +190,15 @@ reload_native_subprocess_exit_drives_verification :: proc(t: ^testing.T) {
 	now := time.now()
 	mac.addition_reload_tick(&r, 42, now)
 	testing.expect(t, r.child > 0)
-	if r.child <= 0 {return}
+	if r.child <= 0 {
+		return
+	}
 	status: i32
 	pid := posix.waitpid(posix.pid_t(r.child), &status, {})
 	testing.expect_value(t, i32(pid), r.child)
 	testing.expect(
 		t,
-		mac.addition_reload_finished(
-			&r,
-			i32(pid),
-			health.child_exit_from_status(status),
-			now,
-		),
+		mac.addition_reload_finished(&r, i32(pid), health.child_exit_from_status(status), now),
 	)
 	testing.expect(t, r.healthy)
 }

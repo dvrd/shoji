@@ -18,10 +18,16 @@ Backend :: struct {
 }
 restore :: proc(entry: Entry, backend: Backend, only_orphan: bool) -> Result {
 	owner, exists := backend.owner(backend.user, entry.window)
-	if !exists || owner != entry.owner {return .Gone}
+	if !exists || owner != entry.owner {
+		return .Gone
+	}
 	proxy_owner, proxy_exists := backend.owner(backend.user, entry.proxy)
 	proxy_valid := proxy_exists && proxy_owner == entry.proxy_owner
-	if only_orphan && proxy_valid {return .Active}
-	if !backend.restore(backend.user, entry, proxy_valid) {return .Retry}
+	if only_orphan && proxy_valid {
+		return .Active
+	}
+	if !backend.restore(backend.user, entry, proxy_valid) {
+		return .Retry
+	}
 	return .Restored
 }

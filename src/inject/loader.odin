@@ -498,7 +498,7 @@ inject_task_named :: proc(task: u32, path: string, target: string) -> string {
 		if kernel == nil {
 			return "cannot open kernel support library"
 		}
-    defer dlclose(kernel)
+		defer dlclose(kernel)
 
 		convert := cast(proc "c" (
 			_: u32,
@@ -697,10 +697,14 @@ remote_c_string :: proc(task: u32, address: uintptr) -> string {
 			uintptr(&buf[n]),
 			&actual,
 		)
-		if code != 0 || actual == 0 {break}
+		if code != 0 || actual == 0 {
+			break
+		}
 		end := n + int(actual)
 		for n < end && buf[n] != 0 {n += 1}
-		if n < end {break}
+		if n < end {
+			break
+		}
 	}
 	return strings.clone(string(buf[:n]), context.temp_allocator)
 }
@@ -756,8 +760,12 @@ inject_windowserver :: proc(payload_path: string, pid: i32) -> string {
 // boot configurations termination already removes the name from our space,
 // and deallocating an absent name raises a fatal EXC_GUARD (INVALID_NAME).
 release_thread_port :: proc(self, thread: u32) {
-	if thread == 0 {return}
+	if thread == 0 {
+		return
+	}
 	kind: u32
-	if mach_port_type(self, thread, &kind) != 0 {return}
+	if mach_port_type(self, thread, &kind) != 0 {
+		return
+	}
 	mach_port_deallocate(self, thread)
 }

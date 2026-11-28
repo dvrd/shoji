@@ -22,17 +22,9 @@ bsp_modified_swipe_switches_once_and_swallows_momentum :: proc(t: ^testing.T) {
 	CGEventSetIntegerValueField(event, 96, 0)
 	CGEventSetIntegerValueField(event, 97, -45)
 	CGEventSetIntegerValueField(event, 99, 1)
-	testing.expect_value(
-		t,
-		mac.mouse_callback(nil, 22, event, &state),
-		mac.Ref(nil),
-	)
+	testing.expect_value(t, mac.mouse_callback(nil, 22, event, &state), mac.Ref(nil))
 	CGEventSetIntegerValueField(event, 99, 2)
-	testing.expect_value(
-		t,
-		mac.mouse_callback(nil, 22, event, &state),
-		mac.Ref(nil),
-	)
+	testing.expect_value(t, mac.mouse_callback(nil, 22, event, &state), mac.Ref(nil))
 	mac.mouse_tick(&state)
 	testing.expect_value(t, len(r.actions), 1)
 	if len(r.actions) > 0 {
@@ -43,20 +35,14 @@ bsp_modified_swipe_switches_once_and_swallows_momentum :: proc(t: ^testing.T) {
 	CGEventSetIntegerValueField(event, 99, 0)
 	CGEventSetIntegerValueField(event, 123, 2)
 	for _ in 0 ..< 4 {
-		testing.expect_value(
-			t,
-			mac.mouse_callback(nil, 22, event, &state),
-			mac.Ref(nil),
-		)
+		testing.expect_value(t, mac.mouse_callback(nil, 22, event, &state), mac.Ref(nil))
 		mac.mouse_tick(&state)
 	}
 	testing.expect_value(t, len(r.actions), 1)
 }
 
 @(test)
-space_swipe_threshold_direction_and_layout_stay_latched :: proc(
-	t: ^testing.T,
-) {
+space_swipe_threshold_direction_and_layout_stay_latched :: proc(t: ^testing.T) {
 	g: mac.Scroll_Gesture
 	modifier := u64(1 << 23)
 	owned, pan, direction := mac.layout_gesture_route(
@@ -106,9 +92,7 @@ space_swipe_threshold_direction_and_layout_stay_latched :: proc(
 }
 
 @(test)
-space_swipe_ignores_ordinary_vertical_and_cancelled_input :: proc(
-	t: ^testing.T,
-) {
+space_swipe_ignores_ordinary_vertical_and_cancelled_input :: proc(t: ^testing.T) {
 	g: mac.Scroll_Gesture
 	modifier := u64(1 << 23)
 	owned, _, _ := mac.layout_gesture_route(
@@ -163,16 +147,16 @@ space_swipe_ignores_ordinary_vertical_and_cancelled_input :: proc(
 }
 
 @(test)
-space_swipe_selects_adjacent_and_wraps_on_same_display :: proc(
-	t: ^testing.T,
-) {
+space_swipe_selects_adjacent_and_wraps_on_same_display :: proc(t: ^testing.T) {
 	m: mac.Manager; r: Recorder; fixture(&m, &r)
 	defer mac.manager_destroy(&m); defer delete(r.actions)
 	mac.add_space(&m, 300, 20, 2, {0, 0, 1000, 800})
 	next := mac.add_space(&m, 200, 10, 3, {0, 0, 1000, 800})
 	testing.expect_value(t, mac.space_gesture_switch(&m, 100, -1), "")
 	testing.expect_value(t, len(r.actions), 1)
-	if len(r.actions) == 0 {return}
+	if len(r.actions) == 0 {
+		return
+	}
 	testing.expect_value(t, r.actions[0].space, u64(200))
 	resize(&r.actions, 0)
 	testing.expect_value(t, mac.space_gesture_switch(&m, 100, 1), "")
@@ -184,7 +168,9 @@ space_swipe_selects_adjacent_and_wraps_on_same_display :: proc(
 	testing.expect_value(t, len(r.actions), 0)
 	testing.expect_value(t, mac.space_gesture_switch(&m, 200, 1), "")
 	testing.expect_value(t, len(r.actions), 1)
-	if len(r.actions) == 0 {return}
+	if len(r.actions) == 0 {
+		return
+	}
 	testing.expect_value(t, r.actions[0].space, u64(100))
 	resize(&r.actions, 0)
 	testing.expect_value(t, mac.space_gesture_switch(&m, 200, -1), "")

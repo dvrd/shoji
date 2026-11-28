@@ -5,9 +5,7 @@ import "core:math"
 import "core:testing"
 
 @(test)
-resize_blend_uses_animation_clock_despite_size_velocity :: proc(
-	t: ^testing.T,
-) {
+resize_blend_uses_animation_clock_despite_size_velocity :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder; c: Cover_Recorder
 	cover_fixture(&state, &r, &c)
 	defer mac.manager_destroy(&state.manager); defer delete(r.actions)
@@ -25,10 +23,7 @@ resize_blend_uses_animation_clock_despite_size_velocity :: proc(
 	w.frame = w.scroll_frame.current; c.actual = w.frame
 	mac.resize_cover_frame(&state, 1, w.frame, w.scroll_frame.from, 1)
 	mac.resize_cover_tick(&state, 1.04)
-	expected :=
-		1 -
-		(1 + mac.SCROLL_SPRING_OMEGA * .04) *
-			math.exp(-mac.SCROLL_SPRING_OMEGA * .04)
+	expected := 1 - (1 + mac.SCROLL_SPRING_OMEGA * .04) * math.exp(-mac.SCROLL_SPRING_OMEGA * .04)
 	testing.expect(
 		t,
 		math.abs(c.alpha - expected) < .001,
@@ -37,29 +32,15 @@ resize_blend_uses_animation_clock_despite_size_velocity :: proc(
 }
 
 @(test)
-resize_surface_is_presented_once_after_geometry_per_tick :: proc(
-	t: ^testing.T,
-) {
+resize_surface_is_presented_once_after_geometry_per_tick :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder; c: Cover_Recorder
 	cover_fixture(&state, &r, &c)
 	defer mac.manager_destroy(&state.manager); defer delete(r.actions)
 	defer mac.resize_cover_stop(&state)
-	mac.resize_cover_frame(
-		&state,
-		1,
-		{0, 0, 700, 800},
-		mac.Rect{0, 0, 500, 800},
-		1,
-	)
+	mac.resize_cover_frame(&state, 1, {0, 0, 700, 800}, mac.Rect{0, 0, 500, 800}, 1)
 	mac.resize_cover_tick(&state, 1)
 	before := c.updated
-	mac.resize_cover_frame(
-		&state,
-		1,
-		{0, 0, 800, 800},
-		mac.Rect{0, 0, 700, 800},
-		1.02,
-	)
+	mac.resize_cover_frame(&state, 1, {0, 0, 800, 800}, mac.Rect{0, 0, 700, 800}, 1.02)
 	state.manager.windows[1].frame = {0, 0, 800, 800}
 	c.actual = state.manager.windows[1].frame
 	mac.resize_cover_tick(&state, 1.02)
@@ -67,20 +48,13 @@ resize_surface_is_presented_once_after_geometry_per_tick :: proc(
 }
 
 Cover_Recorder :: struct {
-	created, updated, destroyed: int,
-	actual, last: mac.Rect,
-	alpha: f64,
+	created, updated, destroyed:       int,
+	actual, last:                      mac.Rect,
+	alpha:                             f64,
 	fail_create, fail_update, invalid: bool,
-	revealing: bool,
+	revealing:                         bool,
 }
-cover_create :: proc(
-	state: ^mac.State,
-	_: u32,
-	frame: mac.Rect,
-) -> (
-	mac.Owned_Surface,
-	string,
-) {
+cover_create :: proc(state: ^mac.State, _: u32, frame: mac.Rect) -> (mac.Owned_Surface, string) {
 	r := (^Cover_Recorder)(state.event_user); r.created += 1
 	if r.fail_create {
 		return {}, "injected capture failure"
@@ -102,9 +76,7 @@ cover_update :: proc(
 }
 
 @(test)
-resize_content_blends_during_geometry_and_finishes_with_it :: proc(
-	t: ^testing.T,
-) {
+resize_content_blends_during_geometry_and_finishes_with_it :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder; c: Cover_Recorder
 	cover_fixture(&state, &r, &c)
 	defer mac.manager_destroy(&state.manager); defer delete(r.actions)
@@ -125,16 +97,8 @@ resize_content_blends_during_geometry_and_finishes_with_it :: proc(
 	state.manager.windows[1].frame = target
 	c.actual = current
 	mac.resize_cover_tick(&state, 1.1)
-	testing.expect(
-		t,
-		c.revealing,
-		"contents must blend while geometry is moving",
-	)
-	testing.expect(
-		t,
-		math.abs(c.alpha - .5) < .001,
-		"content blend must follow geometry progress",
-	)
+	testing.expect(t, c.revealing, "contents must blend while geometry is moving")
+	testing.expect(t, math.abs(c.alpha - .5) < .001, "content blend must follow geometry progress")
 	delete_key(&state.animations, u32(1))
 	c.actual = target
 	mac.resize_cover_tick(&state, 1.2)
@@ -145,9 +109,7 @@ cover_destroy :: proc(state: ^mac.State, _: mac.Owned_Surface) {
 }
 
 @(test)
-scroll_content_blend_tracks_size_and_has_no_completion_tail :: proc(
-	t: ^testing.T,
-) {
+scroll_content_blend_tracks_size_and_has_no_completion_tail :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder; c: Cover_Recorder
 	cover_fixture(&state, &r, &c)
 	defer mac.manager_destroy(&state.manager); defer delete(r.actions)
@@ -178,50 +140,22 @@ scroll_content_blend_tracks_size_and_has_no_completion_tail :: proc(
 }
 
 @(test)
-content_blend_retarget_preserves_opacity_with_new_clock :: proc(
-	t: ^testing.T,
-) {
+content_blend_retarget_preserves_opacity_with_new_clock :: proc(t: ^testing.T) {
 	cover := mac.Resize_Cover {
 		alpha = 1,
 	}
-	mac.resize_cover_blend_geometry(
-		&cover,
-		{0, 0, 500, 800},
-		{0, 0, 900, 800},
-		.5,
-	)
+	mac.resize_cover_blend_geometry(&cover, {0, 0, 500, 800}, {0, 0, 900, 800}, .5)
 	testing.expect_value(t, cover.alpha, f64(.5))
 	testing.expect_value(t, cover.generation, u64(0))
-	mac.resize_cover_blend_geometry(
-		&cover,
-		{0, 0, 700, 800},
-		{0, 0, 400, 800},
-		0,
-	)
+	mac.resize_cover_blend_geometry(&cover, {0, 0, 700, 800}, {0, 0, 400, 800}, 0)
 	testing.expect_value(t, cover.alpha, f64(.5))
 	testing.expect_value(t, cover.generation, u64(1))
-	mac.resize_cover_blend_geometry(
-		&cover,
-		{0, 0, 700, 800},
-		{0, 0, 400, 800},
-		.5,
-	)
+	mac.resize_cover_blend_geometry(&cover, {0, 0, 700, 800}, {0, 0, 400, 800}, .5)
 	testing.expect_value(t, cover.alpha, f64(.75))
 	testing.expect_value(t, cover.generation, u64(1))
-	mac.resize_cover_blend_geometry(
-		&cover,
-		{0, 0, 700, 800},
-		{0, 0, 400, 800},
-		1.1,
-	)
+	mac.resize_cover_blend_geometry(&cover, {0, 0, 700, 800}, {0, 0, 400, 800}, 1.1)
 	testing.expect_value(t, cover.alpha, f64(1))
-	mac.resize_cover_blend_geometry(
-		&cover,
-		{0, 0, 700, 800},
-		{0, 0, 400, 800},
-		.1,
-		1,
-	)
+	mac.resize_cover_blend_geometry(&cover, {0, 0, 700, 800}, {0, 0, 400, 800}, .1, 1)
 	testing.expect_value(t, cover.generation, u64(2))
 	testing.expect_value(t, cover.alpha, f64(1))
 }
@@ -229,19 +163,10 @@ content_blend_retarget_preserves_opacity_with_new_clock :: proc(
 cover_bounds :: proc(state: ^mac.State, _: u32) -> (mac.Rect, bool) {
 	r := (^Cover_Recorder)(state.event_user); return r.actual, !r.invalid
 }
-cover_fixture :: proc(
-	state: ^mac.State,
-	r: ^Recorder,
-	cover: ^Cover_Recorder,
-) {
+cover_fixture :: proc(state: ^mac.State, r: ^Recorder, cover: ^Cover_Recorder) {
 	fixture(&state.manager, r)
 	state.manager.resize_fade = true; state.event_user = cover
-	state.resize_cover_backend = {
-		cover_create,
-		cover_update,
-		cover_destroy,
-		cover_bounds,
-	}
+	state.resize_cover_backend = {cover_create, cover_update, cover_destroy, cover_bounds}
 }
 
 @(test)
@@ -265,7 +190,10 @@ resize_cover_skips_and_removes_snapshots_during_interactive_resize :: proc(t: ^t
 	mac.resize_cover_frame(&state, 1, after, before, 1.3)
 	testing.expect_value(t, c.created, 1)
 	state.manager.native_resize_window = 0
-	state.mouse.drag = {window = 1, action = .Resize}
+	state.mouse.drag = {
+		window = 1,
+		action = .Resize,
+	}
 	mac.resize_cover_frame(&state, 1, after, before, 1.35)
 	testing.expect_value(t, c.created, 1)
 	state.mouse.drag = {}
@@ -274,27 +202,13 @@ resize_cover_skips_and_removes_snapshots_during_interactive_resize :: proc(t: ^t
 }
 
 @(test)
-resize_cover_retargets_one_capture_and_fades_to_live_contents :: proc(
-	t: ^testing.T,
-) {
+resize_cover_retargets_one_capture_and_fades_to_live_contents :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder; c: Cover_Recorder
 	cover_fixture(&state, &r, &c)
 	defer mac.manager_destroy(&state.manager); defer delete(r.actions)
 	defer mac.resize_cover_stop(&state)
-	mac.resize_cover_frame(
-		&state,
-		1,
-		{0, 0, 700, 800},
-		mac.Rect{0, 0, 500, 800},
-		1,
-	)
-	mac.resize_cover_frame(
-		&state,
-		1,
-		{0, 0, 900, 800},
-		mac.Rect{0, 0, 700, 800},
-		1.1,
-	)
+	mac.resize_cover_frame(&state, 1, {0, 0, 700, 800}, mac.Rect{0, 0, 500, 800}, 1)
+	mac.resize_cover_frame(&state, 1, {0, 0, 900, 800}, mac.Rect{0, 0, 700, 800}, 1.1)
 	testing.expect_value(t, c.created, 1)
 	testing.expect(t, state.manager.windows[1].resize_transitioning)
 	state.manager.windows[1].frame = {0, 0, 900, 800}
@@ -327,21 +241,13 @@ resize_cover_deadline_and_retarget_are_bounded :: proc(t: ^testing.T) {
 }
 
 @(test)
-resize_cover_removes_on_disable_input_invalid_owner_or_surface_failure :: proc(
-	t: ^testing.T,
-) {
+resize_cover_removes_on_disable_input_invalid_owner_or_surface_failure :: proc(t: ^testing.T) {
 	for mode in 0 ..< 5 {
 		state: mac.State; r: Recorder; c: Cover_Recorder
 		cover_fixture(&state, &r, &c)
 		defer mac.manager_destroy(&state.manager); defer delete(r.actions)
 		defer mac.resize_cover_stop(&state)
-		mac.resize_cover_frame(
-			&state,
-			1,
-			{0, 0, 700, 800},
-			mac.Rect{0, 0, 500, 800},
-			1,
-		)
+		mac.resize_cover_frame(&state, 1, {0, 0, 700, 800}, mac.Rect{0, 0, 500, 800}, 1)
 		state.manager.windows[1].frame = {0, 0, 700, 800}
 		c.actual = {0, 0, 700, 800}
 		switch mode {
@@ -363,45 +269,23 @@ resize_cover_removes_on_disable_input_invalid_owner_or_surface_failure :: proc(
 }
 
 @(test)
-resize_cover_capture_failure_and_tiny_resizes_leave_app_usable :: proc(
-	t: ^testing.T,
-) {
+resize_cover_capture_failure_and_tiny_resizes_leave_app_usable :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder; c: Cover_Recorder
 	cover_fixture(&state, &r, &c)
 	defer mac.manager_destroy(&state.manager); defer delete(r.actions)
 	defer mac.resize_cover_stop(&state)
-	mac.resize_cover_frame(
-		&state,
-		1,
-		{0, 0, 505, 800},
-		mac.Rect{0, 0, 500, 800},
-		1,
-	)
+	mac.resize_cover_frame(&state, 1, {0, 0, 505, 800}, mac.Rect{0, 0, 500, 800}, 1)
 	testing.expect_value(t, c.created, 0)
 	c.fail_create = true
-	mac.resize_cover_frame(
-		&state,
-		1,
-		{0, 0, 700, 800},
-		mac.Rect{0, 0, 500, 800},
-		1,
-	)
-	mac.resize_cover_frame(
-		&state,
-		1,
-		{0, 0, 800, 800},
-		mac.Rect{0, 0, 500, 800},
-		1.1,
-	)
+	mac.resize_cover_frame(&state, 1, {0, 0, 700, 800}, mac.Rect{0, 0, 500, 800}, 1)
+	mac.resize_cover_frame(&state, 1, {0, 0, 800, 800}, mac.Rect{0, 0, 500, 800}, 1.1)
 	testing.expect_value(t, c.created, 1)
 	testing.expect_value(t, len(state.resize_covers), 0)
 	testing.expect(t, mac.managed(state.manager.windows[1]))
 }
 
 @(test)
-resize_cover_stop_releases_every_surface_and_window_status :: proc(
-	t: ^testing.T,
-) {
+resize_cover_stop_releases_every_surface_and_window_status :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder; c: Cover_Recorder
 	cover_fixture(&state, &r, &c)
 	defer mac.manager_destroy(&state.manager); defer delete(r.actions)
@@ -409,14 +293,11 @@ resize_cover_stop_releases_every_surface_and_window_status :: proc(
 	for id in ([2]u32 {
 			1,
 			2,
-		}) { mac.resize_cover_frame(&state, id, {0, 0, 700, 800}, mac.Rect{0, 0, 500, 800}, 1) }
+		}) {mac.resize_cover_frame(&state, id, {0, 0, 700, 800}, mac.Rect{0, 0, 500, 800}, 1)}
 	testing.expect_value(t, len(state.resize_covers), 2)
 	mac.resize_cover_stop(&state)
 	testing.expect_value(t, c.destroyed, 2)
-	for id in ([2]u32 {
-			1,
-			2,
-		}) { testing.expect(t, !state.manager.windows[id].resize_transitioning) }
+	for id in ([2]u32{1, 2}) {testing.expect(t, !state.manager.windows[id].resize_transitioning)}
 }
 
 @(test)
@@ -445,24 +326,11 @@ content_fade_overlaps_for_short_resizes_and_holds_background_for_long_drags :: p
 	testing.expect_value(t, cover.alpha, f64(1))
 	testing.expect(t, mac.resize_cover_step(&cover, 4.01, true, false))
 	m: mac.Manager
-	testing.expect(
-		t,
-		!mac.execute(&m, {"config", "window_resize_animation", "fade"}).failed,
-	)
-	testing.expect_value(
-		t,
-		mac.execute(&m, {"config", "window_resize_animation"}).text,
-		"fade",
-	)
-	testing.expect(
-		t,
-		!mac.execute(&m, {"config", "window_resize_animation", "off"}).failed,
-	)
+	testing.expect(t, !mac.execute(&m, {"config", "window_resize_animation", "fade"}).failed)
+	testing.expect_value(t, mac.execute(&m, {"config", "window_resize_animation"}).text, "fade")
+	testing.expect(t, !mac.execute(&m, {"config", "window_resize_animation", "off"}).failed)
 	testing.expect(t, !m.resize_fade)
-	testing.expect(
-		t,
-		mac.execute(&m, {"config", "window_resize_animation", "blur"}).failed,
-	)
+	testing.expect(t, mac.execute(&m, {"config", "window_resize_animation", "blur"}).failed)
 }
 
 @(test)
@@ -500,9 +368,7 @@ capture_budget_rejects_large_and_overflowing_images_and_releases_reservations ::
 }
 
 @(test)
-real_capture_images_are_accounted_and_released_with_their_surface :: proc(
-	t: ^testing.T,
-) {
+real_capture_images_are_accounted_and_released_with_their_surface :: proc(t: ^testing.T) {
 	color := mac.CGColorSpaceCreateDeviceRGB()
 	if !testing.expect(t, color != nil) {
 		return
@@ -537,20 +403,13 @@ real_capture_images_are_accounted_and_released_with_their_surface :: proc(
 	mac.native_resize_cover_destroy(&state, {})
 	testing.expect_value(t, state.capture_memory.used, u64(0))
 	state.capture_memory.limit = 1
-	rejected, held, err := mac.capture_snapshot(
-		&state,
-		999,
-		{0, 0, 640, 480},
-		2,
-	)
+	rejected, held, err := mac.capture_snapshot(&state, 999, {0, 0, 640, 480}, 2)
 	testing.expect(t, rejected == nil && held == 0 && err != "")
 	testing.expect_value(t, state.capture_memory.used, u64(0))
 }
 
 @(test)
-scaled_resize_keeps_old_content_until_the_app_repaints :: proc(
-	t: ^testing.T,
-) {
+scaled_resize_keeps_old_content_until_the_app_repaints :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder; c: Cover_Recorder
 	cover_fixture(&state, &r, &c)
 	defer mac.manager_destroy(&state.manager); defer delete(r.actions)

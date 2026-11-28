@@ -1,10 +1,10 @@
 package tests
 
 import mac "../src"
+import layout "../src/layout"
 import "core:mem"
 import "core:strings"
 import "core:testing"
-import layout "../src/layout"
 
 @(test)
 unknown_resize_stays_eligible_in_the_window_query :: proc(t: ^testing.T) {
@@ -35,9 +35,7 @@ failed_root_query_keeps_a_known_child :: proc(t: ^testing.T) {
 }
 
 @(test)
-unavailable_appearance_preserves_the_last_observed_window_layer :: proc(
-	t: ^testing.T,
-) {
+unavailable_appearance_preserves_the_last_observed_window_layer :: proc(t: ^testing.T) {
 	w := mac.Window {
 		layer     = "above",
 		sub_level = 3,
@@ -51,9 +49,7 @@ unavailable_appearance_preserves_the_last_observed_window_layer :: proc(
 }
 
 @(test)
-window_reconciliation_retains_unknown_capabilities_and_space :: proc(
-	t: ^testing.T,
-) {
+window_reconciliation_retains_unknown_capabilities_and_space :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder; fixture(&state.manager, &r)
 	defer mac.manager_destroy(&state.manager); defer delete(r.actions)
 	w := state.manager.windows[1]
@@ -82,12 +78,7 @@ window_reconciliation_retains_unknown_capabilities_and_space :: proc(
 	mac.reconcile_window_model(&state.manager, value)
 	mac.reconcile_window_appearance(
 		w,
-		{
-			can_move = false,
-			opacity = f64(0),
-			level = i32(0),
-			tags = u64(1 << 3),
-		},
+		{can_move = false, opacity = f64(0), level = i32(0), tags = u64(1 << 3)},
 	)
 	testing.expect(t, !(w.can_resize.? or_else true))
 	testing.expect(t, !(w.ordered_in.? or_else true))
@@ -97,9 +88,7 @@ window_reconciliation_retains_unknown_capabilities_and_space :: proc(
 }
 
 @(test)
-new_window_reconciliation_knows_resize_capability_before_tiling :: proc(
-	t: ^testing.T,
-) {
+new_window_reconciliation_knows_resize_capability_before_tiling :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder; fixture(&state.manager, &r)
 	defer mac.manager_destroy(&state.manager); defer delete(r.actions)
 	w, created := mac.reconcile_window_model(
@@ -119,16 +108,11 @@ new_window_reconciliation_knows_resize_capability_before_tiling :: proc(
 		},
 	)
 	testing.expect(t, created)
-	testing.expect(
-		t,
-		layout.find(mac.space_by_id(&state.manager, 100).view.root, w.id) == nil,
-	)
+	testing.expect(t, layout.find(mac.space_by_id(&state.manager, 100).view.root, w.id) == nil)
 }
 
 @(test)
-snapshot_diff_owns_destroyed_window_payload_without_dispatching :: proc(
-	t: ^testing.T,
-) {
+snapshot_diff_owns_destroyed_window_payload_without_dispatching :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder; events: Event_Recorder
 	fixture(&state.manager, &r)
 	defer mac.manager_destroy(&state.manager); defer delete(r.actions)
@@ -153,9 +137,7 @@ snapshot_diff_owns_destroyed_window_payload_without_dispatching :: proc(
 }
 
 @(test)
-internal_frame_writer_does_not_interrupt_proxy_recovery :: proc(
-	t: ^testing.T,
-) {
+internal_frame_writer_does_not_interrupt_proxy_recovery :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder; animation: Animation_Recorder
 	fixture(&state.manager, &r)
 	defer mac.manager_destroy(&state.manager); defer delete(r.actions)
@@ -202,19 +184,13 @@ drag_reset_releases_grab_and_keeps_input_observers :: proc(t: ^testing.T) {
 	state.manager.windows[1].grabbed = true
 	state.mouse.down = mac.CGEventCreate(nil)
 	mac.mouse_drag_release(&state)
-	testing.expect(
-		t,
-		state.mouse.down == nil && !state.manager.windows[1].grabbed,
-	)
+	testing.expect(t, state.mouse.down == nil && !state.manager.windows[1].grabbed)
 	testing.expect_value(t, state.manager.native_resize_window, u32(1))
 	mac.mouse_drag_reset(&state)
 	testing.expect_value(t, state.mouse.phase, mac.Drag_Phase.Idle)
 	testing.expect_value(t, state.mouse.drag.window, u32(0))
 	testing.expect_value(t, state.manager.native_resize_window, u32(0))
-	testing.expect(
-		t,
-		!state.manager.windows[1].grabbed && !state.mouse.pending,
-	)
+	testing.expect(t, !state.manager.windows[1].grabbed && !state.mouse.pending)
 	testing.expect(t, state.mouse.resize_frame == resize_frame_from_pointer)
 	testing.expect(t, state.mouse.hit_test == resize_hit_test)
 	testing.expect_value(t, state.mouse.hover, u32(2))
@@ -229,22 +205,12 @@ failed_native_geometry_does_not_replace_a_known_frame :: proc(t: ^testing.T) {
 	before := m.windows[1].frame
 	mac.reconcile_window_model(
 		&m,
-		mac.Window {
-			id = 1,
-			pid = m.windows[1].pid,
-			frame = {},
-			title = "temporary failure",
-		},
+		mac.Window{id = 1, pid = m.windows[1].pid, frame = {}, title = "temporary failure"},
 	)
 	testing.expect_value(t, m.windows[1].frame, before)
 }
 
-frame_read_probe :: proc(
-	element: mac.Ref,
-	name: string,
-	kind: u32,
-	output: rawptr,
-) -> bool {
+frame_read_probe :: proc(element: mac.Ref, name: string, kind: u32, output: rawptr) -> bool {
 	if uintptr(element) == uintptr(kind) {
 		return false
 	}
@@ -262,7 +228,7 @@ partial_native_frame_reads_are_explicitly_invalid :: proc(t: ^testing.T) {
 		mac.window_frame(nil, frame_read_probe).? or_else mac.Rect{},
 		mac.Rect{10, 20, 800, 600},
 	)
-	for kind in 1 ..= 2 { testing.expect(t, mac.window_frame(rawptr(uintptr(kind)), frame_read_probe) == nil) }
+	for kind in 1 ..= 2 {testing.expect(t, mac.window_frame(rawptr(uintptr(kind)), frame_read_probe) == nil)}
 	m: mac.Manager; r: Recorder; fixture(&m, &r)
 	defer mac.manager_destroy(&m); defer delete(r.actions)
 	m.windows[1].frame = {10, 20, 800, 600}
@@ -279,9 +245,7 @@ partial_native_frame_reads_are_explicitly_invalid :: proc(t: ^testing.T) {
 }
 
 @(test)
-callback_scratch_reuses_storage_without_invalidating_nested_callbacks :: proc(
-	t: ^testing.T,
-) {
+callback_scratch_reuses_storage_without_invalidating_nested_callbacks :: proc(t: ^testing.T) {
 	track: mem.Tracking_Allocator
 	mem.tracking_allocator_init(&track, context.allocator)
 	defer mem.tracking_allocator_destroy(&track)
@@ -316,7 +280,7 @@ unchanged_observations_reuse_owned_maps_and_strings :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder; fixture(&state.manager, &r)
 	mac.observe_changes(&state); mac.observe_changes(&state)
 	before := track.total_allocation_count
-	for _ in 0 ..< 1000 { mac.observe_changes(&state) }
+	for _ in 0 ..< 1000 {mac.observe_changes(&state)}
 	testing.expect_value(t, track.total_allocation_count, before)
 	mac.remove_window(&state.manager, 1)
 	mac.observe_changes(&state); mac.observe_changes(&state)
@@ -338,20 +302,14 @@ appearance_accepts_observed_zero_sublevel :: proc(t: ^testing.T) {
 }
 
 @(test)
-sublevel_reply_requires_a_complete_successful_matching_message :: proc(
-	t: ^testing.T,
-) {
+sublevel_reply_requires_a_complete_successful_matching_message :: proc(t: ^testing.T) {
 	reply := mac.Sublevel_Message {
 		size  = 40,
 		id    = 0x7747,
 		ndr   = {0, 0, 0, 0, 1, 0, 0, 0},
 		value = -20,
 	}
-	testing.expect_value(
-		t,
-		mac.decode_sublevel_reply(&reply, 0x76e3).? or_else 999,
-		i32(-20),
-	)
+	testing.expect_value(t, mac.decode_sublevel_reply(&reply, 0x76e3).? or_else 999, i32(-20))
 	reply.value = 0
 	testing.expect(t, mac.decode_sublevel_reply(&reply, 0x76e3) != nil)
 	reply.size = 36
@@ -367,23 +325,20 @@ sublevel_reply_requires_a_complete_successful_matching_message :: proc(
 }
 
 @(test)
-readback_symbol_lookup_respects_loaded_image_table_bounds :: proc(
-	t: ^testing.T,
-) {
+readback_symbol_lookup_respects_loaded_image_table_bounds :: proc(t: ^testing.T) {
 	Image :: struct {
-		header: mac.Readback_Header,
+		header:         mac.Readback_Header,
 		text, linkedit: mac.Readback_Segment,
-		table: mac.Readback_Symtab,
-		symbol: mac.Readback_Symbol,
-		names: [32]u8,
+		table:          mac.Readback_Symtab,
+		symbol:         mac.Readback_Symbol,
+		names:          [32]u8,
 	}
 	image: Image
 	base := u64(uintptr(&image))
 	image.header = {
 		magic         = 0xfeedfacf,
 		commands      = 3,
-		commands_size = 2 *
-			size_of(mac.Readback_Segment) + size_of(mac.Readback_Symtab),
+		commands_size = 2 * size_of(mac.Readback_Segment) + size_of(mac.Readback_Symtab),
 	}
 	image.text = {
 		kind    = 0x19,
@@ -397,8 +352,8 @@ readback_symbol_lookup_respects_loaded_image_table_bounds :: proc(
 		address   = base,
 		file_size = size_of(Image),
 	}
-	for ch, index in "__TEXT" { image.text.name[index] = u8(ch) }
-	for ch, index in "__LINKEDIT" { image.linkedit.name[index] = u8(ch) }
+	for ch, index in "__TEXT" {image.text.name[index] = u8(ch)}
+	for ch, index in "__LINKEDIT" {image.linkedit.name[index] = u8(ch)}
 	for ch, index in "_CGSGetConnectionPortById" {
 		image.names[index] = u8(ch)
 	}
@@ -415,11 +370,7 @@ readback_symbol_lookup_respects_loaded_image_table_bounds :: proc(
 		value = base + 4,
 	}
 	name := "_CGSGetConnectionPortById"
-	testing.expect_value(
-		t,
-		mac.readback_image_symbol(&image, 0, name),
-		rawptr(uintptr(base + 4)),
-	)
+	testing.expect_value(t, mac.readback_image_symbol(&image, 0, name), rawptr(uintptr(base + 4)))
 	testing.expect(t, mac.readback_image_symbol(&image, 0, "_missing") == nil)
 	image.symbol.name = len(image.names)
 	testing.expect(t, mac.readback_image_symbol(&image, 0, name) == nil)

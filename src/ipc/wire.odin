@@ -54,4 +54,3 @@ decode_message :: proc(data: []u8) -> (args: [dynamic]string, ok: bool) {
 	}
 	return args, true
 }
-

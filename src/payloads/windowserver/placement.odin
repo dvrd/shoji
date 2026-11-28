@@ -4,10 +4,12 @@ package windowserver_payload
 // the ordering callback, on its serialized server thread and with that
 // callback's connection context.
 // Never call these from the independent IPC/control thread.
-import "base:intrinsics"
 import gate "../../windowserver/gate"
+import "base:intrinsics"
 
-Placement_Rect :: struct {x, y, w, h: f64}
+Placement_Rect :: struct {
+	x, y, w, h: f64,
+}
 Placement_Lookup :: proc "c" (wid: u32) -> rawptr
 Placement_Bounds :: proc "c" (window: rawptr) -> Placement_Rect
 Placement_Move :: proc "c" (connection, window, options: rawptr, dx, dy: f64)
@@ -37,7 +39,11 @@ verify_placement_helpers :: proc(slide: u64) -> bool {
 	helpers := gate_target.placement_helpers
 	for helper in helpers {
 		words := ([^]u32)(uintptr(helper.unslid + slide))
-		for word in 0 ..< 4 {if words[word] != helper.signature[word] {return false}}
+		for word in 0 ..< 4 {
+			if words[word] != helper.signature[word] {
+				return false
+			}
+		}
 	}
 	// Odin's indirect calls emit BLR and require raw addresses. Sign only
 	// pointers handed to native C code which authenticates them with BLRAA.
@@ -55,13 +61,30 @@ finish_placement :: proc "contextless" (status: i32, actual: u64) {
 
 apply_server_placement :: proc "contextless" (connection: rawptr, wid: u32) {
 	window := placement_lookup(wid)
-	if window == nil || connection == nil {finish_placement(8, 0); return}
+	if window == nil || connection == nil {
+		finish_placement(8, 0); return
+	}
 	before := placement_bounds(window)
-	if !(before.w > 0 && before.h > 0) {finish_placement(8, 0); return}
-	placement_move(connection, window, nil, f64(placement_x) - before.x, f64(placement_y) - before.y)
+	if !(before.w > 0 && before.h > 0) {
+		finish_placement(8, 0); return
+	}
+	placement_move(
+		connection,
+		window,
+		nil,
+		f64(placement_x) - before.x,
+		f64(placement_y) - before.y,
+	)
 	after := placement_bounds(window)
-	if !(after.x >= -1_000_000 && after.x <= 1_000_000 && after.y >= -1_000_000 && after.y <= 1_000_000) {finish_placement(10, 0); return}
+	if !(after.x >= -1_000_000 &&
+		   after.x <= 1_000_000 &&
+		   after.y >= -1_000_000 &&
+		   after.y <= 1_000_000) {
+		finish_placement(10, 0); return
+	}
 	status := i32(10)
-	if after.x == f64(placement_x) && after.y == f64(placement_y) {status = 0}
+	if after.x == f64(placement_x) && after.y == f64(placement_y) {
+		status = 0
+	}
 	finish_placement(status, gate.placement_pack(i32(after.x), i32(after.y)))
 }

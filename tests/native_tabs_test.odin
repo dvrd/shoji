@@ -1,8 +1,8 @@
 package tests
 
 import mac "../src"
-import "core:testing"
 import layout "../src/layout"
+import "core:testing"
 
 Tab_Probe :: struct {
 	observations: map[u32]mac.Window_Observation,
@@ -12,9 +12,9 @@ tab_probe :: proc(user: rawptr, state: ^mac.State, window: ^mac.Window) -> mac.W
 }
 @(test)
 ordered_out_tab_is_untiled_invisible_and_not_draggable :: proc(t: ^testing.T) {
-	m: mac.Manager;rec: Recorder;fixture(&m, &rec)
-	defer mac.manager_destroy(&m);defer delete(rec.actions)
-	w := m.windows[1];w.ordered_in = false;w.manage_override = true
+	m: mac.Manager; rec: Recorder; fixture(&m, &rec)
+	defer mac.manager_destroy(&m); defer delete(rec.actions)
+	w := m.windows[1]; w.ordered_in = false; w.manage_override = true
 	testing.expect(t, !mac.managed(w))
 	testing.expect(t, !mac.window_json(&m, w).is_visible)
 	testing.expect_value(t, mac.mouse_begin(&m, 1, .Move, {0, 0}).window, u32(0))
@@ -27,8 +27,8 @@ ordered_out_tab_is_untiled_invisible_and_not_draggable :: proc(t: ^testing.T) {
 }
 @(test)
 tab_switch_frees_full_stack_before_inserting_active_tab :: proc(t: ^testing.T) {
-	m: mac.Manager;rec: Recorder;fixture(&m, &rec)
-	defer mac.manager_destroy(&m);defer delete(rec.actions)
+	m: mac.Manager; rec: Recorder; fixture(&m, &rec)
+	defer mac.manager_destroy(&m); defer delete(rec.actions)
 	testing.expect(t, !mac.execute(&m, []string{"config", "layout", "stack"}).failed)
 	for id in u32(3) ..= 32 {
 		mac.add_window(
@@ -55,7 +55,7 @@ tab_switch_frees_full_stack_before_inserting_active_tab :: proc(t: ^testing.T) {
 			ordered_in = false,
 		},
 	)
-	m.windows[1].ordered_in = false;incoming.ordered_in = true
+	m.windows[1].ordered_in = false; incoming.ordered_in = true
 	testing.expect_value(t, mac.reconcile_window_memberships(&m), "")
 	view := &mac.space_by_id(&m, 100).view
 	testing.expect_value(t, view.root.count, 32)
@@ -63,9 +63,9 @@ tab_switch_frees_full_stack_before_inserting_active_tab :: proc(t: ^testing.T) {
 }
 @(test)
 unchanged_tab_reconciliation_preserves_bsp_nodes_and_ratios :: proc(t: ^testing.T) {
-	m: mac.Manager;rec: Recorder;fixture(&m, &rec)
-	defer mac.manager_destroy(&m);defer delete(rec.actions)
-	root := mac.space_by_id(&m, 100).view.root;root.ratio = 0.72
+	m: mac.Manager; rec: Recorder; fixture(&m, &rec)
+	defer mac.manager_destroy(&m); defer delete(rec.actions)
+	root := mac.space_by_id(&m, 100).view.root; root.ratio = 0.72
 	left, right := root.left, root.right
 	for _ in 0 ..< 3 {testing.expect_value(t, mac.reconcile_window_memberships(&m), "")}
 	testing.expect(
@@ -76,18 +76,18 @@ unchanged_tab_reconciliation_preserves_bsp_nodes_and_ratios :: proc(t: ^testing.
 }
 @(test)
 inactive_tabs_missing_from_ax_list_retain_identity_and_rule_state :: proc(t: ^testing.T) {
-	state: mac.State;rec: Recorder;fixture(&state.manager, &rec)
-	defer mac.manager_destroy(&state.manager);defer delete(rec.actions)
-	state.windows = make(map[u32]mac.Ref);defer delete(state.windows)
-	state.windows[1] = rawptr(uintptr(1));state.windows[2] = rawptr(uintptr(2))
+	state: mac.State; rec: Recorder; fixture(&state.manager, &rec)
+	defer mac.manager_destroy(&state.manager); defer delete(rec.actions)
+	state.windows = make(map[u32]mac.Ref); defer delete(state.windows)
+	state.windows[1] = rawptr(uintptr(1)); state.windows[2] = rawptr(uintptr(2))
 	probe := Tab_Probe {
 		observations = make(map[u32]mac.Window_Observation),
 	}
 	defer delete(probe.observations)
 	state.window_probe = {tab_probe, &probe}
-	seen := make(map[u32]bool);defer delete(seen)
-	apps := make(map[i32]bool);defer delete(apps)
-	w := state.manager.windows[1];apps[w.pid] = true
+	seen := make(map[u32]bool); defer delete(seen)
+	apps := make(map[i32]bool); defer delete(apps)
+	w := state.manager.windows[1]; apps[w.pid] = true
 	probe.observations[1] = {
 		presence   = .Present,
 		ordered_in = false,
@@ -95,7 +95,7 @@ inactive_tabs_missing_from_ax_list_retain_identity_and_rule_state :: proc(t: ^te
 	probe.observations[2] = {
 		presence = .Missing,
 	}
-	w.rules_pending = true;w.grabbed = true
+	w.rules_pending = true; w.grabbed = true
 	mac.retain_unlisted_windows(&state, &seen, apps)
 	testing.expect(t, seen[1] && !seen[2])
 	testing.expect(t, state.manager.windows[1] == w && w.rules_pending && w.grabbed)
@@ -122,10 +122,10 @@ inactive_tabs_missing_from_ax_list_retain_identity_and_rule_state :: proc(t: ^te
 }
 @(test)
 scratchpad_recovery_does_not_order_in_inactive_native_tabs :: proc(t: ^testing.T) {
-	m: mac.Manager;rec: Recorder;fixture(&m, &rec)
-	defer mac.manager_destroy(&m);defer delete(rec.actions)
+	m: mac.Manager; rec: Recorder; fixture(&m, &rec)
+	defer mac.manager_destroy(&m); defer delete(rec.actions)
 	testing.expect_value(t, mac.scratchpad_assign(&m, m.windows[1], "term"), "")
-	m.windows[1].ordered_in = false;m.windows[1].scratchpad_hidden = true
+	m.windows[1].ordered_in = false; m.windows[1].scratchpad_hidden = true
 	m.windows[2].ordered_in = false
 	clear(&rec.actions)
 	testing.expect_value(t, mac.scratchpad_recover(&m), "")
@@ -137,9 +137,9 @@ scratchpad_recovery_does_not_order_in_inactive_native_tabs :: proc(t: ^testing.T
 @(test)
 tab_reference_rebinds_without_duplicate_retains :: proc(t: ^testing.T) {
 	state: mac.State
-	state.windows = make(map[u32]mac.Ref);defer delete(state.windows)
-	old := mac.cf_string("old AX reference");defer mac.CFRelease(old)
-	current := mac.cf_string("new AX reference");defer mac.CFRelease(current)
+	state.windows = make(map[u32]mac.Ref); defer delete(state.windows)
+	old := mac.cf_string("old AX reference"); defer mac.CFRelease(old)
+	current := mac.cf_string("new AX reference"); defer mac.CFRelease(current)
 	mac.window_reference_update(&state, 1, old, nil)
 	testing.expect(t, state.windows[1] == old)
 	mac.window_reference_update(&state, 1, old, nil)
@@ -150,21 +150,21 @@ tab_reference_rebinds_without_duplicate_retains :: proc(t: ^testing.T) {
 }
 @(test)
 read_only_tab_retention_does_not_mutate_tiling_or_emit_commands :: proc(t: ^testing.T) {
-	state: mac.State;rec: Recorder;fixture(&state.manager, &rec)
-	defer mac.manager_destroy(&state.manager);defer delete(rec.actions)
+	state: mac.State; rec: Recorder; fixture(&state.manager, &rec)
+	defer mac.manager_destroy(&state.manager); defer delete(rec.actions)
 	state.read_only = true
-	state.windows = make(map[u32]mac.Ref);defer delete(state.windows)
+	state.windows = make(map[u32]mac.Ref); defer delete(state.windows)
 	state.windows[1] = rawptr(uintptr(1))
 	probe := Tab_Probe {
 		observations = make(map[u32]mac.Window_Observation),
-	};defer delete(probe.observations)
+	}; defer delete(probe.observations)
 	state.window_probe = {tab_probe, &probe}
 	probe.observations[1] = {
 		presence   = .Present,
 		ordered_in = false,
 	}
-	seen := make(map[u32]bool);defer delete(seen)
-	apps := make(map[i32]bool);defer delete(apps);apps[42] = true
+	seen := make(map[u32]bool); defer delete(seen)
+	apps := make(map[i32]bool); defer delete(apps); apps[42] = true
 	root := mac.space_by_id(&state.manager, 100).view.root
 	mac.retain_unlisted_windows(&state, &seen, apps)
 	testing.expect(t, seen[1] && layout.find(root, 1) != nil)
@@ -172,8 +172,8 @@ read_only_tab_retention_does_not_mutate_tiling_or_emit_commands :: proc(t: ^test
 }
 @(test)
 flush_never_resizes_an_ordered_out_tab_before_reconciliation :: proc(t: ^testing.T) {
-	m: mac.Manager;rec: Recorder;fixture(&m, &rec)
-	defer mac.manager_destroy(&m);defer delete(rec.actions)
+	m: mac.Manager; rec: Recorder; fixture(&m, &rec)
+	defer mac.manager_destroy(&m); defer delete(rec.actions)
 	m.windows[1].ordered_in = false
 	testing.expect_value(t, mac.flush(&m, mac.space_by_id(&m, 100)), "")
 	for action in rec.actions {testing.expect(t, action.window != 1)}

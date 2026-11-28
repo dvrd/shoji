@@ -18,14 +18,14 @@ Event_Recorder :: struct {
 	events: [dynamic]string,
 }
 record_event :: proc(user: rawptr, event: mac.Event) {
-	r := (^Event_Recorder)(user);append(&r.events, event.name)
+	r := (^Event_Recorder)(user); append(&r.events, event.name)
 }
 
 @(test)
 mission_control_suspends_layout_until_exit :: proc(t: ^testing.T) {
-	state: mac.State;recorder: Recorder
+	state: mac.State; recorder: Recorder
 	fixture(&state.manager, &recorder)
-	defer mac.manager_destroy(&state.manager);defer delete(recorder.actions)
+	defer mac.manager_destroy(&state.manager); defer delete(recorder.actions)
 	mac.workspace_record(&state, "AXExposeShowAllWindows")
 	mac.workspace_tick(&state, detect_dock = false)
 	testing.expect(t, state.manager.suspended)
@@ -60,11 +60,10 @@ workspace_notifications_coalesce_and_request_refresh :: proc(t: ^testing.T) {
 
 @(test)
 application_visibility_signals_follow_snapshot_transitions :: proc(t: ^testing.T) {
-	state: mac.State;recorder: Recorder;events: Event_Recorder
+	state: mac.State; recorder: Recorder; events: Event_Recorder
 	fixture(&state.manager, &recorder)
-	defer mac.manager_destroy(
-		&state.manager,
-	);defer delete(recorder.actions);defer delete(events.events)
+	defer mac.manager_destroy(&state.manager); defer delete(recorder.actions)
+	defer delete(events.events)
 	state.applications = make(map[i32]mac.Application)
 	defer delete(state.applications)
 	state.applications[42] = mac.Application {
@@ -116,7 +115,9 @@ wake_releases_stale_trackpad_subscription_and_scroll_drag :: proc(t: ^testing.T)
 	testing.expect(t, state.manager.mouse.three_finger_horizontal)
 }
 
-Touch_Wake_Recorder :: struct { calls, failures: int }
+Touch_Wake_Recorder :: struct {
+	calls, failures: int,
+}
 touch_wake_start :: proc(state: ^mac.State) -> bool {
 	r := (^Touch_Wake_Recorder)(state.event_user)
 	r.calls += 1
@@ -130,7 +131,9 @@ touch_wake_start :: proc(state: ^mac.State) -> bool {
 
 @(test)
 wake_retries_trackpad_start_until_device_returns_without_busy_loop :: proc(t: ^testing.T) {
-	state: mac.State; r := Touch_Wake_Recorder{failures = 2}
+	state: mac.State; r := Touch_Wake_Recorder {
+		failures = 2,
+	}
 	state.event_user = &r
 	state.manager.mouse.three_finger_horizontal = true
 	now := time.now()
@@ -151,13 +154,19 @@ wake_retries_trackpad_start_until_device_returns_without_busy_loop :: proc(t: ^t
 
 @(test)
 wake_trackpad_retries_are_bounded_and_disabled_gestures_cancel_them :: proc(t: ^testing.T) {
-	state: mac.State; r := Touch_Wake_Recorder{failures = 100}
+	state: mac.State; r := Touch_Wake_Recorder {
+		failures = 100,
+	}
 	state.event_user = &r
 	state.manager.mouse.stack_swipe = true
 	now := time.now()
 	mac.stack_touch_wake(&state, now)
 	for i in 1 ..= 12 {
-		mac.stack_touch_tick(&state, time.time_add(now, time.Duration(i) * time.Second), touch_wake_start)
+		mac.stack_touch_tick(
+			&state,
+			time.time_add(now, time.Duration(i) * time.Second),
+			touch_wake_start,
+		)
 	}
 	testing.expect_value(t, r.calls, 10)
 	mac.stack_touch_wake(&state, now)
@@ -202,7 +211,10 @@ wake_discards_interrupted_pointer_actions_and_releases_window_grab :: proc(t: ^t
 	testing.expect_value(t, state.manager.native_resize_window, u32(0))
 	testing.expect_value(t, state.mouse.drag.window, u32(0))
 	testing.expect_value(t, state.mouse.buttons, u8(0))
-	testing.expect(t, !state.mouse.pending && !state.mouse.scroll.owned && !state.mouse.scroll_tracking)
+	testing.expect(
+		t,
+		!state.mouse.pending && !state.mouse.scroll.owned && !state.mouse.scroll_tracking,
+	)
 	testing.expect_value(t, state.mouse.scroll_delta, f64(0))
 	testing.expect_value(t, state.mouse.space_direction, 0)
 	testing.expect_value(t, state.mouse.tab_pending, u32(0))

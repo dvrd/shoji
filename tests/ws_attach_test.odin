@@ -1,12 +1,12 @@
 package tests
 
 import mac "../src"
-import gate "../src/windowserver/gate"
-import "core:strings"
-import "core:testing"
 import health "../src/health"
 import service "../src/service"
 import attach "../src/windowserver/attach"
+import gate "../src/windowserver/gate"
+import "core:strings"
+import "core:testing"
 
 @(private = "file")
 status_bytes :: proc(status: gate.Tgate_Status) -> []u8 {
@@ -109,7 +109,10 @@ windowserver_gate_setting_requires_the_daemon :: proc(t: ^testing.T) {
 @(test)
 service_status_shows_gate_failure_cause :: proc(t: ^testing.T) {
 	b := strings.builder_make(context.temp_allocator)
-	h := health.Health_JSON{gate = "failed", gate_cause = "payload not installed"}
+	h := health.Health_JSON {
+		gate       = "failed",
+		gate_cause = "payload not installed",
+	}
 	service.status_render_health(&b, {color = false, home = "/Users/u"}, h)
 	text := strings.to_string(b)
 	testing.expect(t, strings.contains(text, "● failed"))

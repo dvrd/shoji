@@ -10,28 +10,12 @@ foreign scroll_test_cg {
 }
 
 @(test)
-scroll_gesture_owns_only_modified_horizontal_input_and_its_momentum :: proc(
-	t: ^testing.T,
-) {
+scroll_gesture_owns_only_modified_horizontal_input_and_its_momentum :: proc(t: ^testing.T) {
 	g: mac.Scroll_Gesture
 	modifier := u64(1 << 23)
-	owned, _ := mac.scroll_gesture_route(
-		&g,
-		{x = 20, phase = 1},
-		100,
-		modifier,
-		true,
-		0,
-	)
+	owned, _ := mac.scroll_gesture_route(&g, {x = 20, phase = 1}, 100, modifier, true, 0)
 	testing.expect(t, !owned)
-	owned, _ = mac.scroll_gesture_route(
-		&g,
-		{x = 20, momentum = 1},
-		100,
-		modifier,
-		true,
-		0.1,
-	)
+	owned, _ = mac.scroll_gesture_route(&g, {x = 20, momentum = 1}, 100, modifier, true, 0.1)
 	testing.expect(t, !owned)
 	owned, _ = mac.scroll_gesture_route(
 		&g,
@@ -52,42 +36,14 @@ scroll_gesture_owns_only_modified_horizontal_input_and_its_momentum :: proc(
 		0.3,
 	)
 	testing.expect(t, owned); testing.expect_value(t, delta, f64(25))
-	owned, _ = mac.scroll_gesture_route(
-		&g,
-		{phase = 4},
-		100,
-		modifier,
-		true,
-		0.4,
-	)
+	owned, _ = mac.scroll_gesture_route(&g, {phase = 4}, 100, modifier, true, 0.4)
 	testing.expect(t, owned)
-	owned, delta = mac.scroll_gesture_route(
-		&g,
-		{x = -10, momentum = 1},
-		200,
-		modifier,
-		true,
-		0.5,
-	)
+	owned, delta = mac.scroll_gesture_route(&g, {x = -10, momentum = 1}, 200, modifier, true, 0.5)
 	testing.expect(t, owned); testing.expect_value(t, delta, f64(10))
 	testing.expect_value(t, g.space, u64(100))
-	owned, _ = mac.scroll_gesture_route(
-		&g,
-		{momentum = 3},
-		200,
-		modifier,
-		true,
-		0.6,
-	)
+	owned, _ = mac.scroll_gesture_route(&g, {momentum = 3}, 200, modifier, true, 0.6)
 	testing.expect(t, owned); testing.expect(t, !g.owned)
-	owned, _ = mac.scroll_gesture_route(
-		&g,
-		{x = 10, momentum = 2},
-		200,
-		modifier,
-		true,
-		0.7,
-	)
+	owned, _ = mac.scroll_gesture_route(&g, {x = 10, momentum = 2}, 200, modifier, true, 0.7)
 	testing.expect(t, !owned)
 }
 
@@ -114,30 +70,17 @@ native_scroll_callback_routes_and_coalesces_pixels_without_app_scroll_capture ::
 	CGEventSetFlags(event, 0)
 	testing.expect_value(t, mac.mouse_callback(nil, 22, event, &state), event)
 	CGEventSetFlags(event, state.manager.mouse.modifier)
-	testing.expect_value(
-		t,
-		mac.mouse_callback(nil, 22, event, &state),
-		mac.Ref(nil),
-	)
+	testing.expect_value(t, mac.mouse_callback(nil, 22, event, &state), mac.Ref(nil))
 	testing.expect_value(t, state.mouse.scroll_delta, f64(40) * 1280 / 1200)
 	CGEventSetIntegerValueField(event, 99, 2)
 	CGEventSetIntegerValueField(event, 97, -10)
-	testing.expect_value(
-		t,
-		mac.mouse_callback(nil, 22, event, &state),
-		mac.Ref(nil),
-	)
-	testing.expect(
-		t,
-		state.mouse.scroll_delta > 53.33 && state.mouse.scroll_delta < 53.34,
-	)
+	testing.expect_value(t, mac.mouse_callback(nil, 22, event, &state), mac.Ref(nil))
+	testing.expect(t, state.mouse.scroll_delta > 53.33 && state.mouse.scroll_delta < 53.34)
 	testing.expect_value(t, state.mouse.scroll.space, u64(100))
 }
 
 @(test)
-immediate_scroll_interrupt_restores_proxy_and_drops_stale_animation_target :: proc(
-	t: ^testing.T,
-) {
+immediate_scroll_interrupt_restores_proxy_and_drops_stale_animation_target :: proc(t: ^testing.T) {
 	state: mac.State; r: Animation_Recorder
 	mac.manager_init(&state.manager)
 	mac.add_window(&state.manager, mac.Window{id = 1, pid = 42})
@@ -181,22 +124,8 @@ scroll_gesture_cancellation_disable_and_new_application_sequence_release_ownersh
 ) {
 	g: mac.Scroll_Gesture
 	modifier := u64(1 << 23)
-	mac.scroll_gesture_route(
-		&g,
-		{x = 20, modifiers = modifier, phase = 1},
-		100,
-		modifier,
-		true,
-		0,
-	)
-	owned, _ := mac.scroll_gesture_route(
-		&g,
-		{phase = 8},
-		100,
-		modifier,
-		true,
-		0.1,
-	)
+	mac.scroll_gesture_route(&g, {x = 20, modifiers = modifier, phase = 1}, 100, modifier, true, 0)
+	owned, _ := mac.scroll_gesture_route(&g, {phase = 8}, 100, modifier, true, 0.1)
 	testing.expect(t, owned); testing.expect(t, !g.owned)
 	mac.scroll_gesture_route(
 		&g,
@@ -206,14 +135,7 @@ scroll_gesture_cancellation_disable_and_new_application_sequence_release_ownersh
 		true,
 		0.2,
 	)
-	owned, _ = mac.scroll_gesture_route(
-		&g,
-		{x = 20, phase = 1},
-		100,
-		modifier,
-		true,
-		0.3,
-	)
+	owned, _ = mac.scroll_gesture_route(&g, {x = 20, phase = 1}, 100, modifier, true, 0.3)
 	testing.expect(t, !owned)
 	mac.scroll_gesture_route(
 		&g,
@@ -223,14 +145,7 @@ scroll_gesture_cancellation_disable_and_new_application_sequence_release_ownersh
 		true,
 		0.4,
 	)
-	owned, _ = mac.scroll_gesture_route(
-		&g,
-		{x = 20, momentum = 1},
-		100,
-		modifier,
-		false,
-		0.5,
-	)
+	owned, _ = mac.scroll_gesture_route(&g, {x = 20, momentum = 1}, 100, modifier, false, 0.5)
 	testing.expect(t, !owned); testing.expect(t, !g.owned)
 }
 

@@ -1,8 +1,8 @@
 package tests
 
-import "core:testing"
 import shoji "../src"
 import e "../src"
+import "core:testing"
 
 @(private = "file")
 put :: proc(data: []u8, offset: int, value: $T) {
@@ -62,15 +62,23 @@ ws_clients_report_requires_trust_before_listing :: proc(t: ^testing.T) {
 	testing.expect_value(t, r.entries, 2)
 	untrusted := shoji.ws_clients_evaluate(listed, 501, 0o100644, 82, 0, 0o040755, self[:])
 	testing.expect(t, !untrusted.trusted && !untrusted.listed) // payload would ignore it
-	other := shoji.ws_clients_evaluate("0123456789abcdef0123456789abcdef01234567", 0, 0o100644, 40, 0, 0o040755, self[:])
+	other := shoji.ws_clients_evaluate(
+		"0123456789abcdef0123456789abcdef01234567",
+		0,
+		0o100644,
+		40,
+		0,
+		0o040755,
+		self[:],
+	)
 	testing.expect(t, other.trusted && !other.listed)
 }
 
 @(test)
 ws_dump_reports_calls_only_when_serving :: proc(t: ^testing.T) {
 	g: Fake_Gate
-	fake_push(&g, 0)          // hello
-	fake_push(&g, 0, 1234)    // dump
+	fake_push(&g, 0) // hello
+	fake_push(&g, 0, 1234) // dump
 	a := fake_adapter(&g)
 	calls, ok := shoji.ws_dump(&a)
 	testing.expect(t, ok)

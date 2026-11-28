@@ -1,12 +1,12 @@
 package tests
 
 import mac "../src"
+import layout "../src/layout"
 import "core:fmt"
 import "core:strings"
 import "core:sys/posix"
-import "core:time"
 import "core:testing"
-import layout "../src/layout"
+import "core:time"
 
 @(private = "file")
 snapshot_fixture :: proc(m: ^mac.Manager, r: ^Recorder) {
@@ -47,7 +47,9 @@ layout_snapshot_restores_tabbed_columns_after_restart :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(strip(&m)), 4)
 	mac.layout_snapshot_restore(&m, data)
 	columns := strip(&m)
-	if !testing.expect_value(t, len(columns), 3) {return}
+	if !testing.expect_value(t, len(columns), 3) {
+		return
+	}
 	testing.expect_value(t, columns[0][0], 1)
 	testing.expect_value(t, len(columns[1]), 2)
 	testing.expect_value(t, columns[1][0], 2); testing.expect_value(t, columns[1][1], 3)

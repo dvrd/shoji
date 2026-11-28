@@ -1,7 +1,7 @@
 package tests
 
-import dock "../src/dock"
 import mac "../src"
+import dock "../src/dock"
 import "core:fmt"
 import "core:os"
 import "core:strings"
@@ -16,10 +16,10 @@ Recovery_Recorder :: struct {
 }
 recovery_owner :: proc(user: rawptr, window: u32) -> (i32, bool) {
 	rec := (^Recovery_Recorder)(user)
-	owner, ok := rec.owners[window];return owner, ok
+	owner, ok := rec.owners[window]; return owner, ok
 }
 recovery_restore :: proc(user: rawptr, entry: dock.Entry, proxy_valid: bool) -> bool {
-	rec := (^Recovery_Recorder)(user);rec.restores += 1;rec.proxy_valid = proxy_valid
+	rec := (^Recovery_Recorder)(user); rec.restores += 1; rec.proxy_valid = proxy_valid
 	return !rec.fail
 }
 @(test)
@@ -49,7 +49,7 @@ animation_recovery_retains_failed_restores :: proc(t: ^testing.T) {
 		owners = make(map[u32]i32),
 		fail   = true,
 	}
-	defer delete(rec.owners);rec.owners[1] = 10
+	defer delete(rec.owners); rec.owners[1] = 10
 	backend := dock.Backend{recovery_owner, recovery_restore, &rec}
 	testing.expect_value(t, dock.restore({1, 2, 10, 20}, backend, false), dock.Result.Retry)
 	rec.fail = false
@@ -112,9 +112,9 @@ animation_journal_rejects_symlink :: proc(t: ^testing.T) {
 }
 @(test)
 animation_shutdown_releases_proxy_after_failed_restore :: proc(t: ^testing.T) {
-	state: mac.State;recorder: Recorder;animation: Animation_Recorder
+	state: mac.State; recorder: Recorder; animation: Animation_Recorder
 	fixture(&state.manager, &recorder)
-	defer mac.manager_destroy(&state.manager);defer delete(recorder.actions)
+	defer mac.manager_destroy(&state.manager); defer delete(recorder.actions)
 	state.event_user = &animation
 	state.animation_backend = {
 		proxy_create,
