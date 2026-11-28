@@ -284,7 +284,9 @@ window_json :: proc(m: ^Manager, w: ^Window) -> Window_JSON {
 			? (w.opening.wait == .Space \
 					? "needs-more-room" \
 					: (w.opening.wait == .Backend ? "waiting-for-backend" : "preparing")) \
-			: (w.opening.phase == .Opening ? "opening" : "settled"),
+			: (w.opening.phase == .Opening \
+					? "opening" \
+					: (w.opening.phase == .Excluded ? "excluded" : "settled")),
 		resize_transitioning = w.resize_transitioning,
 		size_request_pending = w.size_feedback.pending,
 		width_adjusted       = w.size_feedback.width_valid,

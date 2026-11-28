@@ -846,7 +846,7 @@ refresh_windows :: proc(state: ^State) {
 		if app_quiet(state, w.pid) {
 			continue
 		}
-		observation := collect_window(state, app, element, id, w.pid, app.policy, app.hidden)
+		observation := collect_window(state, app, element, id, w.pid, app.policy, app.hidden, true)
 		if !(observation.frame_valid.? or_else false) {
 			// Gone or unreadable: the full refresh owns removal.
 			state.dirty = true

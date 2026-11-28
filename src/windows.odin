@@ -1212,6 +1212,18 @@ opening_observe :: proc(
 	} else {
 		w, _ = reconcile_window_model(&state.manager, value)
 	}
+	// Exclusion can describe a temporary state (hidden, minimized or native
+	// fullscreen) at discovery. Re-enter admission once the window is eligible
+	// in a tiled Space; stale opening state must not strand it outside the tree.
+	if state.opening_tracking && !state.read_only && w.opening.phase == .Excluded && managed(w) {
+		if s := space_by_id(&state.manager, w.space);
+		   s != nil && !s.fullscreen && s.view.layout != .Float {
+			w.opening = {
+				phase        = .Pending,
+				focus_origin = state.manager.focused,
+			}
+		}
+	}
 	if w.opening.phase == .Pending {
 		if state.opening_windows == nil {
 			state.opening_windows = make(map[u32]bool)
@@ -1554,6 +1566,7 @@ collect_window :: proc(
 	pid: i32,
 	policy: int,
 	hidden: bool,
+	announced: bool = false,
 ) -> Window {
 	result: Window
 	sid := window_space(state, id)
@@ -1584,9 +1597,18 @@ collect_window :: proc(
 		opacity               = 1,
 		layer                 = "normal",
 	}
-	// Roles are immutable for an existing window; avoid extra synchronous reads.
+	// Roles are stable once a window is admitted; avoid extra synchronous reads.
+	// A window can report a provisional subrole (AXDialog) while its app is
+	// still building it, so one excluded for its role is read again, but only
+	// when it announced a change itself: an idle dialog costs nothing.
 	if old := state.manager.windows[id];
-	   old == nil || old.pid != pid || old.role == "" || old.subrole == "" {
+	   old == nil ||
+	   old.pid != pid ||
+	   old.role == "" ||
+	   old.subrole == "" ||
+	   (announced &&
+			   old.opening.phase == .Excluded &&
+			   (old.role != "AXWindow" || old.subrole != "AXStandardWindow")) {
 		w.role = attribute_text(element, "AXRole")
 		w.subrole = attribute_text(element, "AXSubrole")
 	}
@@ -1636,11 +1658,13 @@ reconcile_window_model :: proc(m: ^Manager, value: Window) -> (^Window, bool) {
 			fmt.eprintf("shoji: window %d rule deferred: %s\n", w.id, w.rule_error)
 		}
 	} else {
-		if w.role == "" {
-			w.role = strings.clone(value.role)
+		// An excluded window takes a fresh role; see collect_window.
+		reread := w.opening.phase == .Excluded
+		if value.role != "" && w.role != value.role && (w.role == "" || reread) {
+			delete(w.role); w.role = strings.clone(value.role)
 		}
-		if w.subrole == "" {
-			w.subrole = strings.clone(value.subrole)
+		if value.subrole != "" && w.subrole != value.subrole && (w.subrole == "" || reread) {
+			delete(w.subrole); w.subrole = strings.clone(value.subrole)
 		}
 		if value.ordered_in != nil {
 			w.ordered_in = value.ordered_in
