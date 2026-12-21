@@ -1,7 +1,9 @@
 # WindowServer compositor pipeline
 
 Host 26B123 (static symbols, live hosting test) and the VM guest 26A434 (live
-`sample` of WindowServer while a window animated). Experiments ran from the
+`sample` of WindowServer while a window animated). A later live guest on this
+host is build 26B123, ProductVersion 27.2, `kern.bootargs` empty. That session
+is the section "Live guest 26B123" at the end. Experiments ran from the
 session scratchpad and are not kept in this repository.
 
 ## Who does what
@@ -222,7 +224,11 @@ instruction of that symbol.
 
 `Server::begin_skylight_update` (`0x18de0c054`) loads the display at `+0x58`
 and tail-calls vtable slot `+0x1c8`. `Server::finish_skylight_update`
-(`0x18de0c07c`) calls slot `+0x1d0` and returns whether the result is nonzero.
+(`0x18de0c07c`) calls slot `+0x1d0`. The ObjC BOOL from
+`finishExternalUpdate:` is 1 only when `finish_update` returns 0. A printed
+result of 0 means `finish_update` returned a nonzero value. On the 26B123
+guest the live finish slot is `+0x1d0`. Add slide `0xa5e0000` to the unslid
+addresses in this note for that boot.
 `Display::begin_skylight_update` (`0x18ddc5f00`) and
 `Display::finish_skylight_update` (`0x18ddc5f24`) do the same on `this`.
 `IOMFBServer::begin_skylight_update` (`0x18e05baa0`) may call
@@ -436,3 +442,315 @@ Each item is from this guest session.
   recorded. The other windows on display 1 were not in the update.
 - No capture shows the frame on the display. `screencapture -x` exited 1 with
   `could not create image from display`.
+
+## Live guest 26B123
+
+This section is a later boot than the pid-168 session above. The guest build
+is 26B123 (ProductVersion 27.2). `kern.bootargs` is empty. SIP was already
+off. WindowServer was already running as pid 169
+(`/System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer -daemon`).
+It was still pid 169 after the covering capture. loginwindow stayed pid 172.
+The shipped display entry stayed pid 1583. Nothing in this session stopped
+WindowServer, took `com.apple.windowserver.active`, or set a boot argument.
+
+The screen is display id 1. The display entry printed `display_id: 1` and
+`display_bounds: 0 0 2240 1260`. The pixel size of that rect at scale 2 is
+4480×2520.
+
+Owning the screen is still three jobs. The calls below are the ones this
+boot actually used for the capture that covers.
+
+### 1. Collect each window's context
+
+Call used: wire `30264` (`SetWindowLayerContext`), context id at byte `0x24`.
+The display entry was the lookup target for `com.apple.windowserver.active`
+for one ordinary test window. The app printed `app_context: 2701257973`.
+The display entry printed `wire_30264: 2701257973` and
+`hosted_context: 2701257973`. The three ids are the same value, and it is not
+zero. WindowServer's pid was 169 before that quote and 169 after it.
+
+### 2. Build one frame for that display
+
+The frame calls are `CARenderUpdateBegin2`, `CARenderUpdateAddContext2`, and
+`CARenderOGLRenderDisplayWithOptions`. The covering run did not call them.
+
+The frame that reached the display was the backing store of window 148. That
+window was a borderless white window, level 0, frame `0 0 2240 1260` points,
+owned by the probing process (pid 18666, euid 501). The white fill is the
+mark. It is the same size as the quoted display bounds.
+
+### 3. Present that frame
+
+`beginExternalUpdate:` and `finishExternalUpdate:` were not called.
+`present_calls none`.
+
+The calls that put window 148 on the display, while WindowServer stayed pid
+169, were:
+
+- `SLSSpaceCreate(cid, 1, NULL)` returned space id 22. Connection id was
+  300355. The third argument is the same NULL plist
+  `-[LUIUnmanagedSpace _setupSpace]` passes.
+- `SLSSpaceSetAbsoluteLevel(cid, 22, 400)` returned 0. Absolute level 400
+  stacks above the login shield space. That shield is an
+  `LUIUnmanagedSpace` at absolute level 300
+  (`kSLSSpaceAbsoluteLevelScreenLock`), space id 13, shown, and its visible
+  window is loginwindow window 142 (layer 2004, bounds `0 0 2240 1260`).
+- `SLSAddWindowsToSpaces` placed window 148 on space 22.
+- `SLSShowSpaces` showed space 22.
+
+After the show, the front window was window 148. loginwindow window 142 was
+behind it. `CGDisplayCreateImage` of the main display (MIG 30258,
+`_XHWCaptureDesktop`, which copies window backing stores) then returned:
+
+`cg_shot white 44240 black 0 gray 0 of 44240 4480x2520 center 255 255 255 255`
+
+That is 44240 white samples, 0 black, 0 gray, size 4480×2520, center
+255 255 255 255. The image is a solid white field. It covers the quoted
+display bounds. WindowServer's pid was 169 at the start of the run and 169
+after it. The display entry was 1583 before and after. loginwindow was 172
+before and after.
+
+`SLSHideSpaces` of space 22 ran after the capture. The login shield moved
+back toward the front of the window list. Space 22 was not destroyed.
+Spaces 1, 4, and 13 were not hidden.
+
+### Same boot, begin/finish, no cover
+
+On this same boot, `beginExternalUpdate:` and `finishExternalUpdate:` did run
+from a second `+[CAWindowServer server]`, once with finish flags 0 and once
+with finish flags 8. Each time the display head at `+0x68a8` became nonzero
+and `finishExternalUpdate:` printed 0. That printed 0 means `finish_update`
+returned nonzero. `CGDisplayCreateImage` stayed on the login shield. One of
+those shots was center 80 52 43, 4480×2520, and it did not cover. The capture
+reads the window list. A side `finish_update` / `swap_end` does not replace
+that list. The chain those calls do enter is
+`finishExternalUpdate:` → `finish_skylight_update` → `finish_update` (slot
+`+0x1d0`) → `swap_end` → `kern_SwapEnd` (`IOConnectCallStructMethod`,
+selector 5).
+
+### What still blocks a swap present
+
+The white capture does not clear this list. The pixels came from window 148
+on space 22.
+
+- The covering run did not call `beginExternalUpdate:` or
+  `finishExternalUpdate:`, so it has no result from either call.
+- When those two calls did run on this boot, the capture stayed the login
+  shield. `CGDisplayCreateImage` copies window backing stores.
+- A new Shoji-owned context is still not a display root.
+  `CA::WindowServer::Server::context_created` still requires flag `0x4000`
+  (`com.apple.QuartzCore.displayable-context`). The frame calls do not repeat
+  that check. The covering window did not go through `context_created`.
+- WindowServer pid 169 still holds the `com.apple.windowserver.active`
+  receive right. This session did not take it.
+
+The capture that covers the display bounds is the white window composite.
+It is not a `swap_end` present.
+
+A second run on this same boot put a `CALayerHost` in that kind of window
+and set `contextId` to `2701257973`, then showed a new space at absolute
+level 400 (space id 23). The front window was that probe's window. The
+capture was again `4480x2520`, center 255 255 255 255, every sampled pixel
+white. The hosted id did not contribute a visible pixel. The white is the
+window's own fill. WindowServer stayed pid 169. Space 23 was hidden after
+the capture and was not destroyed. `beginExternalUpdate:` and
+`finishExternalUpdate:` were not called.
+
+The display entry's own window is still window 51, owner pid 1583, bounds
+`900 468 472 292` points. A capture of that window alone shows the host
+chrome titled `shoji-host` and the host's blue fill. The guest mark is a
+green field with a black square, and that mark is not in the image. The
+quoted context is not currently drawn. In the desktop composite this window
+sits behind the login shield. WindowServer was still pid 169.
+
+### Live quote, then begin/finish on a covered display
+
+A later run on this same boot launched the shipped guest fixture against the
+still-running display entry, pid 1583. The fixture's lookup of
+`com.apple.windowserver.active` is redirected by the interpose library to
+`com.shoji.display`, which that entry already registered. The entry was not
+restarted, and the bootstrap receive right stayed with WindowServer pid 169.
+
+One of those connections printed:
+
+```
+app_context: 1763270117
+wire_30264: 1763270117
+hosted_context: 1763270117
+display_id: 1
+display_bounds: 0 0 2240 1260
+```
+
+The three ids are the same nonzero value. The probing process did not create
+it. `CARenderContextById` of that id returned null. WindowServer was pid 169
+before and after. The display entry stayed pid 1583. loginwindow stayed pid 172.
+
+Hosting that live id in a fullscreen white window with `CALayerHost`, on a
+new space at absolute level 400, put the guest mark on screen: a green
+window with a black square, at the fixture's own position, on a white field.
+The sampled capture was 4480×2520, center 255 255 255 255, 42211 white,
+1543 green, 270 black, out of 44240. The white field covers the display
+bounds. The mark does not. The white is the window fill. The green and the
+black are the hosted context. The earlier id `2701257973` was already dead
+and drew nothing. A live id does draw.
+
+`CARenderUpdateBegin2` for the display-object bounds `0 0 4480 2520` returned
+an update (`0x100135590` on that run). `-renderContext` was then sent to
+`+[CAContext localContext]`. That send faulted inside `objc_msgSend`, 20
+bytes into the function, before `NSApplication` existed and again after the
+window was up. The object's first word was readable (`0x1640001f7f0574d` on
+the early object). The update had no context added.
+`beginExternalUpdate:usingSoftwareRenderer:` was still called with that
+update and software renderer 0. `finishExternalUpdate:withFlags:debugInfo:`
+was called with flags 0 and debug info 0. The BOOL result was 0, which means
+`finish_update` returned nonzero. The capture after those two calls matched
+the capture before them: same white field, same green count, same black
+count, same center. The calls did not change the pixels
+`CGDisplayCreateImage` reads.
+
+Calling those two methods before the level-400 space was shown left the
+login shield up, and the later show did not raise the new space. Showing
+the space first still raises it. An empty external update does not replace
+the window composite either way.
+
+### A context was added, and the capture stayed the window
+
+`-[CAContext renderContext]` is three instructions. It loads the ivar
+`_impl` at offset 8, then the qword at `impl+0x80`, and returns that qword.
+Sending the selector goes through `objc_msgSend` and faults 20 bytes into
+that function, including when `setLayer:` has already run. Reading the two
+words directly does not. `setLayer:` itself returns.
+
+On a later connection in this same boot the three ids matched:
+
+```
+app_context: 306538165
+wire_30264: 306538165
+hosted_context: 306538165
+display_id: 1
+display_bounds: 0 0 2240 1260
+```
+
+The id is the fixture window's id. The probing process did not create it.
+WindowServer was pid 169 before and after. The display entry stayed pid 1583.
+loginwindow stayed pid 172.
+
+A borderless white window on a new space at absolute level 400 was shown
+before `+[CAWindowServer server]`. The capture then was 4480×2520, center
+255 255 255 255, 44240 white of 44240. `+[CAContext localContext]` was given
+a full-bounds red layer. `_impl` was `0x7884c74300`. The qword at `impl+0x80`
+was `0x7885350000`. `CARenderUpdateBegin2` returned update `0x7884d8c600`.
+`CARenderUpdateAddContext2` was called with `0x7885350000`.
+`beginExternalUpdate:usingSoftwareRenderer:` was called with that update and
+software renderer 0. `finishExternalUpdate:withFlags:debugInfo:` was called
+with flags 0 and debug info 0. The BOOL result was 0, so `finish_update`
+returned nonzero. The capture after those calls was 4480×2520, center
+255 255 255 255, 44239 white, 0 red, of 44240. The red layer is not in the
+image. The white field is the window fill. The calls did not change the
+pixels `CGDisplayCreateImage` reads.
+
+A repeat of that present, with a new quote `4207518061`, read the side
+display object before and after the two calls. Mode stayed
+`1680078002761180`. Head stayed 0. The qword at display `+0x6ab8` stayed 0.
+The six state bytes stayed `00 00 00 00 00 00`. `finish_update` returned
+nonzero again, and the capture stayed the white window. Adding the render
+pointer does not allocate a framebuffer on this fresh side server.
+
+That side display starts blanked, not enabled, with compositing allowed and
+no display manager. One `willUnblank` cleared the mode qword to 0 and set
+only state byte 5. Blanked stayed 1. Head stayed 0. That call is not a
+present, and it is not repeated. `enableOutOfProcessDisplayObservation`
+left the same display object in place: manager null, mode unchanged, state
+bytes still zero, blanked still 1. It is not repeated.
+
+`setEnabled:` with YES, then `setBlanked:` with NO, ran once on a fresh side
+display in this same boot. WindowServer stayed pid 169. The quote was a new
+fixture window, equal on all three lines:
+
+```
+app_context: 1342446069
+wire_30264: 1342446069
+hosted_context: 1342446069
+display_id: 1
+display_bounds: 0 0 2240 1260
+```
+
+Before either setter the mode qword was `1680078002761180`, head was 0, the
+qword at `+0x6ab8` was 0, the halfword at `+0x2d0` was `0x500`, and the six
+state bytes were zero. `displayedSurface` was null. `enabled` was 0.
+`isBlanked` was 1. The capture under the level-400 window was 4480×2520,
+44240 white of 44240, center 255 255 255 255.
+
+`setEnabled:` YES is the call that moved the object. After it, and still
+before `setBlanked:`, mode was 0, head was still 0, `+0x6ab8` was still 0,
+the halfword was still `0x500`, and the state bytes were
+`01 01 00 00 00 01`. `displayedSurface` was still null. `enabled` was 1 and
+`isBlanked` was already 0. `setBlanked:` NO then returned without changing
+mode, head, the surface, the state bytes, enabled, or blanked.
+
+The capture after both setters, and before the present, was still the white
+window: 44239 white, 0 red, of 44240, center 255 255 255 255. A full-bounds
+red layer was attached only to `+[CAContext localContext]`. `_impl` was
+`0x757cc8c300`. The qword at `impl+0x80` was `0x757d39c000`.
+`CARenderUpdateBegin2` returned update `0x102335640`.
+`CARenderUpdateAddContext2` took that pointer.
+`beginExternalUpdate:usingSoftwareRenderer:` was called with that update and
+software renderer 0. `finishExternalUpdate:withFlags:debugInfo:` was called
+with flags 0 and debug info 0. The BOOL result was 0, so `finish_update`
+returned nonzero. Head stayed 0. The surface stayed null. The state bytes
+stayed `01 01 00 00 00 01`. The capture after the present was the same white
+field: 44239 white, 0 red, of 44240, center 255 255 255 255. Enabling and
+unblanking this side display does not allocate a framebuffer, and the quoted
+present still does not replace the window composite.
+
+A later present on a fresh side display passed software renderer 1 and did
+not call `setEnabled:` or `setBlanked:`. WindowServer stayed pid 169. The
+quote was a new fixture window, equal on all three lines:
+
+```
+app_context: 4006145086
+wire_30264: 4006145086
+hosted_context: 4006145086
+display_id: 1
+display_bounds: 0 0 2240 1260
+```
+
+The side server's vtable was `IOMFBServer`. Before the present the mode qword
+was `1680078002761180`, head was 0, the halfword at `+0x2d0` was `0x500`, the
+halfword at `+0x428` was `0x500`, and the six state bytes were zero.
+`displayedSurface` was null. `enabled` was 0. `isBlanked` was 1. The capture
+under the level-400 window was the white field, 44239 white, 0 red.
+
+`+[CAContext localContext]` received the full-bounds red layer.
+`CARenderUpdateBegin2` and `CARenderUpdateAddContext2` ran with that local
+render pointer. `beginExternalUpdate:usingSoftwareRenderer:` was called with
+software renderer 1. That BOOL is `w1` of vtable slot `+0x68`.
+`IOMFBServer::set_creates_cached_surfaces` (`0x18e05bc5c`) ORs `0x800` into
+the halfword at display `+0x428` when the BOOL is nonzero. After the present
+that halfword was `0xd00`. Mode stayed `1680078002761180`. Head stayed 0.
+The state bytes stayed zero. `displayedSurface` stayed null. `enabled` stayed
+0. `isBlanked` stayed 1. `finishExternalUpdate:withFlags:debugInfo:` with
+flags 0 and debug info 0 returned BOOL 0, so `finish_update` returned
+nonzero. The capture after was 4480×2520, 44240 white, 0 red, center
+255 255 255 255. The red layer was not in the image. Bit 11 of `+0x428` does
+not allocate a framebuffer.
+
+`IOMFBDisplay::begin_update` (`0x18e0a77a4`) loads that halfword and
+`tbz`-tests bit 9 (`0x200`), not bit 11. Its two direct calls to
+`allocate_buffer` (`0x18e0a72e0`) are at `0x18e0a7dbc` and `0x18e0a7ef0`.
+
+### What still blocks a swap present
+
+- The run that quotes a live wire id, adds the local render pointer, and
+  calls `beginExternalUpdate:` and `finishExternalUpdate:` still does not put
+  that update into the capture. That remains true after `setEnabled:` YES and
+  `setBlanked:` NO, and it remains true when software renderer 1 has set bit
+  11 of display `+0x428` while the mode qword stays nonzero and the six state
+  bytes stay zero. `finish_update` returns nonzero. The image stays the
+  white window. Head stays 0. `displayedSurface` stays null.
+- `CGDisplayCreateImage` copies window backing stores. A side
+  `finish_update` does not replace that list.
+- A new Shoji-owned context is still not a display root.
+  `context_created` still requires `com.apple.QuartzCore.displayable-context`.
+- WindowServer pid 169 still holds the `com.apple.windowserver.active`
+  receive right. This session did not take it.
