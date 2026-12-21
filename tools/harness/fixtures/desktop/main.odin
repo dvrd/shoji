@@ -1,6 +1,7 @@
 package main
 
 import mac "../../../../src"
+import layout "../../../../src/layout"
 import "base:intrinsics"
 import "core:encoding/json"
 import "core:fmt"
@@ -566,6 +567,33 @@ focus_ring_check :: proc(state: ^mac.State) -> bool {
 		}
 		mac.CFRunLoopRunInMode(mac.kCFRunLoopDefaultMode, .002, false)
 	}
+	// Repaint the same two native indicators through repeated focus changes
+	// without activating any application or touching another process's windows.
+	mac.set_layout(&state.manager, s, .Scroll)
+	layout.remove(&s.view, companion.id)
+	column := layout.find(s.view.root, background.id)
+	if !layout.stack_push(column, companion.id) {return false}
+	column.column_tabbed = true
+	defer mac.tab_indicator_stop(state)
+	tab_ids: [2]u32
+	for i in 0 ..= 100 {
+		owner := i % 2 == 0 ? companion.id : background.id
+		mac.focus_window(&state.manager, owner)
+		mac.tab_indicator_tick(state, frame, owner)
+		if state.tab_indicator.count != 2 {return false}
+		for j in 0 ..< 2 {
+			bar := state.tab_indicator.bars[j]
+			if i == 0 {tab_ids[j] = bar.surface.id}
+			if bar.surface.id == 0 || bar.surface.id != tab_ids[j] ||
+			   bar.plan.window != owner || state.tab_indicator.tabs[j].active != (column.windows[j] == owner) {
+				fmt.eprintln("tab indicator lost its surface or active owner")
+				return false
+			}
+		}
+	}
+	mac.focus_window(&state.manager, background.id)
+	mac.set_layout(&state.manager, s, .Float)
+	mac.tab_indicator_stop(state)
 	// Retained native windows close by ordering out, without being destroyed.
 	// Their ring must disappear in the notification callback, before a tick.
 	if mac.SLSOrderWindow(state.connection, background.id, 0, 0) != 0 {
@@ -590,7 +618,7 @@ focus_ring_check :: proc(state: ^mac.State) -> bool {
 		}
 	}
 	fmt.println(
-		"PASS: single-window suppression, eight reused input-transparent rounded focus surfaces, 800 transform readbacks and immediate order-out cleanup (owned surfaces only)",
+		"PASS: single-window suppression, eight reused input-transparent rounded focus surfaces, 800 transform readbacks, 100 tab switches and immediate order-out cleanup (owned surfaces only)",
 	)
 	return true
 }

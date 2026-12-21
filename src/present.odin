@@ -26,6 +26,7 @@ Feedback_Backend :: struct {
 	destroy: proc(state: ^State, surface: Owned_Surface),
 	update:  proc(state: ^State, surface: Owned_Surface, frame: Rect) -> string,
 	reorder: proc(state: ^State, owner: u32, surfaces: []Owned_Surface) -> string,
+	repaint: proc(state: ^State, surface: Owned_Surface, plan: Feedback_Plan) -> string,
 }
 
 Focus_Ring :: struct {
@@ -107,15 +108,24 @@ tab_indicator_tick :: proc(state: ^State, frame: Rect, relative: u32) {
 			color  = color,
 			solid  = true,
 		}
-		if plan != bar.plan {
+		indicator.tabs[i] = tabs[i]
+		if plan != bar.plan || bar.surface.id == 0 {
 			indicator.order_dirty = true
-			if feedback_hold_origin(state, bar, plan) {
+			if bar.plan.color == plan.color && feedback_hold_origin(state, bar, plan) {
 				continue
 			}
-			// A new owner window only needs the reorder below; only a color
-			// change redraws. The replacement exists before the old bar goes, so
-			// a tab switch or a new tab never shows a gap in the bar.
-			if bar.surface.id != 0 && bar.plan.color == plan.color && backend.update != nil {
+			// Reuse the backing across a change of active tab. A change of
+			// owner alone only needs the reorder below.
+			if bar.surface.id != 0 && bar.plan.color != plan.color && backend.repaint != nil {
+				if err := backend.repaint(state, bar.surface, plan); err != "" {
+					backend.destroy(state, bar.surface); bar^ = {}
+					fmt.eprintln("shoji: tab indicator:", err)
+					continue
+				}
+			} else if bar.surface.id != 0 && bar.plan.color == plan.color && bar.plan.frame == plan.frame {
+				bar.plan = plan
+				continue
+			} else if bar.surface.id != 0 && bar.plan.color == plan.color && backend.update != nil {
 				if err := backend.update(state, bar.surface, plan.frame); err != "" {
 					backend.destroy(state, bar.surface); bar.surface = {}
 					fmt.eprintln("shoji: tab indicator:", err)
@@ -133,7 +143,6 @@ tab_indicator_tick :: proc(state: ^State, frame: Rect, relative: u32) {
 			}
 			bar.plan = plan
 		}
-		indicator.tabs[i] = tabs[i]
 	}
 	indicator.count = count
 	if count > 0 && indicator.order_dirty && backend.reorder != nil {
@@ -513,6 +522,7 @@ foreign feedback_cg {
 	CGContextSaveGState :: proc(ctx: Ref) ---
 	CGContextRestoreGState :: proc(ctx: Ref) ---
 	CGContextGetCTM :: proc(ctx: Ref) -> Animation_Transform ---
+	CGContextGetClipBoundingBox :: proc(ctx: Ref) -> Rect ---
 	CGContextTranslateCTM :: proc(ctx: Ref, x, y: f64) ---
 	CGContextScaleCTM :: proc(ctx: Ref, x, y: f64) ---
 	CGContextBeginPath :: proc(ctx: Ref) ---
@@ -577,7 +587,9 @@ native_feedback_paint :: proc(ctx: Ref, plan: Feedback_Plan) {
 		f64(plan.color >> 24) /
 		255
 	frame := Rect{0, 0, plan.frame.w, plan.frame.h}
-	CGContextClearRect(ctx, frame)
+	backing := CGContextGetClipBoundingBox(ctx)
+	CGContextClearRect(ctx, backing)
+	if plan.solid && plan.corner == .None {frame = backing}
 	CGContextSetRGBFillColor(ctx, r, g, b, plan.solid ? a : a * 0.25)
 	if plan.corner != .None {
 		// Clip a quarter annulus to this small corner surface. The center stays
@@ -603,11 +615,18 @@ native_feedback_paint :: proc(ctx: Ref, plan: Feedback_Plan) {
 	CGContextFlush(ctx)
 }
 
+native_feedback_repaint :: proc(state: ^State, surface: Owned_Surface, plan: Feedback_Plan) -> string {
+	paint := plan
+	paint.frame = surface.frame
+	native_feedback_paint(surface.ctx, paint)
+	return surface_update(state, surface, plan.frame)
+}
+
 feedback_backend :: proc(state: ^State) -> Feedback_Backend {
 	if state.feedback_backend.create != nil {
 		return state.feedback_backend
 	}
-	return {native_feedback_create, surface_destroy, surface_update, native_focus_ring_reorder}
+	return {native_feedback_create, surface_destroy, surface_update, native_focus_ring_reorder, native_feedback_repaint}
 }
 
 feedback_sync :: proc(state: ^State, plans: map[u32]Feedback_Plan) {
@@ -920,6 +939,9 @@ tab_indicators :: proc(m: ^Manager, frame: Rect) -> ([layout.MAX_STACK]Tab_Indic
 	result: [layout.MAX_STACK]Tab_Indicator
 	w := m.windows[m.focused]
 	if w == nil ||
+	   m.suspended ||
+	   m.gesture_active ||
+	   w.scratchpad_hidden ||
 	   w.hidden ||
 	   w.minimized ||
 	   !(w.ordered_in.? or_else true) ||

@@ -39,6 +39,21 @@ gate_transport_loss_leaves_serving_and_schedules_recovery :: proc(t: ^testing.T)
 }
 
 @(test)
+tab_switch_orders_before_focus_and_skips_repeated_clicks :: proc(t: ^testing.T) {
+	m: mac.Manager; r: Recorder; tab_fixture(&m, &r)
+	defer mac.manager_destroy(&m); defer delete(r.actions)
+	resize(&r.actions, 0)
+	testing.expect(t, !mac.execute(&m, {"window", "--focus", "stack.next"}).failed)
+	if testing.expect(t, len(r.actions) >= 2) {
+		testing.expect_value(t, r.actions[0].kind, mac.Action_Kind.Order)
+		testing.expect_value(t, r.actions[1].kind, mac.Action_Kind.Focus)
+	}
+	resize(&r.actions, 0)
+	testing.expect(t, !mac.execute(&m, {"window", "2", "--focus"}).failed)
+	testing.expect_value(t, len(r.actions), 0)
+}
+
+@(test)
 pending_window_cannot_take_away_tab_navigation :: proc(t: ^testing.T) {
 	m: mac.Manager; r: Recorder; tab_fixture(&m, &r)
 	defer mac.manager_destroy(&m); defer delete(r.actions)
@@ -170,6 +185,107 @@ gate_loss_while_child_exits_preserves_retry_and_honors_off :: proc(t: ^testing.T
 	testing.expect_value(t, r.state, mac.Ws_Attach_State.Off)
 	testing.expect_value(t, r.child, 0)
 	mac.ws_attach_runtime_stop(&r)
+}
+
+@(test)
+switching_tabs_reuses_indicator_windows :: proc(t: ^testing.T) {
+	state: mac.State
+	r: Recorder
+	counters: Animation_Recorder
+	m := &state.manager
+	tab_fixture(m, &r)
+	defer mac.manager_destroy(m); defer delete(r.actions)
+	state.event_user = &counters
+	state.feedback_backend = {
+		create = feedback_create,
+		destroy = feedback_destroy,
+		update = feedback_update,
+		repaint = proc(
+			state: ^mac.State,
+			surface: mac.Owned_Surface,
+			plan: mac.Feedback_Plan,
+		) -> string {
+			return feedback_update(state, surface, plan.frame)
+		},
+	}
+	defer mac.feedback_stop(&state)
+	mac.tab_indicator_tick(&state, m.windows[1].frame, 1)
+	for i in 0 ..< 100 {
+		next := i % 2 == 0 ? "2" : "1"
+		testing.expect(t, !mac.execute(m, {"window", next, "--focus"}).failed)
+		mac.tab_indicator_tick(&state, m.windows[m.focused].frame, m.focused)
+	}
+	testing.expect_value(t, counters.created, 3)
+	testing.expect_value(t, counters.destroyed, 0)
+	testing.expect_value(t, counters.updates, 200)
+}
+
+@(test)
+tab_focus_refusal_restores_history_even_from_floating_app :: proc(t: ^testing.T) {
+	m: mac.Manager; r: Recorder; tab_fixture(&m, &r)
+	defer mac.manager_destroy(&m); defer delete(r.actions)
+	mac.add_window(&m, {id = 8, role = "AXWindow", floating = true, space = 100, display = 10})
+	mac.focus_window(&m, 8)
+	r.fail_at = r.calls + 2 // relative order succeeds, AX focus fails
+	testing.expect(t, mac.execute(&m, {"window", "3", "--focus"}).failed)
+	testing.expect_value(t, m.focused, 8)
+	testing.expect_value(t, m.last_focused, 1)
+	testing.expect_value(t, mac.select_window(&m, "stack.recent", 1).id, 2)
+	testing.expect_value(t, r.actions[len(r.actions) - 1].window, 1)
+	r.fail_at = r.calls + 1 // no Dock ordering, ordinary focus can still succeed
+	testing.expect(t, !mac.execute(&m, {"window", "2", "--focus"}).failed)
+	testing.expect_value(t, m.focused, 2)
+}
+
+@(test)
+floating_video_controls_take_precedence_over_overlapping_tabs :: proc(t: ^testing.T) {
+	state: mac.State; r: Recorder; counters: Animation_Recorder
+	m := &state.manager; tab_fixture(m, &r)
+	defer mac.manager_destroy(m); defer delete(r.actions)
+	state.event_user = &counters
+	state.feedback_backend = {
+		create  = feedback_create,
+		destroy = feedback_destroy,
+		update  = feedback_update,
+	}
+	defer mac.feedback_stop(&state)
+	mac.config(m, {"tab_indicator_position", "top"})
+	video := mac.add_window(
+		m,
+		{
+			id = 8,
+			role = "AXWindow",
+			floating = true,
+			space = 100,
+			display = 10,
+			frame = {50, 0, 550, 300},
+		},
+	)
+	mac.focus_window(m, video.id)
+	mac.focus_ring_tick(&state)
+	if !testing.expect_value(t, state.tab_indicator.count, 3) {
+		return
+	}
+	tab := state.tab_indicator.tabs[1]
+	point := mac.Mouse_Point{tab.frame.x + 2, tab.frame.y + 2}
+	testing.expect_value(t, state.tab_indicator.bars[1].plan.window, 1)
+	state.mouse.hit_test = proc(_: ^mac.State, _: mac.Mouse_Point) -> u32 {return 8}
+	testing.expect_value(t, mac.tab_indicator_hit(&state, point).window, 0)
+	state.mouse.hit_test = proc(_: ^mac.State, _: mac.Mouse_Point) -> u32 {return 0}
+	testing.expect_value(t, mac.tab_indicator_hit(&state, point, video.id).window, 0)
+	point.y += tab.frame.h // still inside the reserved gap
+	testing.expect_value(t, mac.tab_indicator_hit(&state, point).window, 2)
+	testing.expect(t, mac.execute(m, {"window", "--close", "east"}).failed)
+	state.mouse.tab_pending, state.mouse.tab_pending_generation = tab.window, tab.generation
+	mac.mouse_tick(&state, false)
+	testing.expect_value(t, m.focused, 2)
+	testing.expect_value(t, state.mouse.last_focused, 2)
+	mac.focus_window(m, video.id)
+	video.frame = m.displays[0].frame
+	mac.focus_ring_tick(&state)
+	testing.expect_value(t, state.tab_indicator.count, 0)
+	testing.expect_value(t, state.focus_ring.owner, 0)
+	testing.expect(t, !mac.touch_focus_tabbed(m, m.spaces[0]))
 }
 
 @(test)

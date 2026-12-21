@@ -406,6 +406,7 @@ state_init :: proc(state: ^State) {
 	state.connection = SLSMainConnectionID()
 	state.dirty = true
 	manager_init(&state.manager, perform_native, state)
+	state.manager.focus_presented = proc(user: rawptr) {focus_ring_tick((^State)(user))}
 	state.manager.present = viewport_present
 	state.manager.resize_fade = true
 	state.manager.scroll_animate = true
@@ -507,7 +508,7 @@ perform_native :: proc(user: rawptr, action: Action) -> string {
 	   action.kind == .Scale ||
 	   action.kind == .Conceal {
 		err := addition_action(action); if err == "" {
-			state.dirty = true
+			if !action.tab_switch {state.dirty = true}
 			focus_ring_note_action(state, action)
 		}; return err
 	}
@@ -555,13 +556,20 @@ perform_native :: proc(user: rawptr, action: Action) -> string {
 		if superseded := ws_focus_cancel(&state.ws); superseded != 0 {
 			motion_trace_record(&state.manager.motion_trace, {kind = "ws-focus-receipt-superseded", window = superseded})
 		}
-		receipt_generation, watching := ws_watch(&state.ws, w.id)
-		if app == nil ||
-		   !intrinsics.objc_send(bool, app, "activateWithOptions:", uint(2)) {
+		receipt_generation: u32
+		watching := false
+		if !action.tab_switch {
+			receipt_generation, watching = ws_watch(&state.ws, w.id)
+		}
+		if app == nil || (!intrinsics.objc_send(bool, app, "isActive") &&
+		   !intrinsics.objc_send(bool, app, "activateWithOptions:", uint(2))) {
 			if watching {ws_watch(&state.ws, 0)}
 			return "could not activate application"
 		}
-		set_attribute(element, "AXMain", n.kCFBooleanTrue)
+		main_set := set_attribute(element, "AXMain", n.kCFBooleanTrue) == 0
+		if action.tab_switch && main_set && set_attribute(element, "AXFocused", n.kCFBooleanTrue) == 0 {
+			break
+		}
 		raise := cf_string("AXRaise")
 		defer CFRelease(raise)
 		code := AXUIElementPerformAction(element, raise)
@@ -617,7 +625,7 @@ perform_native :: proc(user: rawptr, action: Action) -> string {
 	case:
 		return "unsupported macOS operation"
 	}
-	state.dirty = true
+	if !action.tab_switch {state.dirty = true}
 	focus_ring_note_action(state, action)
 	return ""
 }

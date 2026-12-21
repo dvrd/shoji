@@ -90,6 +90,51 @@ window_command :: proc(m: ^Manager, args: []string) -> Response {
 	return success()
 }
 
+// Show the new tab before waiting on the application's Accessibility thread.
+// Ordering is optional. Without the Dock payload a normal AX focus still
+// raises the target, and a rejected focus must not change tab history.
+window_focus :: proc(m: ^Manager, w: ^Window, s: ^Space, n: ^layout.Node) -> Response {
+	tabbed := n != nil && s.view.layout == .Scroll && n.column_tabbed && n.count > 1 &&
+	          s.visible && managed(w) && !m.suspended && !m.gesture_active
+	if tabbed && w.id == m.focused && n.order[0] == w.id && !w.concealed {
+		return success()
+	}
+	raised := false
+	old_focus, old_last := m.focused, m.last_focused
+	old_order: [layout.MAX_STACK]u32
+	if tabbed && n.order[0] != w.id {
+		old_order = n.order
+		raised = perform(m, {
+			kind = .Order, window = w.id, relative = old_order[0], value = 1, tab_switch = true,
+		}) == ""
+		if raised {
+			focus_window(m, w.id)
+			if w.concealed {tab_conceal_pass(m, s, false)}
+			if m.focus_presented != nil {m.focus_presented(m.backend_user)}
+		}
+	}
+	if err := perform(m, {kind = .Focus, window = w.id, tab_switch = raised}); err != "" {
+		if raised {
+			focus_window(m, old_focus)
+			m.last_focused, n.order = old_last, old_order
+			n.column_raised = 0
+			if perform(m, {kind = .Order, window = old_order[0], relative = w.id, value = 1}) == "" {
+				n.column_raised = old_order[0]
+			}
+			if m.tab_conceal {tab_conceal_sync(m, s)}
+			if m.focus_presented != nil {m.focus_presented(m.backend_user)}
+		}
+		return failure(err)
+	}
+	focus_window(m, w.id)
+	if tabbed {n.column_raised = w.id}
+	if s != nil && s.view.layout == .Scroll {
+		s.view.scroll.reveal = true
+		if err := flush(m, s); err != "" {return failure(err)}
+	}
+	return result(apply_window_opacity(m))
+}
+
 window_command_one :: proc(m: ^Manager, args: []string) -> Response {
 	args := args
 	selector := ""
@@ -223,11 +268,11 @@ window_command_one :: proc(m: ^Manager, args: []string) -> Response {
 		s.view.scroll.focused = m.focused; s.view.scroll.reveal = false
 	case "--scratchpad":
 		return result(scratchpad_assign(m, w, operand))
-	case "--focus", "--close", "--minimize", "--deminimize":
+	case "--focus":
+		return window_focus(m, w, s, n)
+	case "--close", "--minimize", "--deminimize":
 		kind: Action_Kind
 		switch op {
-		case "--focus":
-			kind = .Focus
 		case "--close":
 			kind = .Close
 		case "--minimize":
@@ -235,21 +280,7 @@ window_command_one :: proc(m: ^Manager, args: []string) -> Response {
 		case "--deminimize":
 			kind = .Deminimize
 		}
-		if err := perform(m, Action{kind = kind, window = w.id}); err != "" {
-			return failure(err)
-		}
-		if kind == .Focus {
-			focus_window(m, w.id)
-			if s != nil && s.view.layout == .Scroll {
-				s.view.scroll.reveal = true; if err := flush(m, s); err != "" {
-					return failure(err)
-				}
-			}
-			if err := apply_window_opacity(m); err != "" {
-				return failure(err)
-			}
-		}
-		return success()
+		return result(perform(m, {kind = kind, window = w.id}))
 	case "--raise", "--lower":
 		relative: u32
 		if operand != "" {

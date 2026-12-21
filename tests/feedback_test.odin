@@ -270,10 +270,10 @@ focus_ring_reorders_after_opening_and_same_window_focus_without_idle_work :: pro
 	defer mac.callback_scratch_destroy(&state.callback_scratch)
 	state.event_user = &r
 	state.feedback_backend = {
-		feedback_create,
-		feedback_destroy,
-		feedback_update,
-		feedback_reorder,
+		create = feedback_create,
+		destroy = feedback_destroy,
+		update = feedback_update,
+		reorder = feedback_reorder,
 	}
 	defer mac.feedback_stop(&state)
 	testing.expect_value(
@@ -317,10 +317,10 @@ focus_ring_order_failure_releases_surfaces_and_bounds_retries :: proc(
 	defer mac.manager_destroy(&state.manager); defer delete(actions.actions)
 	state.event_user = &r
 	state.feedback_backend = {
-		feedback_create,
-		feedback_destroy,
-		feedback_update,
-		feedback_reorder,
+		create = feedback_create,
+		destroy = feedback_destroy,
+		update = feedback_update,
+		reorder = feedback_reorder,
 	}
 	defer mac.feedback_stop(&state)
 	testing.expect_value(

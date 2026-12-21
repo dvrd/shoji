@@ -93,15 +93,31 @@ Mouse_State :: struct {
 	overview_down, overview_up:                                   bool,
 }
 
-tab_indicator_hit :: proc(state: ^State, point: Mouse_Point) -> Tab_Indicator {
+tab_indicator_hit :: proc(state: ^State, point: Mouse_Point, target: u32 = 0) -> Tab_Indicator {
 	indicator := &state.tab_indicator
 	for i in 0 ..< indicator.count {
 		tab := indicator.tabs[i]; r := tab.frame
+		// Include the empty five-point gutter between the bar and its
+		// document. Never extend into the document's controls.
+		if w := state.manager.windows[tab.window]; w != nil {
+			if state.manager.tab_indicator_top {
+				r.h += clamp(w.frame.y - r.y - r.h, 0, 5)
+			} else {
+				r.w += clamp(w.frame.x - r.x - r.w, 0, 5)
+			}
+		}
 		if indicator.bars[i].surface.id != 0 &&
 		   point.x >= r.x &&
 		   point.x < r.x + r.w &&
 		   point.y >= r.y &&
 		   point.y < r.y + r.h {
+			// An overlay such as a video player can cover a visible tab.
+			// Respect WindowServer's hit instead of stealing that click.
+			hit := state.manager.windows[target]
+			if hit == nil {hit = state.manager.windows[mouse_window_at_point(state, point)]}
+			if hit != nil && !managed(hit) {
+				return {}
+			}
 			return tab
 		}
 	}
@@ -312,16 +328,16 @@ mouse_callback :: proc "c" (proxy: Ref, type: u32, event: Ref, user: rawptr) -> 
 		}
 		return nil
 	}
+	target := u32(CGEventGetIntegerValueField(event, 91))
 	if type == 1 &&
 	   mouse.drag.window == 0 &&
 	   mouse.buttons == 0 &&
 	   CGEventGetFlags(event) & MOUSE_MODIFIERS == 0 {
-		if tab := tab_indicator_hit(state, point); tab.window != 0 {
+		if tab := tab_indicator_hit(state, point, target); tab.window != 0 {
 			mouse.tab_pressed, mouse.tab_generation = tab.window, tab.generation
 			return nil
 		}
 	}
-	target := u32(CGEventGetIntegerValueField(event, 91))
 	// Session event taps can receive zero in the private window-ID fields.
 	// Resolve the real hit at click time instead of forwarding a tiled resize
 	// to the app and later fighting it in the periodic layout pass.
@@ -624,6 +640,10 @@ mouse_tick :: proc(state: ^State, present_scroll: bool = true, scroll_now: time.
 			if response := execute(m, {"window", fmt.tprintf("%d", id), "--focus"});
 			   response.failed {
 				fmt.eprintln("shoji: tab focus:", response.text)
+			} else {
+				// Keep the pointer on the strip for another click even with
+				// mouse_follows_focus enabled.
+				mouse.last_focused = id
 			}
 		}
 	}

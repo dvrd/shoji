@@ -139,6 +139,7 @@ Action_Kind :: enum {
 
 Action :: struct {
 	direct:             bool,
+	tab_switch:         bool,
 	kind:               Action_Kind,
 	window, relative:   u32,
 	display:            u32,
@@ -232,6 +233,7 @@ Manager :: struct {
 	},
 	backend:                                                      Backend,
 	backend_user:                                                 rawptr,
+	focus_presented:                                              proc(user: rawptr),
 	// Frame-atomic position batch through the WindowServer gate (C1). Called with backend_user;
 	// true only when every move was applied. Nil → per-window frames.
 	layout_batch:                                                 Layout_Batch,
