@@ -362,6 +362,7 @@ observer_callback :: proc "c" (
 		focus_ring_prune_unordered(state)
 	}
 	if name == "AXWindowMiniaturized" || name == "AXApplicationHidden" {
+		if name == "AXWindowMiniaturized" {state.structural_dirty = true}
 		focus_ring_prune_unordered(state)
 	}
 	if name == "AXUIElementDestroyed" {

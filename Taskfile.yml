@@ -225,6 +225,11 @@ tasks:
     deps: [build:fixture]
     cmds:
       - ./bin/harness-fixture focus-ring-check
+  test:menu:
+    desc: Check AppKit menu selection and cancellation with fixture data
+    deps: [build:fixture]
+    cmds:
+      - ./bin/harness-fixture menu-check
   check:
     desc: Type-check all source and tests
     cmds:

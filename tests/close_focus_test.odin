@@ -5,6 +5,115 @@ import "core:testing"
 import "core:time"
 import layout "../src/layout"
 
+// Model the AX scan for Cmd-M, including the case where the application no
+// longer reports any focused window. Keep the window alive for menu restore.
+observe_minimize :: proc(state: ^mac.State, id: u32) {
+	value := state.manager.windows[id]^
+	value.minimized, value.ordered_in = true, false
+	mac.opening_observe(state, {}, nil, value)
+}
+
+@(test)
+minimizing_active_tab_focuses_the_previous_tab :: proc(t: ^testing.T) {
+	state: mac.State; r: Recorder
+	m := &state.manager; tab_fixture(m, &r)
+	defer mac.manager_destroy(m); defer delete(r.actions)
+	// Prefer the last used tab, even when it is last in the visible tab list.
+	mac.execute(m, {"window", "3", "--focus"})
+	mac.execute(m, {"window", "1", "--focus"})
+	clear(&r.actions)
+	observe_minimize(&state, 1)
+	testing.expect_value(t, mac.reconcile_window_memberships(m), "")
+	testing.expect(t, mac.prefer_minimized_stack(&state))
+	testing.expect_value(t, m.spaces[0].view.scroll.focused, u32(3))
+	mac.flush_visible(m)
+	mac.close_focus_tick(&state, time.time_add(time.now(), 200 * time.Millisecond))
+	testing.expect_value(t, m.focused, u32(3))
+	testing.expect(t, m.windows[3].focused && !m.windows[1].focused && m.windows[1].minimized)
+	testing.expect_value(t, m.spaces[0].view.scroll.focused, u32(3))
+	testing.expect_value(t, layout.find(m.spaces[0].view.root, 3).order[0], u32(3))
+	focus_count := 0
+	for a in r.actions {
+		if a.kind == .Focus {
+			testing.expect_value(t, a.window, u32(3))
+			focus_count += 1
+		}
+	}
+	testing.expect_value(t, focus_count, 1)
+	testing.expect(t, !mac.execute(m, {"window", "--focus", "stack.recent"}).failed)
+	testing.expect_value(t, m.focused, u32(2))
+}
+
+@(test)
+minimizing_tab_ignores_stale_native_focus_and_skips_unavailable_tabs :: proc(t: ^testing.T) {
+	state: mac.State; r: Recorder
+	m := &state.manager; tab_fixture(m, &r)
+	defer mac.manager_destroy(m); defer delete(r.actions)
+	mac.config(m, {"tab_conceal", "on"})
+	testing.expect(t, m.windows[3].concealed)
+	// Native ordering can change before AX confirms minimization.
+	m.windows[1].ordered_in = false
+	testing.expect_value(t, mac.reconcile_window_memberships(m), "")
+	observe_minimize(&state, 1)
+	observe_minimize(&state, 2)
+	testing.expect_value(t, mac.reconcile_window_memberships(m), "")
+	mac.refresh_set_focus(&state, 1)
+	mac.flush_visible(m)
+	mac.close_focus_tick(&state)
+	testing.expect(t, m.windows[3].focused && !m.windows[3].concealed)
+	// A delayed AXFocusedWindowChanged must not undo the handoff.
+	mac.refresh_set_focus(&state, 1)
+	testing.expect_value(t, m.focused, u32(3))
+}
+
+@(test)
+minimizing_tab_respects_intervening_focus_and_space_changes :: proc(t: ^testing.T) {
+	Scenario :: enum {Background, Changed_Focus, Changed_Space, Restored, No_Survivors}
+	for scenario in Scenario {
+		state: mac.State; r: Recorder
+		m := &state.manager; tab_fixture(m, &r)
+		defer mac.manager_destroy(m); defer delete(r.actions)
+		observe_minimize(&state, scenario == .Background ? 2 : 1)
+		testing.expect_value(t, mac.reconcile_window_memberships(m), "")
+		mac.flush_visible(m)
+		switch scenario {
+		case .Background: testing.expect_value(t, m.focused, u32(1))
+		case .Changed_Focus: mac.focus_window(m, 4)
+		case .Changed_Space: m.active_space = 200
+		case .Restored: m.windows[1].minimized = false
+		case .No_Survivors: mac.remove_window(m, 2); mac.remove_window(m, 3)
+		}
+		testing.expect(t, !mac.prefer_minimized_stack(&state))
+		before := m.focused
+		clear(&r.actions)
+		mac.close_focus_tick(&state)
+		testing.expect_value(t, m.focused, before)
+		testing.expect_value(t, state.close_focus.space, u64(0))
+		for a in r.actions {testing.expect(t, a.kind != .Focus)}
+	}
+}
+
+@(test)
+minimizing_tab_retries_focus_without_overriding_a_later_choice :: proc(t: ^testing.T) {
+	for switched in ([2]bool{true, false}) {
+		state: mac.State; r: Recorder
+		m := &state.manager; tab_fixture(m, &r)
+		defer mac.manager_destroy(m); defer delete(r.actions)
+		observe_minimize(&state, 1)
+		testing.expect_value(t, mac.reconcile_window_memberships(m), "")
+		mac.flush_visible(m)
+		now := time.now()
+		r.fail = true
+		mac.close_focus_tick(&state, now)
+		testing.expect_value(t, m.focused, u32(0))
+		testing.expect(t, !mac.prefer_minimized_stack(&state))
+		r.fail = false
+		if switched {mac.refresh_set_focus(&state, 4)}
+		mac.close_focus_tick(&state, time.time_add(now, 200 * time.Millisecond))
+		testing.expect_value(t, m.focused, switched ? u32(4) : u32(2))
+	}
+}
+
 @(test)
 closing_focused_scroll_window_focuses_the_surviving_visible_window :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder; niri_fixture(&state.manager, &r)

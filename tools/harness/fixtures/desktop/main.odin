@@ -3,6 +3,7 @@ package main
 import mac "../../../../src"
 import layout "../../../../src/layout"
 import "base:intrinsics"
+import "base:runtime"
 import "core:encoding/json"
 import "core:fmt"
 import "core:mem"
@@ -141,6 +142,10 @@ main :: proc() {
 		); os.exit(3)
 	}
 	mode := os.args[1]
+	if mode == "menu-check" {
+		if !menu_check() {os.exit(1)}
+		return
+	}
 	if mode == "focus-ring-check" {
 		if !focus_ring_check(&state) {
 			os.exit(1)
@@ -435,6 +440,153 @@ memory_statistics :: proc() -> Malloc_Statistics {
 	malloc_zone_statistics(nil, &value)
 	return value
 }
+
+menu_on_screen: bool
+
+// Render only this fixture's own content view. No desktop capture.
+menu_preview :: proc(window: ^objc.Window, path: string, layered := false) -> bool {
+	view := objc.Window_contentView(window)
+	bounds := intrinsics.objc_send(objc.Rect, view, "bounds")
+	bitmap := intrinsics.objc_send(^objc.Object, view, "bitmapImageRepForCachingDisplayInRect:", bounds)
+	if bitmap == nil {return false}
+	if layered {
+		// The tracking menu draws its rows in layers, outside the view's drawRect:.
+		graphics := (^objc.Object)(objc.objc_lookUpClass("NSGraphicsContext"))
+		native := intrinsics.objc_send(^objc.Object, graphics, "graphicsContextWithBitmapImageRep:", bitmap)
+		ctx := intrinsics.objc_send(mac.Ref, native, "CGContext")
+		if ctx == nil {return false}
+		intrinsics.objc_send(nil, objc.View_layer(view), "renderInContext:", ctx)
+	} else {
+		intrinsics.objc_send(nil, view, "cacheDisplayInRect:toBitmapImageRep:", bounds, bitmap)
+	}
+	if path == "" {return true}
+	props := intrinsics.objc_send(^objc.Object, objc.Dictionary, "dictionary")
+	png := intrinsics.objc_send(^objc.Object, bitmap, "representationUsingType:properties:", uint(4), props)
+	return intrinsics.objc_send(bool, png, "writeToFile:atomically:", mac.menu_text(path), bool(true))
+}
+
+check_tracking_menu :: proc "c" (_: ^objc.Object, _: objc.SEL, menu: ^objc.Menu) {
+	context = runtime.default_context()
+	defer objc.Menu_cancelTrackingWithoutAnimation(menu)
+	highlighted := objc.Menu_highlightedItem(menu)
+	if highlighted != objc.Menu_itemAtIndex(menu, 1) || objc.MenuItem_tag(highlighted) != 0 ||
+	   mac.objc_text(cast(^objc.Object)objc.MenuItem_title(highlighted)) != "Dock" {
+		fmt.eprintln("First minimized window was not highlighted")
+		return
+	}
+	display := mac.menu_display()
+	windows := objc.Application_windows(objc.Application_sharedApplication())
+	for i in 0 ..< objc.Array_count(windows) {
+		w := objc.Array_objectAs(windows, i, ^objc.Window)
+		if !intrinsics.objc_send(bool, w, "isVisible") {continue}
+		r := objc.Window_frame(w)
+		if r.size.width >= 300 && r.size.height >= 50 &&
+		   abs(objc.MidX(r) - objc.MidX(display)) < 30 &&
+		   abs(objc.MidY(r) - objc.MidY(display)) < 8 {
+			if objc.Menu_numberOfItems(menu) == 2 {
+				objc.Menu_performActionForItemAtIndex(menu, objc.Menu_indexOfItem(menu, highlighted))
+				menu_on_screen = true
+				return
+			}
+			// AppKit can also list a separate backdrop behind the menu.
+			menu_on_screen = len(os.args) < 4 || menu_preview(w, os.args[3], layered = true)
+			return
+		} else {
+			fmt.eprintln("Unexpected menu frame", r, display)
+		}
+	}
+}
+
+// Dismiss the fixture's own menu from within AppKit's tracking loop.
+present_test_menu :: proc(app: ^objc.Application, menu: ^objc.Menu) {
+	menu_on_screen = false
+	selector := objc.sel_registerName("checkTrackingMenu:")
+	cls := objc.objc_lookUpClass("ShojiMenuCheck")
+	if cls == nil {
+		cls = objc.objc_allocateClassPair(objc.objc_lookUpClass("NSObject"), "ShojiMenuCheck", 0)
+		if cls == nil || !objc.class_addMethod(cls, selector, cast(objc.IMP)check_tracking_menu, "v@:@") {return}
+		objc.objc_registerClassPair(cls)
+	}
+	target := intrinsics.objc_send(^objc.Object, (^objc.Object)(cls), "new")
+	defer intrinsics.objc_send(nil, target, "release")
+	modes := intrinsics.objc_send(^objc.Array, objc.Array, "arrayWithObject:", objc.EventTrackingRunLoopMode)
+	intrinsics.objc_send(nil, target, "performSelector:withObject:afterDelay:inModes:", selector, menu, f64(.12), modes)
+	mac.menu_present(app, menu)
+}
+
+menu_check :: proc() -> bool {
+	empty, empty_err := mac.menu_popup(nil)
+	if empty != -1 || empty_err != "" ||
+	   intrinsics.objc_send(bool, objc.Application_sharedApplication(), "isActive") {
+		fmt.eprintln("Empty menu failed or activated the fixture", empty_err)
+		return false
+	}
+	rows := [2]mac.Minimized_Window {
+		{id = 1, pid = mac.workspace_poll_dock(), app = "Player", title = "Trailer"},
+		{id = 2, pid = 0, app = "Player", title = "Trailer"},
+	}
+	index, err := mac.menu_popup(rows[:], proc(_: ^objc.Application, menu: ^objc.Menu) {
+		if objc.Menu_numberOfItems(menu) != 3 {return}
+		first, last := objc.Menu_itemAtIndex(menu, 1), objc.Menu_itemAtIndex(menu, 2)
+		if mac.objc_text(cast(^objc.Object)objc.MenuItem_title(first)) ==
+		   mac.objc_text(cast(^objc.Object)objc.MenuItem_title(last)) {return}
+		items := [2]^objc.MenuItem{first, last}
+		for item, i in items {
+			if objc.respondsToSelector(item, objc.sel_registerName("preferredImageVisibility")) &&
+			   intrinsics.objc_send(objc.Integer, item, "preferredImageVisibility") != 1 {
+				fmt.eprintln("Menu image visibility missing for row", i)
+				return
+			}
+			icon := intrinsics.objc_send(^objc.Image, item, "image")
+			if icon == nil || !intrinsics.objc_send(bool, icon, "isValid") ||
+			   intrinsics.objc_send(objc.Size, icon, "size") != (objc.Size{20, 20}) ||
+			   intrinsics.objc_send(bool, icon, "isTemplate") != (i == 1) {
+				fmt.eprintln("Expected an app icon then a fallback window symbol, failed at row", i)
+				return
+			}
+		}
+		objc.Menu_performActionForItemAtIndex(menu, 2)
+	})
+	if err != "" || index != 1 {
+		fmt.eprintln("menu selection failed", err, index)
+		return false
+	}
+	// Check the selection during real tracking, with more than one app.
+	sample := [4]mac.Minimized_Window{
+		{id = 3, app = "Video", title = "Trailer"},
+		{id = 4, app = "editor", title = "Document 10"},
+		{id = 5, app = "Editor", title = "Document 2"},
+		{id = 6, pid = rows[0].pid, app = "Dock"},
+	}
+	mac.sort_menu_rows(sample[:])
+	index, err = mac.menu_popup(sample[:1], present_test_menu)
+	if err != "" || index != 0 || !menu_on_screen {
+		fmt.eprintln("Single-window menu did not select its initial highlight", err)
+		return false
+	}
+	index, err = mac.menu_popup(sample[:], present_test_menu)
+	if err != "" || index != -1 || !menu_on_screen {
+		fmt.eprintln("No centered menu observed during tracking", err)
+		return false
+	}
+	display := mac.menu_display()
+	panel := mac.menu_empty_panel(display)
+	if panel == nil {return false}
+	defer intrinsics.objc_send(nil, panel, "release")
+	defer objc.Window_orderOut(panel, nil)
+	mac.CFRunLoopRunInMode(mac.kCFRunLoopDefaultMode, .15, false)
+	frame := objc.Window_frame(panel)
+	if !intrinsics.objc_send(bool, panel, "isVisible") || objc.Window_keyWindow(panel) ||
+	   abs(objc.MidX(display) - objc.MidX(frame)) > 1 ||
+	   abs(objc.MidY(display) - objc.MidY(frame)) > 1 {
+		fmt.eprintln("empty panel visibility, focus or position failed", frame, display)
+		return false
+	}
+	if !menu_preview(panel, len(os.args) >= 3 ? os.args[2] : "") {return false}
+	fmt.println("AppKit menu icons, initial highlight, selection, centered popup, cancellation and non-activating empty panel passed")
+	return true
+}
+
 // This uses only fixture-owned WindowServer surfaces. It never captures,
 // moves, focuses or changes the opacity of a foreign application window.
 focus_ring_check :: proc(state: ^mac.State) -> bool {

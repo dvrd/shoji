@@ -14,6 +14,7 @@ import support "support"
 HELP_MESSAGE :: `
 Usage: shoji [-c CONFIG] [--sa]
        shoji -m DOMAIN [ARGUMENTS...]
+       shoji menu
        shoji --load-sa
        shoji --check-sa
        shoji --ws-attach
@@ -27,6 +28,7 @@ Run without arguments to start the window manager.
 -c, --config FILE   Execute FILE through /bin/sh after the socket starts.
 --sa               Load/reload the Dock payload using noninteractive sudo.
 -m, --message      Send a command to the running shoji daemon.
+menu               Pick a minimized window to restore and focus.
 service update     Switch the LaunchAgent to this executable. Use --dry-run to preview.
 --inspect          Print a read-only macOS window/display/space snapshot.
 display            Serve one SkyLight connection and forward it to WindowServer.
@@ -89,6 +91,9 @@ main :: proc() {
 
 	if len(args) > 0 {
 		switch args[0] {
+		case "menu":
+			if len(args) != 1 {fmt.eprintln("usage: shoji menu"); os.exit(2)}
+			os.exit(menu_cli())
 		case "service":
 			binary, _ := os.get_executable_path(context.allocator)
 			os.exit(service.service_cli(args[1:], binary))

@@ -416,6 +416,9 @@ sort_ids :: proc(ids: []u32) {
 }
 
 query :: proc(m: ^Manager, args: []string) -> Response {
+	if len(args) == 1 && args[0] == "--minimized" {
+		return success(json_text(minimized_windows(m)))
+	}
 	if len(args) == 1 && args[0] == "--health" {
 		if m.health_report == nil {
 			return failure("health is reported only by the daemon")

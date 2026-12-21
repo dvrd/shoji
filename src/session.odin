@@ -839,6 +839,63 @@ refresh :: proc(state: ^State) {
 Close_Focus_Recovery :: struct {
 	space:                  u64,
 	deadline, next_attempt: time.Time,
+	// A minimized window stays in the model. Limit its handoff to the
+	// original stack, excluding IDs reused since the observation.
+	minimized:              u32,
+	last_generation:        u64,
+	peers:                  [layout.MAX_STACK]u32,
+}
+
+minimized_focus_begin :: proc(state: ^State, w: ^Window) {
+	m := &state.manager
+	if state.read_only || m.focused != w.id || m.active_space != w.space {return}
+	s := space_by_id(m, w.space)
+	if s == nil || !s.visible || s.fullscreen || s.view.layout == .Float {return}
+	p := Close_Focus_Recovery {
+		space = s.id, minimized = w.id, last_generation = m.window_generation,
+		deadline = time.time_add(time.now(), 2 * time.Second),
+	}
+	if n := layout.find(s.view.root, w.id); n != nil {
+		if n.count < 2 || (s.view.layout == .Scroll && !n.column_tabbed) {return}
+		copy(p.peers[:], n.order[:n.count])
+	} else {
+		// WindowServer may order the window out a scan before AXMinimized.
+		r, saved := w.scroll_return.?
+		if !saved || r.space != s.id || !r.tabbed || r.peer_count == 0 {return}
+		copy(p.peers[:], r.peers[:r.peer_count])
+	}
+	state.close_focus = p
+	focus_window(m, 0)
+}
+
+minimized_focus_candidate :: proc(m: ^Manager, s: ^Space, p: ^Close_Focus_Recovery) -> u32 {
+	source := m.windows[p.minimized]
+	if source == nil || !source.minimized || source.generation > p.last_generation ||
+	   source.space != s.id || s.fullscreen || s.view.layout == .Float {return 0}
+	for id in p.peers {
+		if id == 0 {break}
+		w := m.windows[id]
+		if w == nil || w.generation > p.last_generation ||
+		   w.space != s.id || !layout_admitted(w) {continue}
+		n := layout.find(s.view.root, id)
+		if n != nil && n.order[0] == id && (s.view.layout != .Scroll || n.column_tabbed) {
+			return id
+		}
+	}
+	return 0
+}
+
+// AppKit may automatically nominate a window from another column in the
+// same scan. Give the promoted tab the first attempt, after the layout has
+// revealed it. Subsequent focus changes take precedence over any retry.
+prefer_minimized_stack :: proc(state: ^State) -> bool {
+	p := &state.close_focus
+	if p.minimized == 0 || p.next_attempt != (time.Time{}) {return false}
+	m := &state.manager
+	if m.suspended || m.gesture_active || m.focused != 0 || m.active_space != p.space ||
+	   state.mouse.drag.window != 0 || state.mouse.tab_pending != 0 {return false}
+	s := space_by_id(m, p.space)
+	return s != nil && s.visible && minimized_focus_candidate(m, s, p) != 0
 }
 
 remove_observed_window :: proc(state: ^State, id: u32) {
@@ -909,12 +966,20 @@ close_focus_tick :: proc(state: ^State, now: time.Time = {}) {
 		return
 	}
 	s := space_by_id(m, p.space)
-	if s == nil || !s.visible || s.view.layout != .Scroll {
+	if s == nil || !s.visible {
 		p^ = {}; return
 	}
-	target := close_focus_candidate(m, s)
-	if target == 0 {
-		return
+	target: u32
+	trace := "close-focus-recovered"
+	if p.minimized != 0 {
+		if state.mouse.tab_pending != 0 {p^ = {}; return}
+		target = minimized_focus_candidate(m, s, p)
+		if target == 0 {p^ = {}; return}
+		trace = "minimize-focus-recovered"
+	} else {
+		if s.view.layout != .Scroll {p^ = {}; return}
+		target = close_focus_candidate(m, s)
+		if target == 0 {return}
 	}
 	p.next_attempt = time.time_add(now, 100 * time.Millisecond)
 	response := execute(m, {"window", fmt.tprintf("%d", target), "--focus"})
@@ -923,7 +988,7 @@ close_focus_tick :: proc(state: ^State, now: time.Time = {}) {
 	}
 	motion_trace_record(
 		&m.motion_trace,
-		{kind = "close-focus-recovered", window = target, space = s.id},
+		{kind = trace, window = target, space = s.id},
 	)
 	p^ = {}
 }
@@ -974,7 +1039,10 @@ native_focus_owner :: proc(state: ^State, pid: i32, focused: Ref) -> u32 {
 
 // Show a newly discovered focus before the remaining refresh work can block.
 refresh_set_focus :: proc(state: ^State, id: u32) -> bool {
+	// During the Dock animation AXFocusedWindow can still name the
+	// minimized tab. Never let that stale reply undo a focus handoff.
 	w := state.manager.windows[id]
+	if w != nil && w.minimized {return false}
 	changed := state.manager.focused != id
 	focus_window(&state.manager, id)
 	if changed && !state.read_only {
@@ -1018,7 +1086,7 @@ refresh_effects :: proc(state: ^State) {
 			fmt.eprintln("shoji:", err)
 		}
 	}
-	refresh_focus(state)
+	if !prefer_minimized_stack(state) {refresh_focus(state)}
 	if !state.read_only && m.window_opacity {
 		if err := apply_window_opacity(m); err != "" {
 			fmt.eprintln("shoji: opacity:", err)

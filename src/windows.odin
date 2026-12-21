@@ -270,6 +270,22 @@ window_command_one :: proc(m: ^Manager, args: []string) -> Response {
 		return result(scratchpad_assign(m, w, operand))
 	case "--focus":
 		return window_focus(m, w, s, n)
+	case "--restore":
+		// A menu may stay open while a window closes and its ID is reused.
+		generation, ok := strconv.parse_u64(operand)
+		if !ok || generation != w.generation || !minimized_candidate(w) {
+			return failure("the selected window is no longer minimized or has closed")
+		}
+		if err := perform(m, {kind = .Deminimize, window = w.id}); err != "" {
+			return failure(err)
+		}
+		// Let the next AX observation restore the saved layout slot. The
+		// window may still be ordered out during its Dock animation.
+		if err := perform(m, {kind = .Focus, window = w.id}); err != "" {
+			return failure(err)
+		}
+		focus_window(m, w.id)
+		return success()
 	case "--close", "--minimize", "--deminimize":
 		kind: Action_Kind
 		switch op {
@@ -1155,7 +1171,16 @@ opening_observe :: proc(
 ) -> ^Window {
 	value := observation
 	old := state.manager.windows[value.id]
-	if state.opening_tracking && !state.read_only && (old == nil || old.pid != value.pid) {
+	known := old != nil && old.pid == value.pid
+	tracking := state.opening_tracking && !state.read_only
+	first_restore :=
+		known && !value.minimized && old.scroll_return == nil &&
+		(old.minimized || (old.subrole == "AXDialog" && value.subrole == "AXStandardWindow"))
+	if value.minimized && known && !old.minimized {
+		// Capture the stack before reconciliation removes the minimized row.
+		minimized_focus_begin(state, old)
+	}
+	if tracking && !known {
 		opening_trace_begin(state)
 		opening_trace_native(state, "opening-discovered", value.id)
 		value.opening = {
@@ -1168,6 +1193,14 @@ opening_observe :: proc(
 		w, _ = reconcile_window(state, app, element, value)
 	} else {
 		w, _ = reconcile_window_model(&state.manager, value)
+	}
+	// A window discovered already minimized has no saved place to return to.
+	// Admit it once on restore, even if AX reports it before it orders in.
+	if tracking && first_restore && opening_intended(w) {
+		if s := space_by_id(&state.manager, w.space);
+		   s != nil && s.view.layout == .Scroll && layout.find(s.view.root, w.id) == nil {
+			w.opening = {phase = .Pending, focus_origin = state.manager.focused}
+		}
 	}
 	if w.opening.phase == .Pending {
 		if state.opening_windows == nil {
@@ -1552,10 +1585,15 @@ collect_window :: proc(
 		opacity               = 1,
 		layer                 = "normal",
 	}
-	// Roles are immutable for an existing window; avoid extra synchronous reads.
+	// AppKit can expose an already minimized standard window as AXDialog.
+	// AXMinimized can clear before order-in, so recheck at both transitions
+	// without an extra synchronous AX read on every scan.
 	if old := state.manager.windows[id];
 	   old == nil || old.pid != pid || old.role == "" || old.subrole == "" {
 		w.role = attribute_text(element, "AXRole")
+		w.subrole = attribute_text(element, "AXSubrole")
+	} else if old.subrole == "AXDialog" && !w.minimized &&
+	          (old.minimized || (!(old.ordered_in.? or_else false) && (w.ordered_in.? or_else false))) {
 		w.subrole = attribute_text(element, "AXSubrole")
 	}
 	return result
@@ -1607,7 +1645,8 @@ reconcile_window_model :: proc(m: ^Manager, value: Window) -> (^Window, bool) {
 		if w.role == "" {
 			w.role = strings.clone(value.role)
 		}
-		if w.subrole == "" {
+		if value.subrole != "" && value.subrole != w.subrole {
+			delete(w.subrole)
 			w.subrole = strings.clone(value.subrole)
 		}
 		if value.ordered_in != nil {
