@@ -159,7 +159,41 @@ tasks:
     silent: true
     cmds:
       - '{{.STEP}} app bundle "bin/Shoji.app: shoji, loader, Dock payload, icon, signature" -- tools/macos/bundle.swift'
-      - 'printf "\n  Ready: bin/Shoji.app. Run it with: shoji service restart\n"'
+      - 'printf "\n  Ready: bin/Shoji.app. Preview the service switch with task update:plan\n"'
+  update:plan:
+    desc: Preview switching to this checkout's built app and compare the on-disk WindowServer payload
+    silent: true
+    preconditions:
+      - sh: test -x bin/Shoji.app/Contents/MacOS/shoji
+        msg: Run task build:app first
+    cmds:
+      - ./bin/Shoji.app/Contents/MacOS/shoji service update --dry-run
+      - |
+        installed=/Library/GPUBundles/ShojiWindowServerProbe/shoji-ws.dylib
+        if [ ! -f bin/shoji-ws.dylib ]; then
+          echo 'No local WindowServer build to compare. Use task build:windowserver-payload.'
+        elif [ ! -f "$installed" ]; then
+          echo 'No WindowServer payload installed. The daemon update leaves it disabled.'
+        elif cmp -s bin/shoji-ws.dylib "$installed"; then
+          echo 'The installed and built WindowServer files match. The running image may differ.'
+        else
+          echo 'A different WindowServer build is available. Stage it with task install:windowserver.'
+        fi
+  update:
+    desc: Build and switch the running development service to this app, keeping Dock and WindowServer running
+    silent: true
+    cmds:
+      - task: build:app
+      - ./bin/Shoji.app/Contents/MacOS/shoji service update
+  update:all:
+    desc: Stage the WindowServer payload and update the development service without ending the session
+    interactive: true
+    cmds:
+      - task: build:app
+      - ./bin/Shoji.app/Contents/MacOS/shoji service update --dry-run
+      # Stage first so a first attachment does not load the previous file.
+      - task: install:windowserver
+      - ./bin/Shoji.app/Contents/MacOS/shoji service update
   debug:
     deps: [addition, build:dev]
     desc: Build with debug information and runtime checks

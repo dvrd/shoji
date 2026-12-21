@@ -21,12 +21,13 @@ Usage: shoji [-c CONFIG] [--sa]
        shoji --inspect
        shoji --version
        shoji display
-       shoji service install|start|stop|restart|status|uninstall
+       shoji service install|start|stop|restart|update|status|uninstall
 
 Run without arguments to start the window manager.
 -c, --config FILE   Execute FILE through /bin/sh after the socket starts.
 --sa               Load/reload the Dock payload using noninteractive sudo.
 -m, --message      Send a command to the running shoji daemon.
+service update     Switch the LaunchAgent to this executable. Use --dry-run to preview.
 --inspect          Print a read-only macOS window/display/space snapshot.
 display            Serve one SkyLight connection and forward it to WindowServer.
 --ws-attach        Load the WindowServer gate and hand it to the caller (root).

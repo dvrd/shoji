@@ -313,7 +313,17 @@ stop :: proc(m: Service_Manager) -> string {
 	}
 	r := launch(m, "bootout", target(m)); if r.code != 0 {
 		return support.cat("launchctl bootout failed: ", r.diagnostic)
-	}; return ""
+	}
+	// bootout can return while the old job is still registered. Wait for
+	// removal so an immediate start cannot mistake it for the replacement.
+	start := time.tick_now()
+	for loaded(m) {
+		if time.tick_since(start) >= 30 * time.Second {
+			return "timed out waiting for launchd to remove the Shoji service"
+		}
+		time.sleep(50 * time.Millisecond)
+	}
+	return ""
 }
 restart :: proc(m: Service_Manager) -> string {
 	if err := service_start(m); err != "" {
@@ -337,19 +347,30 @@ service_cli :: proc(args: []string, default_binary: string) -> int {
 	support.configure_signals()
 	if len(args) == 0 || args[0] == "--help" {
 		fmt.println(
-			"Usage: shoji service plist|install|start|stop|restart|status|uninstall [--binary PATH] [--config PATH] [--sa] [--compositor] [--verbose]",
+			"Usage: shoji service plist|install|start|stop|restart|status|uninstall [--binary PATH] [--config PATH] [--sa] [--compositor] [--verbose]\n       shoji service update [--dry-run]",
 		); return 0
 	}
 	if os.get_euid() == 0 {
 		fmt.eprintln("service: run as the logged-in user, not root"); return 1
 	}
-	o, err := support.parse(args[1:], []string{"binary", "config"}, []string{"sa", "compositor", "verbose"})
-	if err != "" || len(o.positionals) != 0 {
-		fmt.eprintln("service:", err, "unexpected arguments"); return 1
-	}
 	m := Service_Manager {
 		home = support.home(),
 		uid  = os.get_uid(),
+	}
+	if args[0] == "update" {
+		if len(args) > 2 || (len(args) == 2 && args[1] != "--dry-run") {
+			fmt.eprintln("usage: shoji service update [--dry-run]")
+			return 2
+		}
+		if err := update(m, default_binary, len(args) == 2); err != "" {
+			fmt.eprintln("service:", err)
+			return 1
+		}
+		return 0
+	}
+	o, err := support.parse(args[1:], []string{"binary", "config"}, []string{"sa", "compositor", "verbose"})
+	if err != "" || len(o.positionals) != 0 {
+		fmt.eprintln("service:", err, "unexpected arguments"); return 1
 	}
 	switch args[0] {
 	case "plist":

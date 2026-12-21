@@ -2,6 +2,7 @@
 // Package the existing signed runtime as a macOS background application.
 // Run: tools/macos/bundle.swift   (task build:app)
 import Foundation
+import Darwin
 
 let fm = FileManager.default
 func fail(_ m: String) -> Never { FileHandle.standardError.write(Data((m + "\n").utf8)); exit(1) }
@@ -51,9 +52,30 @@ if let attrs = try? fm.attributesOfItem(atPath: destination.path),
     fail("Refusing to replace a symlinked app bundle")
 }
 
+// Accessibility resolves the daemon's executable by vnode. Unlinking a live
+// bundle after the swap breaks that lookup for newly launched applications.
+// Keep the signed bundle intact until its last process exits. A failed lookup
+// also defers cleanup to a later build.
+let stagePrefix = ".shoji-app-"
+func reapRetiredBundle(_ directory: URL) {
+    let name = directory.lastPathComponent
+    guard name.hasPrefix(stagePrefix), UUID(uuidString: String(name.dropFirst(stagePrefix.count))) != nil,
+          let attrs = try? fm.attributesOfItem(atPath: directory.path),
+          attrs[.type] as? FileAttributeType == .typeDirectory,
+          fm.fileExists(atPath: directory.appendingPathComponent(".retired").path) else { return }
+    let executable = directory.appendingPathComponent("Shoji.app/Contents/MacOS/shoji")
+    var pids = [pid_t](repeating: 0, count: 16)
+    let bytes = proc_listpidspath(UInt32(PROC_UID_ONLY), getuid(), executable.path,
+                                 UInt32(PROC_LISTPIDSPATH_EXCLUDE_EVTONLY), &pids,
+                                 Int32(pids.count * MemoryLayout<pid_t>.stride))
+    if bytes == 0 { try? fm.removeItem(at: directory) }
+}
+for directory in (try? fm.contentsOfDirectory(at: binDir, includingPropertiesForKeys: nil)) ?? [] {
+    reapRetiredBundle(directory)
+}
+
 // Stage the candidate, verify it, then atomically replace the previous bundle.
-let stage = binDir.appendingPathComponent("shoji-app-\(ProcessInfo.processInfo.processIdentifier)")
-try? fm.removeItem(at: stage)
+let stage = binDir.appendingPathComponent(stagePrefix + UUID().uuidString)
 let app = stage.appendingPathComponent("Shoji.app")
 let contents = app.appendingPathComponent("Contents")
 let macosDir = contents.appendingPathComponent("MacOS")
@@ -96,10 +118,16 @@ run(["/usr/bin/codesign", "--force"] + signing + ["--identifier", identifier, "-
 run(["/usr/bin/codesign", "--verify", "--strict", "--deep", app.path])
 
 if fm.fileExists(atPath: destination.path) {
-    do { try fm.removeItem(at: destination) } catch { fail("cannot remove old bundle: \(error)") }
+    // Keep the active LaunchAgent's path valid even during an update.
+    guard renamex_np(app.path, destination.path, UInt32(RENAME_SWAP)) == 0 else {
+        fail("cannot exchange app bundles: \(String(cString: strerror(errno)))")
+    }
+    try Data().write(to: stage.appendingPathComponent(".retired"))
+    reapRetiredBundle(stage)
+} else {
+    do { try fm.moveItem(at: app, to: destination) } catch { fail("cannot install bundle: \(error)") }
+    try? fm.removeItem(at: stage)
 }
-do { try fm.moveItem(at: app, to: destination) } catch { fail("cannot install bundle: \(error)") }
-try? fm.removeItem(at: stage)
 
 run(["/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister",
      "-f", destination.path])

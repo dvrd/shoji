@@ -10,6 +10,7 @@ Tool_Recorder :: struct {
 	loaded, fail_verify, policy_fail, dock_stuck, shoji_running: bool,
 	identity: string,
 	dock_queries: int,
+	unloading_checks: int,
 }
 tool_execute :: proc(user: rawptr, request: support.Request) -> support.Result {
 	r := (^Tool_Recorder)(user); a := request.args; snapshot := request
@@ -20,7 +21,12 @@ tool_execute :: proc(user: rawptr, request: support.Request) -> support.Result {
 		if a[1] == "print" {
 			if strings.contains(a[2], "com.apple.Dock.agent") {
 				return {0, "", "", false}
-			}; return {r.loaded ? 0 : 1, "", "", false}
+			}
+			if !r.loaded && r.unloading_checks > 0 {
+				r.unloading_checks -= 1
+				return {0, "state = terminating", "", false}
+			}
+			return {r.loaded ? 0 : 1, "", "", false}
 		}
 		if a[1] == "bootstrap" {
 			r.loaded = true

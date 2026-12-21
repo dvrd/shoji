@@ -227,16 +227,7 @@ status_render :: proc(
 	if l.stderr_path != "" {status_row(b, style, "log", status_path(style, l.stderr_path))}
 }
 
-service_status :: proc(m: Service_Manager, verbose: bool) -> int {
-	r := launch(m, "print", target(m))
-	style := Status_Style{stdout_color(), m.home}
-	if r.code != 0 {
-		fmt.printf("%s  %s\n", paint(style, BOLD, "Shoji"), paint(style, RED, "○ not loaded"))
-		fmt.println(paint(style, DIM, "  start it with: shoji service start"))
-		return r.code
-	}
-	if verbose {fmt.print(r.out, r.diagnostic)}
-	l := launchd_status_parse(r.out)
+read_health :: proc() -> (health.Health_JSON, string) {
 	h: health.Health_JSON
 	health_error := ""
 	reply := strings.builder_make(context.temp_allocator)
@@ -253,6 +244,20 @@ service_status :: proc(m: Service_Manager, verbose: bool) -> int {
 		) != nil:
 		health_error = "unreadable health report"
 	}
+	return h, health_error
+}
+
+service_status :: proc(m: Service_Manager, verbose: bool) -> int {
+	r := launch(m, "print", target(m))
+	style := Status_Style{stdout_color(), m.home}
+	if r.code != 0 {
+		fmt.printf("%s  %s\n", paint(style, BOLD, "Shoji"), paint(style, RED, "○ not loaded"))
+		fmt.println(paint(style, DIM, "  start it with: shoji service start"))
+		return r.code
+	}
+	if verbose {fmt.print(r.out, r.diagnostic)}
+	l := launchd_status_parse(r.out)
+	h, health_error := read_health()
 	out := strings.builder_make(context.temp_allocator)
 	status_render(&out, style, l, h, health_error)
 	fmt.print(strings.to_string(out))
