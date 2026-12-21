@@ -126,9 +126,6 @@ RELEASE_BINARIES := []string {
 	"harness",
 }
 RELEASE_DOCUMENTS := []string {
-	"README.md",
-	"SETUP.md",
-	"SIP.md",
 	"LICENSE",
 }
 release_files :: proc() -> []string {

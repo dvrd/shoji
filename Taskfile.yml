@@ -464,7 +464,6 @@ tasks:
           printf '  run it as root. On a development machine, allow it once with:\n\n'
           printf '    sudo install -d -o root -g wheel -m 755 /Library/Shoji\n'
           printf '    sudo touch /Library/Shoji/allow-development-binaries\n\n'
-          printf '  See SIP.md.\n'
         fi
   addition:amd64:
     desc: Cross-build the Intel Dock payload

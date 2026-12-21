@@ -1,15 +1,4 @@
 #!/bin/sh
-# Install or remove the system copy of Shoji.
-#
-#   tools/macos/install.sh install BIN_DIR [COMMAND_DIR]
-#   tools/macos/install.sh uninstall [COMMAND_DIR]
-#
-# The app goes to /Library/Shoji/Shoji.app, owned by root. The sudoers rules
-# for `shoji --load-sa` and `shoji --ws-attach` name the executable inside it,
-# and Shoji refuses to run those as root from anywhere a user can write.
-# /Library is root-owned and closed to the admin group on every Mac;
-# /Applications is not. COMMAND_DIR (default /usr/local/bin) gets a `shoji`
-# symlink, so the command and the service resolve to the same executable.
 set -eu
 
 HOME_DIR=/Library/Shoji
@@ -34,7 +23,6 @@ command_dir() {
 	esac
 }
 
-# The link is ours only while it points into the installed app.
 remove_link() {
 	link="$1/shoji"
 	if [ -L "$link" ] && [ "$(readlink "$link")" = "$TARGET" ]; then
@@ -54,8 +42,6 @@ install)
 	/usr/bin/codesign --verify --strict "$source"
 	[ "$(id -u)" = 0 ] || echo "Administrator access is needed to install into $HOME_DIR."
 	as_root /usr/bin/install -d -o root -g wheel -m 755 "$HOME_DIR"
-	# Stage beside the destination, then swap by rename: an interrupted
-	# install leaves the previous app in place.
 	stage="$HOME_DIR/.Shoji.app.new.$$"
 	previous="$HOME_DIR/.Shoji.app.old.$$"
 	as_root rm -rf "$stage" "$previous"
@@ -69,7 +55,6 @@ install)
 	as_root mv "$stage" "$APP"
 	as_root rm -rf "$previous"
 	as_root /usr/bin/install -d -m 755 "$commands"
-	# Earlier installs copied the runtime here; the app carries it now.
 	for stale in shoji-loader shoji-sa.dylib; do
 		as_root rm -f "$commands/$stale"
 	done
@@ -88,7 +73,7 @@ install)
     $commands/shoji service start
 
   macOS may ask for Accessibility approval again for the app in its new place.
-  For the optional payloads, the sudoers rules name this executable (SIP.md):
+  For the optional payloads, the sudoers rules name this executable:
 
     $(id -un) ALL=(root) NOPASSWD: $TARGET --load-sa
     $(id -un) ALL=(root) NOPASSWD: $TARGET --ws-attach
@@ -99,8 +84,6 @@ uninstall)
 	commands=$(command_dir "${2:-/usr/local/bin}")
 	remove_link "$commands"
 	as_root rm -rf "$APP"
-	# The directory stays if it still holds something, such as the
-	# development override.
 	as_root rmdir "$HOME_DIR" 2>/dev/null || true
 	cat <<EOF
 Shoji removed from $HOME_DIR.

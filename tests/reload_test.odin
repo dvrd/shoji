@@ -208,7 +208,7 @@ reload_init_validates_and_owns_paths :: proc(t: ^testing.T) {
 	r: mac.Addition_Reload
 	testing.expect(t, mac.addition_reload_init(&r, "/nonexistent/shoji-payload.dylib") != "")
 	testing.expect_value(t, r.payload, "")
-	testing.expect_value(t, mac.addition_reload_init(&r, "README.md"), "")
+	testing.expect_value(t, mac.addition_reload_init(&r, "LICENSE"), "")
 	testing.expect(t, len(r.payload) > 0 && r.payload[0] == '/')
 	testing.expect(t, len(r.binary) > 0 && r.binary[0] == '/')
 	mac.addition_reload_destroy(&r)

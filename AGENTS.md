@@ -49,7 +49,7 @@ Shoji keeps only what it consumes:
   (`SpelunkerPort`, a `PortProfile` entry, or a `spelunker port` command) with
   tests, not a script in this repository.
 - Do not add one-off Swift, shell, Java or Ghidra scripts under `tools/`. Run
-  experiments in spelunker or a scratch directory, and record conclusions that
-  shape Shoji's design in `docs/research/`.
-- `tools/` holds only what builds, tests or ships Shoji; remove an experiment's
-  code once its findings are written down.
+  experiments in spelunker or a scratch directory, and keep their findings
+  there.
+- `tools/` holds only what builds, tests or ships Shoji; remove an
+  experiment's code once it has served its purpose.

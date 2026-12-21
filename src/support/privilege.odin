@@ -76,7 +76,7 @@ privileged_paths_error :: proc(paths: ..string) -> string {
 		return ""
 	}
 	return fmt.tprintf(
-		"refusing to run as root: %s. Install Shoji where only root can write, or on a development machine create %s as root (see SIP.md)",
+		"refusing to run as root: %s. Install Shoji where only root can write, or on a development machine create %s as root",
 		failure,
 		DEVELOPMENT_OVERRIDE,
 	)

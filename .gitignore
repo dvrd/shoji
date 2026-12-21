@@ -5,7 +5,6 @@ dist/
 bin/
 artifacts/
 __pycache__/
-docs/local/
 
 *.dSYM/
 
