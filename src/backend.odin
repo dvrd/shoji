@@ -74,6 +74,7 @@ foreign ax {
 	AXIsProcessTrusted :: proc() -> bool ---
 	AXIsProcessTrustedWithOptions :: proc(options: Ref) -> bool ---
 	AXUIElementCreateApplication :: proc(pid: i32) -> Ref ---
+	AXUIElementCreateSystemWide :: proc() -> Ref ---
 	AXUIElementCopyAttributeValue :: proc(element, attribute: Ref, value: ^Ref) -> i32 ---
 	AXUIElementSetAttributeValue :: proc(element, attribute, value: Ref) -> i32 ---
 	AXUIElementIsAttributeSettable :: proc(element, attribute: Ref, value: ^bool) -> i32 ---
@@ -117,16 +118,25 @@ cf_string :: proc(text: string) -> Ref {
 
 text :: n.text
 
-attribute :: proc(ref: Ref, name: string) -> Ref {
+AX_INVALID_ELEMENT :: -25202
+AX_CANNOT_COMPLETE :: -25204
+AX_TIMEOUT :: f32(0.05)
+
+read_attribute :: proc(ref: Ref, name: string) -> (Ref, i32) {
 	if ref == nil {
-		return nil
+		return nil, AX_INVALID_ELEMENT
 	}
 	key := cf_string(name)
 	defer CFRelease(key)
 	value: Ref
-	if AXUIElementCopyAttributeValue(ref, key, &value) != 0 {
-		return nil
+	if status := AXUIElementCopyAttributeValue(ref, key, &value); status != 0 {
+		return nil, status
 	}
+	return value, 0
+}
+
+attribute :: proc(ref: Ref, name: string) -> Ref {
+	value, _ := read_attribute(ref, name)
 	return value
 }
 
@@ -245,6 +255,7 @@ Application :: struct {
 	name: string,
 	hidden: bool,
 	policy: int,
+	ax_retry_at: time.Time,
 }
 
 State :: struct {
@@ -253,6 +264,9 @@ State :: struct {
 	opening_tracking: bool,
 	opening_collecting: bool,
 	structural_dirty: bool,
+	focus_dirty: bool,
+	window_dirty: bool,
+	window_refresh_at: time.Time,
 	opening_backend: Opening_Backend,
 	opening_guards: map[u32]Opening_Guard,
 	opening_notice: Owned_Surface,
@@ -312,18 +326,33 @@ observer_callback :: proc "c" (
 ) {
 	context = runtime.default_context()
 	state := (^State)(user)
-	state.dirty = true
 	pool := pool_push(); defer pool_pop(pool)
 	scratch := callback_scratch_begin(&state.callback_scratch)
 	defer callback_scratch_end(&state.callback_scratch)
 	context.temp_allocator = mem.dynamic_arena_allocator(scratch)
 	name := text(notification)
-	if (name == "AXMoved" || name == "AXResized") &&
-	   state.focus_ring.owner != 0 {
-		if ref := state.windows[state.focus_ring.owner];
-		   ref != nil && CFEqual(ref, element) {
-			state.focus_geometry_dirty = true
+	// A burst of activations from a single tab switch needs one focused
+	// window lookup, not a synchronous AX sweep for each application.
+	if name == "AXFocusedWindowChanged" || name == "AXApplicationActivated" ||
+	   name == "AXApplicationDeactivated" {
+		state.focus_dirty = true
+	} else if (name == "AXMoved" || name == "AXResized" || name == "AXTitleChanged") && element != nil {
+		for id, ref in state.windows {
+			if ref == nil || !CFEqual(ref, element) {continue}
+			w := state.manager.windows[id]
+			if w == nil {break}
+			if name == "AXTitleChanged" {
+				if w.pending_refresh == .None {w.pending_refresh = .Title}
+			} else {
+				w.pending_refresh = .Geometry
+				if id == state.focus_ring.owner {state.focus_geometry_dirty = true}
+			}
+			state.window_dirty = true
+			return
 		}
+		state.dirty = true
+	} else {
+		state.dirty = true
 	}
 	if name == "AXFocusedWindowChanged" ||
 	   name == "AXApplicationActivated" ||
@@ -815,9 +844,15 @@ write_accessibility_frame :: proc(
 			return ""
 		}
 	}
-	// Some applications clamp a size change at the old position; repeat after moving.
-	attributes.set(attributes.user, element, "AXSize", dimensions)
+	// Some applications clamp the initial size. Retry after moving, unless
+	// communication failed and each additional write would block the loop.
+	if attributes.set(attributes.user, element, "AXSize", dimensions) == AX_CANNOT_COMPLETE {
+		return "Accessibility could not complete the initial window resize"
+	}
 	a := attributes.set(attributes.user, element, "AXPosition", position)
+	if a == AX_CANNOT_COMPLETE {
+		return "Accessibility could not complete the window move"
+	}
 	b := attributes.set(attributes.user, element, "AXSize", dimensions)
 	if a != 0 || b != 0 {
 		return fmt.tprintf(

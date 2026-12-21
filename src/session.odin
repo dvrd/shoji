@@ -118,6 +118,75 @@ inspect :: proc() -> int {
 	return 0
 }
 
+// Read each tracked window at most once per burst. A title notification
+// alone costs one attribute, and a geometry echo need not enumerate apps.
+// Leave membership and fullscreen transitions to full reconciliation.
+refresh_changed_windows :: proc(state: ^State) -> (needs_flush, ok: bool) {
+	state.window_dirty = false
+	for id, w in state.manager.windows {
+		change := w.pending_refresh
+		if change == .None {continue}
+		w.pending_refresh = .None
+		if state.applications[w.pid].ax_retry_at != (time.Time{}) {continue}
+		element := state.windows[id]
+		if element == nil || w.rules_pending || w.opening.phase == .Pending {return}
+		if change == .Geometry {
+			frame, valid := window_frame(element).?
+			if !valid || !valid_frame(frame) || attribute_bool(element, "AXFullScreen") != w.fullscreen ||
+			   window_space(state, id) != w.space {
+				return
+			}
+			adjusted := size_feedback_late_result(w, frame)
+			needs_flush = needs_flush || adjusted || frame != w.frame
+			w.frame, w.frame_valid = frame, true
+		}
+		if title := attribute(element, "AXTitle"); title != nil {
+			value := text(title)
+			if value != w.title {
+				delete(w.title); w.title = strings.clone(value)
+			}
+			CFRelease(title)
+		}
+	}
+	return needs_flush, true
+}
+
+flush_visible :: proc(m: ^Manager) {
+	for s in m.spaces {
+		if !s.visible {continue}
+		if err := flush(m, s); err != "" {fmt.eprintln("shoji:", err)}
+	}
+}
+
+// False requests a full scan, for example when a newly focused window
+// has not been admitted yet. Never postpone the periodic reconciliation.
+refresh_pending :: proc(state: ^State, now: time.Time) -> bool {
+	if state.mouse.tab_pending != 0 {return true}
+	windows := state.window_dirty && time.diff(state.window_refresh_at, now) >= 0
+	if !state.focus_dirty && !windows {return true}
+	m := &state.manager
+	before := m.focused
+	if state.focus_dirty {
+		state.focus_dirty = false
+		if !refresh_focus(state, tracked_only = true) {return false}
+		if w := m.windows[m.focused]; w == nil || w.hidden || w.minimized {return false}
+	}
+	needs_flush := false
+	if windows {
+		state.window_refresh_at = time.time_add(now, 100 * time.Millisecond)
+		changed, ok := refresh_changed_windows(state)
+		if !ok {return false}
+		needs_flush = changed
+	}
+	if needs_flush || before != m.focused {flush_visible(m)}
+	if before != m.focused && m.window_opacity {
+		if err := apply_window_opacity(m); err != "" {fmt.eprintln("shoji: opacity:", err)}
+	}
+	mouse_follow_focus(state)
+	observe_changes(state)
+	return true
+}
+
 desktop_refresh_tick :: proc(
 	state: ^State,
 	last: ^time.Time,
@@ -153,19 +222,15 @@ desktop_refresh_tick :: proc(
 			}
 		}
 	}
-	if !state.dirty && time.diff(last^, now) < time.Second {
-		return
+	if !state.dirty && !state.structural_dirty && time.diff(last^, now) < time.Second {
+		if refresh_pending(state, now) {return}
 	}
+	state.focus_dirty, state.window_dirty = false, false
+	for _, w in state.manager.windows {w.pending_refresh = .None}
 	collect(state)
 	state.manager.scroll_time = time.duration_seconds(time.diff(time.Time{}, time.now()))
 	state.structural_dirty = false
-	for s in state.manager.spaces {
-		if s.visible {
-			if err := flush(&state.manager, s); err != "" {
-				fmt.eprintln("shoji:", err)
-			}
-		}
-	}
+	flush_visible(&state.manager)
 	last^ = now
 }
 
@@ -199,6 +264,14 @@ run :: proc(config_path: string, payload_path: string = "", validation_pid: i32 
 			"shoji: grant Accessibility permission to this executable in System Settings, then restart",
 		)
 		return 1
+	}
+	// A timeout on an application element does not cover its windows or
+	// notification elements. Bound all AX calls made by this daemon.
+	if system := AXUIElementCreateSystemWide(); system != nil {
+		if code := AXUIElementSetMessagingTimeout(system, AX_TIMEOUT); code != 0 {
+			fmt.eprintln("shoji: could not set Accessibility timeout:", code)
+		}
+		CFRelease(system)
 	}
 	lock_path := fmt.tprintf("/tmp/shoji_%d.lock", getuid())
 	lock := posix.open(
@@ -583,7 +656,6 @@ health_notify_test :: proc(user: rawptr) -> Response {
 // ------------------------------------------------------------------------
 
 application_create :: proc(
-	state: ^State,
 	running: ^objc.Object,
 	pid: i32,
 	policy: int,
@@ -592,10 +664,14 @@ application_create :: proc(
 	app.policy = policy
 	app.element = AXUIElementCreateApplication(pid)
 	// Accessory helpers must not hold up the desktop event loop.
-	AXUIElementSetMessagingTimeout(app.element, policy == 1 ? 0.025 : 0.25)
+	AXUIElementSetMessagingTimeout(app.element, policy == 1 ? 0.025 : AX_TIMEOUT)
 	app.name = strings.clone(
 		objc_text(intrinsics.objc_send(^objc.Object, running, "localizedName")),
 	)
+	return app
+}
+
+application_observe :: proc(state: ^State, pid: i32, app: ^Application) {
 	if AXObserverCreate(pid, observer_callback, &app.observer) == 0 {
 		for name in ([]string {
 				"AXWindowCreated",
@@ -614,7 +690,23 @@ application_create :: proc(
 			kCFRunLoopDefaultMode,
 		)
 	}
-	return app
+}
+
+// Only the desktop scan probes a stalled app. Preserve its windows and
+// suspend per-frame reads until it answers again.
+application_windows :: proc(
+	app: ^Application,
+	now: time.Time,
+	read: proc(_: Ref, _: string) -> (Ref, i32) = read_attribute,
+) -> Ref {
+	if app.ax_retry_at != (time.Time{}) && time.diff(now, app.ax_retry_at) > 0 {return nil}
+	list, status := read(app.element, "AXWindows")
+	if status == AX_CANNOT_COMPLETE {
+		app.ax_retry_at = time.time_add(now, time.Second)
+	} else {
+		app.ax_retry_at = {}
+	}
+	return list
 }
 
 application_destroy :: proc(app: Application) {
@@ -672,13 +764,16 @@ refresh :: proc(state: ^State) {
 			continue
 		}
 		if !exists {
-			app = application_create(state, running, pid, policy)
+			app = application_create(running, pid, policy)
 		}
 		hidden := intrinsics.objc_send(bool, running, "isHidden")
 		app.hidden = hidden
 		app.policy = policy
+		list := application_windows(&app, time.now())
+		if app.observer == nil && app.ax_retry_at == (time.Time{}) {
+			application_observe(state, pid, &app)
+		}
 		state.applications[pid] = app
-		list := attribute(app.element, "AXWindows")
 		if list == nil {
 			// A temporarily unresponsive application is not evidence its windows were destroyed.
 			for id, w in m.windows {
@@ -859,6 +954,13 @@ native_focus_owner :: proc(state: ^State, pid: i32, focused: Ref) -> u32 {
 		}
 		id: u32
 		if _AXUIElementGetWindow(element, &id) == 0 && id != 0 {
+			// AXParent on a known top-level document can only lead back to
+			// the application. Keep walking for sheets and unknown children.
+			if w := state.manager.windows[id]; w != nil && w.pid == pid &&
+			   w.parent == 0 && (w.root_window.? or_else false) &&
+			   w.role == "AXWindow" && w.subrole == "AXStandardWindow" {
+				return id
+			}
 			ids[count] = id; count += 1
 		}
 		parent := attribute(element, "AXParent")
@@ -871,28 +973,28 @@ native_focus_owner :: proc(state: ^State, pid: i32, focused: Ref) -> u32 {
 }
 
 // Show a newly discovered focus before the remaining refresh work can block.
-refresh_set_focus :: proc(state: ^State, id: u32) {
+refresh_set_focus :: proc(state: ^State, id: u32) -> bool {
+	w := state.manager.windows[id]
 	changed := state.manager.focused != id
 	focus_window(&state.manager, id)
 	if changed && !state.read_only {
 		focus_ring_tick(state)
 	}
+	return w != nil
 }
 
-refresh_effects :: proc(state: ^State) {
+refresh_focus :: proc(state: ^State, tracked_only := false) -> bool {
 	m := &state.manager
-	if !state.read_only {
-		if err := reconcile_window_memberships(m); err != "" {
-			fmt.eprintln("shoji:", err)
-		}
-	}
 	front := intrinsics.objc_send(^objc.Object, workspace(), "frontmostApplication")
 	pid := intrinsics.objc_send(i32, front, "processIdentifier")
-	if app, ok := state.applications[pid]; ok {
+	if app, ok := state.applications[pid]; ok && app.ax_retry_at == (time.Time{}) {
 		focused := attribute(app.element, "AXFocusedWindow")
 		if focused != nil {
 			id := native_focus_owner(state, pid, focused)
 			CFRelease(focused)
+			// Let the full scan resolve an unknown owner before discarding
+			// the identity of the tab that just lost focus.
+			if tracked_only && m.windows[id] == nil {return false}
 			if w := m.windows[id];
 			   w != nil &&
 			   (w.opening.phase == .Pending || w.opening.phase == .Opening) &&
@@ -903,9 +1005,20 @@ refresh_effects :: proc(state: ^State) {
 					}
 				}
 			}
-			refresh_set_focus(state, id)
+			return refresh_set_focus(state, id)
 		}
 	}
+	return false
+}
+
+refresh_effects :: proc(state: ^State) {
+	m := &state.manager
+	if !state.read_only {
+		if err := reconcile_window_memberships(m); err != "" {
+			fmt.eprintln("shoji:", err)
+		}
+	}
+	refresh_focus(state)
 	if !state.read_only && m.window_opacity {
 		if err := apply_window_opacity(m); err != "" {
 			fmt.eprintln("shoji: opacity:", err)

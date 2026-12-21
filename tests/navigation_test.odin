@@ -61,3 +61,35 @@ gate_loss_while_child_exits_preserves_retry_and_honors_off :: proc(t: ^testing.T
 	testing.expect_value(t, r.child, 0)
 	mac.ws_attach_runtime_stop(&r)
 }
+
+@(test)
+tracked_tab_activity_does_not_schedule_desktop_sweeps :: proc(t: ^testing.T) {
+	state: mac.State; r: Recorder; tab_fixture(&state.manager, &r)
+	defer mac.manager_destroy(&state.manager); defer delete(r.actions)
+	defer mac.callback_scratch_destroy(&state.callback_scratch)
+	state.windows = make(map[u32]mac.Ref)
+	defer delete(state.windows)
+	element := mac.cf_string("tracked tab")
+	defer mac.CFRelease(element)
+	state.windows[2] = element
+	for name in ([]string {
+			"AXFocusedWindowChanged",
+			"AXApplicationActivated",
+			"AXTitleChanged",
+			"AXMoved",
+			"AXResized",
+		}) {
+		notification := mac.cf_string(name)
+		mac.observer_callback(nil, element, notification, &state)
+		mac.CFRelease(notification)
+		testing.expectf(t, !state.dirty, "%s triggered a full scan", name)
+		state.dirty = false
+	}
+	testing.expect(t, state.focus_dirty)
+	unknown := mac.cf_string("other")
+	defer mac.CFRelease(unknown)
+	notice := mac.cf_string("AXMoved")
+	defer mac.CFRelease(notice)
+	mac.observer_callback(nil, unknown, notice, &state)
+	testing.expect(t, state.dirty)
+}

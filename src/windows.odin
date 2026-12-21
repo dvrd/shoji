@@ -1296,8 +1296,10 @@ opening_native_prepare :: proc(m: ^Manager, w: ^Window, seed: Rect) -> (Rect, bo
 	if time.diff(guard.checked, now) < 8 * time.Millisecond {
 		return {}, false, ""
 	}
-	accepted, valid := window_frame(element).?
-	if !valid {
+	// Both discovery and the opening tick read this frame immediately
+	// before admission. Do not ask the app for the same sample twice.
+	accepted := w.frame
+	if !(w.frame_valid.? or_else true) || !valid_frame(accepted) {
 		return {}, false, ""
 	}
 	if math.abs(accepted.x - guard.sample.x) <= 1 &&
@@ -1389,6 +1391,8 @@ opening_tick :: proc(state: ^State) {
 			continue
 		}
 		if w.opening.phase == .Pending {
+			if state.applications[w.pid].ax_retry_at != (time.Time{}) ||
+			   !(w.frame_valid.? or_else true) {continue}
 			if element := state.windows[id]; element != nil {
 				w.ordered_in = window_ordered_in(state, id)
 				if sid := window_space(state, id); sid != 0 {
@@ -1396,6 +1400,11 @@ opening_tick :: proc(state: ^State) {
 				}
 				if observed, valid := window_frame(element).?; valid {
 					w.frame = observed
+				} else {
+					// Let the next native observation refresh this window.
+					// Other windows in the same app can still be responsive.
+					w.frame_valid = false
+					continue
 				}
 			}
 			opening_attempt(state, w)
@@ -1573,6 +1582,8 @@ reconcile_window_model :: proc(m: ^Manager, value: Window) -> (^Window, bool) {
 			w.frame = value.frame
 			w.frame_valid = true
 			size_feedback_late_result(w, value.frame)
+		} else if w.opening.phase == .Pending && !(value.frame_valid.? or_else true) {
+			w.frame_valid = false
 		}
 		if w.title != value.title {
 			delete(w.title); w.title = strings.clone(value.title)

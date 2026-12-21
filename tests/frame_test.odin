@@ -60,6 +60,24 @@ enhanced_ui_is_restored_after_frame_success_and_failure :: proc(t: ^testing.T) {
 }
 
 @(test)
+stalled_resize_does_not_send_more_frame_writes :: proc(t: ^testing.T) {
+	for fail_at in 1 ..= 2 {
+		r := Frame_Recorder{fail_at = fail_at}
+		defer delete(r.names)
+		write := proc(user: rawptr, _: mac.Ref, key: string, _: mac.Ref) -> i32 {
+			r := (^Frame_Recorder)(user)
+			append(&r.names, key)
+			return len(r.names) == r.fail_at ? mac.AX_CANNOT_COMPLETE : 0
+		}
+		err := mac.apply_accessibility_frame(
+			nil, nil, {10, 20, 300, 200}, {&r, frame_enhanced, write},
+		)
+		testing.expect(t, err != "")
+		testing.expect_value(t, len(r.names), fail_at)
+	}
+}
+
+@(test)
 frame_writes_preserve_disabled_enhanced_ui :: proc(t: ^testing.T) {
 	r: Frame_Recorder
 	testing.expect_value(

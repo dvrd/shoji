@@ -19,7 +19,6 @@ conceals :: proc(r: ^Recorder) -> (on, off: [dynamic]u32) {
 	return
 }
 
-@(private = "file")
 tab_fixture :: proc(m: ^mac.Manager, r: ^Recorder) {
 	niri_fixture(m, r)
 	niri_open(m, 2); niri_open(m, 3); niri_open(m, 4)

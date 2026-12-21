@@ -24,6 +24,7 @@ Scroll_Return :: struct {
 
 Window :: struct {
 	generation:                                               u64,
+	pending_refresh:                                          enum {None, Title, Geometry},
 	frame_valid:                                              Maybe(bool),
 	opening:                                                  Opening,
 	resize_transitioning:                                     bool,
