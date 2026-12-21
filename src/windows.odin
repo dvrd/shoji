@@ -946,7 +946,7 @@ admit_window :: proc(m: ^Manager, w: ^Window, backend: Opening_Backend = {}) -> 
 	v := s.view; v.root = opening_clone_node(s.view.root, nil)
 	defer layout.view_destroy(&v)
 	zooms := layout.capture_zooms(&s.view); layout.restore_zooms(&v, zooms[:])
-	if !layout.add(&v, w.id, window_insertion(m, &v)) {
+	if !layout.add(&v, w.id, window_insertion(m, &v), join_tab = true) {
 		o.wait = .Space; return false, ""
 	}
 	if v.layout == .BSP {
@@ -972,6 +972,11 @@ admit_window :: proc(m: ^Manager, w: ^Window, backend: Opening_Backend = {}) -> 
 	// covers its column's existing frame, so it is prepared at that final frame
 	// and revealed already sized, with nothing to animate.
 	joins_tabs := v.layout == .Scroll && n.column_tabbed && n.count > 1
+	if joins_tabs && o.focus_superseded {
+		// stack_push promoted the newcomer. Keep the tab the user chose
+		// while this application was still preparing its window visible.
+		layout.focus_order(n, n.order[1])
+	}
 	vertical := v.layout == .Scroll || n.parent == nil || n.parent.split == .Vertical
 	trailing := !joins_tabs && (v.layout == .Scroll || n.parent == nil || n == n.parent.right)
 	seed := target

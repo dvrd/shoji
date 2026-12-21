@@ -1,6 +1,7 @@
 package tests
 
 import mac "../src"
+import layout "../src/layout"
 import "core:testing"
 import "core:time"
 
@@ -51,6 +52,8 @@ timed_out_app_pauses_frame_polling_until_its_window_list_recovers :: proc(t: ^te
 	mac.opening_tick(&state)
 	testing.expect_value(t, w.opening.phase, mac.Opening_Phase.Opening)
 	testing.expect_value(t, m.focused, u32(2))
+	stack := layout.find(m.spaces[0].view.root, w.id)
+	testing.expect(t, stack != nil && stack.order[0] == m.focused)
 }
 
 @(test)

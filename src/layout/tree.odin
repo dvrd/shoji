@@ -288,7 +288,9 @@ restore_zooms :: proc(v: ^View, records: []Zoom_Record) {
 	}
 }
 
-add :: proc(v: ^View, id: u32, insertion: u32 = 0) -> bool {
+// Only live admission opts into joining a tab. Enumerating the desktop or
+// moving existing columns must preserve their separate layout.
+add :: proc(v: ^View, id: u32, insertion: u32 = 0, join_tab: bool = false) -> bool {
 	if id == 0 || find(v.root, id) != nil || v.layout == .Float {
 		return false
 	}
@@ -309,7 +311,11 @@ add :: proc(v: ^View, id: u32, insertion: u32 = 0) -> bool {
 	if v.layout == .Scroll {
 		scroll_before_add(v, id)
 	}
-	if n.count == 0 || v.layout == .Stack || n.insert_stack {
+	// A directional insert and a full tab stack both need a new column.
+	joins :=
+		join_tab && v.layout == .Scroll && n.column_tabbed &&
+		n.count > 0 && n.count < MAX_STACK && n.insert_first == nil
+	if n.count == 0 || v.layout == .Stack || n.insert_stack || joins {
 		if n.count == 0 && v.layout == .Scroll {
 			n.column_tabbed = v.scroll_options.default_tabbed
 		}

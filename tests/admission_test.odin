@@ -212,6 +212,38 @@ preparation_accept_seed :: proc(m: ^e.Manager, w: ^e.Window, seed: e.Rect) -> (e
 }
 
 @(test)
+live_open_joins_the_active_tab_unless_a_column_was_requested :: proc(t: ^testing.T) {
+	for split in ([2]bool{false, true}) {
+		state: e.State; r: Recorder
+		m := &state.manager; tab_fixture(m, &r)
+		defer e.manager_destroy(m); defer delete(r.actions); defer delete(state.opening_windows)
+		state.opening_tracking = true
+		state.opening_backend = {prepare = e.opening_apply_seed}
+		if split {testing.expect(t, !e.execute(m, {"window", "--insert", "east"}).failed)}
+		w := e.opening_observe(&state, {}, nil, {
+			id = 30, pid = 70, app = "ChatGPT", role = "AXWindow", subrole = "AXStandardWindow",
+			space = 100, display = 10, frame = {4, 50, 1720, 1059}, can_resize = true,
+		})
+		e.focus_window(m, w.id)
+		testing.expect_value(t, e.finish_opening(m, w), "")
+		v := &m.spaces[0].view
+		opened := layout.find(v.root, w.id)
+		original := layout.find(v.root, 1)
+		if split {
+			testing.expect(t, opened != nil && opened != original && opened.count == 1)
+			continue
+		}
+		if !testing.expect(t, opened == original && opened.column_tabbed) {continue}
+		testing.expect_value(t, opened.windows[1], w.id)
+		testing.expect_value(t, opened.order[0], w.id)
+		testing.expect(t, !e.execute(m, {"window", "--focus", "stack.prev"}).failed)
+		testing.expect_value(t, m.focused, u32(1))
+		testing.expect(t, !e.execute(m, {"window", "--focus", "stack.next"}).failed)
+		testing.expect_value(t, m.focused, w.id)
+	}
+}
+
+@(test)
 new_tab_is_prepared_and_revealed_at_the_column_frame :: proc(t: ^testing.T) {
 	m: e.Manager; r: Recorder; niri_fixture(&m, &r)
 	defer e.manager_destroy(&m); defer delete(r.actions)

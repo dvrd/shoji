@@ -199,12 +199,10 @@ scroll_before_remove :: proc(v: ^View, id: u32) {
 		// Removing one row of a stacked column; the column survives. Move the
 		// anchor and the layout focus off the row that is about to vanish, onto a
 		// surviving sibling, so neither keeps pointing at a dead window.
-		sibling: u32
-		for i in 0 ..< n.count {
-			if n.windows[i] != id {
-				sibling = n.windows[i]; break
-			}
-		}
+		// A tabbed column exposes the most recent surviving tab, which
+		// can differ from the first remaining row in display order.
+		rows := n.column_tabbed ? &n.order : &n.windows
+		sibling := rows[0] == id ? rows[1] : rows[0]
 		if v.scroll.anchor == id {
 			v.scroll.anchor = sibling
 		}
