@@ -5,8 +5,6 @@ import "core:testing"
 import "core:time"
 import layout "../src/layout"
 
-// Model the AX scan for Cmd-M, including the case where the application no
-// longer reports any focused window. Keep the window alive for menu restore.
 observe_minimize :: proc(state: ^mac.State, id: u32) {
 	value := state.manager.windows[id]^
 	value.minimized, value.ordered_in = true, false
@@ -18,7 +16,6 @@ minimizing_active_tab_focuses_the_previous_tab :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder
 	m := &state.manager; tab_fixture(m, &r)
 	defer mac.manager_destroy(m); defer delete(r.actions)
-	// Prefer the last used tab, even when it is last in the visible tab list.
 	mac.execute(m, {"window", "3", "--focus"})
 	mac.execute(m, {"window", "1", "--focus"})
 	clear(&r.actions)
@@ -51,7 +48,6 @@ minimizing_tab_ignores_stale_native_focus_and_skips_unavailable_tabs :: proc(t: 
 	defer mac.manager_destroy(m); defer delete(r.actions)
 	mac.config(m, {"tab_conceal", "on"})
 	testing.expect(t, m.windows[3].concealed)
-	// Native ordering can change before AX confirms minimization.
 	m.windows[1].ordered_in = false
 	testing.expect_value(t, mac.reconcile_window_memberships(m), "")
 	observe_minimize(&state, 1)
@@ -61,7 +57,6 @@ minimizing_tab_ignores_stale_native_focus_and_skips_unavailable_tabs :: proc(t: 
 	mac.flush_visible(m)
 	mac.close_focus_tick(&state)
 	testing.expect(t, m.windows[3].focused && !m.windows[3].concealed)
-	// A delayed AXFocusedWindowChanged must not undo the handoff.
 	mac.refresh_set_focus(&state, 1)
 	testing.expect_value(t, m.focused, u32(3))
 }

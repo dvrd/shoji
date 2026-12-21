@@ -10,8 +10,6 @@ import objc "core:sys/darwin/Foundation"
 import "core:time"
 import ipc "ipc"
 
-// Return only top-level windows that can be restored through Accessibility.
-// A minimized window is usually ordered out and absent from the layout tree.
 Minimized_Window :: struct {
 	id:         u32,
 	pid:        i32,
@@ -46,7 +44,6 @@ sort_menu_rows :: proc(rows: []Minimized_Window) {
 		return
 	}
 	pool := pool_push(); defer pool_pop(pool)
-	// Prepare the native sort keys once, using the same text the menu displays.
 	Entry :: struct {
 		row:        Minimized_Window,
 		app, title: ^objc.String,
@@ -100,8 +97,6 @@ menu_short_label :: proc(label: string) -> string {
 	return strings.to_string(b)
 }
 
-// The CLI process owns one native menu. No nested AppKit loop or wait for
-// input runs on the daemon's event thread.
 @(private = "file")
 menu_choice: int
 @(private = "file")
@@ -122,8 +117,6 @@ menu_text :: proc(s: string) -> ^objc.String {
 	)
 }
 
-// A keyboard shortcut has no view to anchor to. Center it on the display
-// containing the pointer, in AppKit coordinates (origin at bottom left).
 menu_display :: proc() -> objc.Rect {
 	cursor := objc.Event_mouseLocation()
 	screens := objc.Screen_screens()
@@ -156,8 +149,6 @@ Menu_Font :: struct {
 	using _: objc.Object,
 }
 
-// An empty menu has no selectable action. A passive panel can explain why
-// without taking keyboard focus or requiring a click to get back to work.
 menu_empty_panel :: proc(display: objc.Rect) -> ^objc.Window {
 	size := objc.Size{304, 86}
 	top := menu_origin(display, size)
@@ -203,8 +194,6 @@ menu_present :: proc(app: ^objc.Application, menu: ^objc.Menu) {
 	objc.Menu_update(menu)
 	size := objc.Menu_size(menu)
 	where_ := menu_origin(menu_display(), size)
-	// AppKit positions the highlighted row at the supplied point. Allow
-	// one row above it for the section header to keep the menu centered.
 	where_.y -= size.height / objc.Float(objc.Menu_numberOfItems(menu))
 	first := objc.Menu_itemAtIndex(menu, 1)
 	objc.Application_activateIgnoringOtherApps(app, true)
@@ -239,13 +228,11 @@ menu_set_icon :: proc(item: ^objc.MenuItem, pid: i32) {
 			menu_text("Window"),
 		)
 	}
-	// Resize a private copy because AppKit shares application icons.
 	image := intrinsics.objc_send(^objc.Image, icon, "copy")
 	defer intrinsics.objc_send(nil, image, "release")
 	intrinsics.objc_send(nil, image, "setSize:", objc.Size{20, 20})
 	intrinsics.objc_send(nil, item, "setImage:", image)
 
-	// macOS 27 can hide images when the menu item uses automatic visibility.
 	if objc.respondsToSelector(item, objc.sel_registerName("setPreferredImageVisibility:")) {
 		NSMenuItemImageVisibilityVisible :: objc.Integer(1)
 		intrinsics.objc_send(
@@ -343,8 +330,6 @@ menu_request :: proc(args: []string) -> Response {
 	return {strings.trim_space(strings.to_string(out)), failed}
 }
 
-// A running daemon may predate the menu command. That protocol has no
-// generation, so recheck the PID, title and minimized state on selection.
 MENU_FIELDS :: "id,pid,app,title,role,root-window,is-minimized,scratchpad"
 
 legacy_menu_candidate :: proc(w: Window_JSON) -> bool {
@@ -383,7 +368,6 @@ menu_rows :: proc(request: Menu_Request) -> (rows: []Minimized_Window, err: stri
 			return nil, "invalid minimized window list"
 		}
 	}
-	// A running daemon can predate the menu's display ordering.
 	sort_menu_rows(rows)
 	return rows, ""
 }

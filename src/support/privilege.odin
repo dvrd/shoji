@@ -5,28 +5,12 @@ import "core:path/filepath"
 import "core:strings"
 import "core:sys/posix"
 
-// Root-only paths for the privileged commands
-// ------------------------------------------------------------------------
-
-// A sudoers rule runs one named executable as root without a password. If
-// anything but root can replace that executable, a helper it starts or a
-// payload it loads, every program running as the user holds root. The
-// privileged commands therefore refuse to act unless each of those files,
-// and every directory above it, is owned by root and closed to group and
-// other writers.
-//
-// A build directory can never meet that. On a machine used to develop Shoji,
-// root accepts the exposure once by creating this file:
-//
-//     sudo install -d -o root -g wheel -m 755 /Library/Shoji
-//     sudo touch /Library/Shoji/allow-development-binaries
 DEVELOPMENT_OVERRIDE :: "/Library/Shoji/allow-development-binaries"
 
 root_only :: proc(uid, mode: u32) -> bool {
 	return uid == 0 && mode & 0o022 == 0
 }
 
-// "" when root alone can change path and every directory above it.
 root_only_path_error :: proc(path: string) -> string {
 	current := real(path)
 	if current == "" {
@@ -53,8 +37,6 @@ root_only_path_error :: proc(path: string) -> string {
 	}
 }
 
-// "" when a privileged command may use these files. A process that is not
-// root has nothing to give away.
 privileged_paths_error :: proc(paths: ..string) -> string {
 	if posix.geteuid() != 0 {
 		return ""
@@ -71,7 +53,6 @@ privileged_paths_error :: proc(paths: ..string) -> string {
 	if failure == "" {
 		return ""
 	}
-	// The override is trusted only when it is itself beyond the user's reach.
 	if regular(DEVELOPMENT_OVERRIDE) && root_only_path_error(DEVELOPMENT_OVERRIDE) == "" {
 		return ""
 	}

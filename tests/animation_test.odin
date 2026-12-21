@@ -338,7 +338,6 @@ rapid_window_animation_retargets_the_existing_proxy_without_restoring :: proc(
 	testing.expect_value(t, animation.destroyed, 0)
 	mac.animation_tick(&state, time.time_add(now, 500 * time.Millisecond))
 	testing.expect_value(t, animation.last, mac.Rect{125, 12.5, 225, 125})
-	// Retargeting retains the original native-scale capture for clipping.
 	testing.expect_value(
 		t,
 		state.animations[1].presentation.(mac.Animation_Proxy).frame,

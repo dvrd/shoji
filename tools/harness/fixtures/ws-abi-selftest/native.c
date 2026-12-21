@@ -19,8 +19,6 @@ static void placement_move(void *connection, void *window, void *options,
     rect->x += dx;
     rect->y += dy;
 }
-// Odin's BLR consumes raw addresses; the native compiler's typed pointers
-// carry PAC. Match the payload's binding to unslid+slide addresses exactly.
 void *shoji_abi_placement_address(uint32_t which) {
     if (which == 0) return ptrauth_strip((void *)placement_lookup, ptrauth_key_function_pointer);
     if (which == 1) return ptrauth_strip((void *)placement_bounds, ptrauth_key_function_pointer);
@@ -28,7 +26,6 @@ void *shoji_abi_placement_address(uint32_t which) {
     return NULL;
 }
 
-// Owned data only. No SkyLight calls, runtime attachment or code modification.
 typedef int32_t (*ordering_callback)(void *, const uint32_t *, const int32_t *,
                                     const uint32_t *, uint32_t, bool);
 typedef int32_t (*ordering_raw_callback)(void *, const uint32_t *, const int32_t *,

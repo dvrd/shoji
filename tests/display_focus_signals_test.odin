@@ -102,7 +102,6 @@ display_focus_activates_visible_display_and_uses_windowserver_order :: proc(
 	testing.expect_value(t, display.focused, u32(3))
 	testing.expect_value(t, display.activated, u32(20))
 	testing.expect(t, !display.warped && state.dirty)
-	// Observation, rather than issuing the command, advances active/recent state.
 	testing.expect_value(t, state.manager.active_space, u64(100))
 }
 
@@ -217,7 +216,6 @@ command_focus_signals_compare_against_last_observation_once :: proc(
 	)
 	mac.observe_changes(&state)
 	testing.expect_value(t, len(events.events), 4)
-	// A mouse/AX-observed focus transition follows the same event path.
 	mac.focus_window(&state.manager, 1); mac.observe_changes(&state)
 	testing.expect_value(t, len(events.events), 8)
 	testing.expect_value(t, events.events[4].window, u32(1))

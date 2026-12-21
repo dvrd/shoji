@@ -146,7 +146,6 @@ queued_resize_uses_execution_time_after_a_slow_refresh :: proc(t: ^testing.T) {
 	mac.execute(&m, {"config", "scroll_animation", "on"})
 	m.animation_duration = 0.5
 	now := time.duration_seconds(time.diff(time.Time{}, time.now()))
-	// Model the stale loop timestamp left behind by synchronous discovery.
 	m.scroll_time = now - 2
 	before := m.windows[1].frame.w
 	fds: [2]i32

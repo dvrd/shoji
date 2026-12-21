@@ -57,7 +57,6 @@ main :: proc() {
 				resolved, err := addition_payload_path()
 				if err != "" {fmt.eprintln(err); os.exit(1)}
 				payload = resolved
-				// Plists written before --sa took no value still carry a path.
 				if i + 1 < len(args) && !strings.has_prefix(args[i + 1], "-") {i += 1}
 				continue
 			}
@@ -109,7 +108,6 @@ main :: proc() {
 			}
 			payload, payload_err := addition_payload_path()
 			if payload_err != "" {fmt.eprintln(payload_err); os.exit(1)}
-			// Exit 3, like --ws-attach: a refusal that a retry cannot fix.
 			binary, _ := os.get_executable_path(context.temp_allocator)
 			if err := support.privileged_paths_error(binary, inject.loader_helper_path(), payload);
 			   err != "" {

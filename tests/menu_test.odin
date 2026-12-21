@@ -179,7 +179,6 @@ menu_restore_revalidates_window_and_restores_its_tab :: proc(t: ^testing.T) {
 	testing.expect_value(t, r.actions[0].kind, mac.Action_Kind.Deminimize)
 	testing.expect_value(t, r.actions[1].kind, mac.Action_Kind.Focus)
 	testing.expect_value(t, m.focused, 2)
-	// AX confirms the restore after the Dock animation.
 	w.minimized, w.ordered_in = false, true
 	testing.expect_value(t, mac.reconcile_window_memberships(&m), "")
 	n := layout.find(m.spaces[0].view.root, 2)

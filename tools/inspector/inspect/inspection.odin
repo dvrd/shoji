@@ -7,9 +7,6 @@ import "core:strings"
 import "core:os"
 import support "../../../src/support"
 
-// Bootstrap inspection
-// ------------------------------------------------------------------------
-
 Instruction :: struct {
 	address: u64,
 	op, operands: string,
@@ -145,9 +142,6 @@ check_bootstrap :: proc(c: tc.Context, args: []string) -> string {
 	return ""
 }
 
-// Mach-O normalization
-// ------------------------------------------------------------------------
-
 normalize_bytes :: proc(bytes: []u8) -> string {
 	if len(bytes) < 32 {
 		return "truncated Mach-O header"
@@ -182,9 +176,6 @@ normalize_arm64e :: proc(path: string) -> string {
 	}
 	return ""
 }
-
-// Release archive inspection
-// ------------------------------------------------------------------------
 
 verify_archive :: proc(c: tc.Context, archive: string) -> string {
 	names, err := tc.run(c, []string{"/usr/bin/tar", "-tzf", archive})

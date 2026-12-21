@@ -43,15 +43,12 @@ hello :: proc(port: u32) -> (id, pid: u32, ok: bool) {
 	return u32(reply.arg0), u32(reply.arg1), true
 }
 
-// The topmost window under a global top-left point: its WindowServer id, 0
-// for none.
 hit :: proc(port, connection: u32, x, y: i32) -> (window: u32, status: i32, ok: bool) {
 	reply, call_ok := call(port, u32(Command.Hit), u64(connection), pack_pair(x, y), 0, 0)
 	if !call_ok {return 0, 0, false}
 	return u32(reply.arg0), reply.status, true
 }
 
-// fed counts forwarded messages, shown the windows a host can show.
 server_status :: proc(port, connection: u32) -> (fed, transactions, shown: u64, code: i32, ok: bool) {
 	reply, call_ok := call(port, u32(Command.Status), u64(connection), 0, 0, 0)
 	if !call_ok {return 0, 0, 0, 0, false}
@@ -64,8 +61,6 @@ quit :: proc(port, connection: u32) -> (status: i32, ok: bool) {
 	return reply.status, true
 }
 
-// One window as the app's own transactions placed it. id is the WindowServer
-// window id. x, y are top-left global. flags are the WIRE_ bits.
 wire :: proc(port, connection, id: u32) -> (x, y, w, h: i32, flags, transactions: u64, status: i32, ok: bool) {
 	reply, call_ok := call(port, u32(Command.Wire), u64(connection), u64(id), 0, 0)
 	if !call_ok {return}

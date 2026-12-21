@@ -48,15 +48,12 @@ expect_hidden :: proc(t: ^testing.T, m: ^mac.Manager, hidden: ..u32) {
 tab_conceal_hides_tabs_beyond_the_active_and_standby :: proc(t: ^testing.T) {
 	m: mac.Manager; r: Recorder; tab_fixture(&m, &r)
 	defer mac.manager_destroy(&m); defer delete(r.actions)
-	// Off by default: tabs keep today's ordering only.
 	on, off := conceals(&r)
 	testing.expect_value(t, len(on) + len(off), 0)
 	order := tab_order(&m)
 	testing.expect_value(t, order[0], 1); testing.expect_value(t, order[1], 2)
 	testing.expect(t, !mac.config(&m, {"tab_conceal", "on"}).failed)
-	// 1 is active, 2 is the standby drawn behind it; only 3 is concealed.
 	expect_hidden(t, &m, 3)
-	// Switching tabs: 3 becomes active, 1 the standby, 2 is concealed.
 	resize(&r.actions, 0)
 	mac.execute(&m, {"window", "3", "--focus"})
 	expect_hidden(t, &m, 2)
@@ -67,7 +64,6 @@ tab_conceal_hides_tabs_beyond_the_active_and_standby :: proc(t: ^testing.T) {
 		if a.flag && first_conceal < 0 {first_conceal = i}
 	}
 	testing.expect(t, first_reveal >= 0 && first_reveal < first_conceal)
-	// A steady layout sends nothing more.
 	resize(&r.actions, 0)
 	mac.flush(&m, m.spaces[0])
 	on, off = conceals(&r)
@@ -101,12 +97,10 @@ tab_conceal_keeps_a_drawn_tab_under_closing_and_opening_tabs :: proc(t: ^testing
 	m: mac.Manager; r: Recorder; tab_fixture(&m, &r)
 	defer mac.manager_destroy(&m); defer delete(r.actions)
 	mac.config(&m, {"tab_conceal", "on"})
-	// Closing the active tab exposes the standby, which was never hidden.
 	mac.remove_window(&m, 1)
 	testing.expect(t, !m.windows[2].concealed)
 	mac.flush(&m, m.spaces[0])
 	expect_hidden(t, &m)
-	// A new tab becomes active; the previous active one stays drawn under it.
 	mac.execute(&m, {"window", "2", "--insert", "stack"})
 	niri_open(&m, 5)
 	testing.expect_value(t, tab_order(&m, 2)[0], 5)
@@ -143,7 +137,6 @@ tab_conceal_refusal_keeps_ordering_and_does_not_retry_every_flush :: proc(t: ^te
 	attempts := r.calls - calls
 	mac.flush(&m, m.spaces[0])
 	testing.expect_value(t, r.calls - calls, attempts)
-	// Leaving the concealed set clears the refusal, so a later turn retries.
 	r.fail = false
 	mac.execute(&m, {"window", "3", "--focus"})
 	testing.expect(t, !m.windows[3].conceal_refused)
@@ -198,7 +191,6 @@ conceal_journal_round_trips_and_rejects_bad_records :: proc(t: ^testing.T) {
 	testing.expect_value(t, file.entries[1].window, u32(4))
 	testing.expect(t, dock.conceal_journal_write(path, 0, entries) != "")
 	testing.expect(t, dock.conceal_journal_write(path, 1, []dock.Conceal_Record{{window = 1, owner = 2, client = 0}}) != "")
-	// The failed writes must leave the previous file intact.
 	again, _, found_again, err_again := dock.conceal_journal_read(path)
 	testing.expect(t, found_again && err_again == "")
 	testing.expect_value(t, again.boot, u64(1))
@@ -237,10 +229,8 @@ tab_swap_reorders_tabs_then_moves_the_whole_tabbed_column :: proc(t: ^testing.T)
 	m: mac.Manager; r: Recorder; tabbed_strip(&m, &r, true)
 	defer mac.manager_destroy(&m); defer delete(r.actions)
 	expect_columns(t, &m, {{1}, {2, 3}, {4}}, {false, true, false})
-	// Top bar: west/east reorder tabs inside the column first.
 	testing.expect(t, !mac.execute(&m, {"window", "--swap", "west"}).failed)
 	expect_columns(t, &m, {{1}, {3, 2}, {4}}, {false, true, false})
-	// At the first tab the column itself moves, keeping its tabbed display.
 	testing.expect(t, !mac.execute(&m, {"window", "--swap", "west"}).failed)
 	expect_columns(t, &m, {{3, 2}, {1}, {4}}, {true, false, false})
 	testing.expect(t, !mac.execute(&m, {"window", "--swap", "east"}).failed)
@@ -258,7 +248,6 @@ tab_swap_with_left_bar_reorders_on_north_south :: proc(t: ^testing.T) {
 	expect_columns(t, &m, {{1}, {3, 2}, {4}}, {false, true, false})
 	testing.expect(t, !mac.execute(&m, {"window", "--swap", "south"}).failed)
 	expect_columns(t, &m, {{1}, {2, 3}, {4}}, {false, true, false})
-	// West/east still move the whole column.
 	testing.expect(t, !mac.execute(&m, {"window", "--swap", "west"}).failed)
 	expect_columns(t, &m, {{2, 3}, {1}, {4}}, {true, false, false})
 }

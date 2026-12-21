@@ -13,8 +13,6 @@ windowserver_hook_accept_release :: proc "c" (task: u32, address, size: u64) -> 
 
 @(test)
 windowserver_hook_pending_release_preserves_ownership_until_retry :: proc(t: ^testing.T) {
-	// No mappings or instructions are accessed: installed is false and the
-	// injected callback models an alias whose release has not completed.
 	state := gate.Hook_State {
 		alias_page = 0x4000,
 		page_size = 0x4000,
@@ -33,9 +31,6 @@ windowserver_hook_pending_release_preserves_ownership_until_retry :: proc(t: ^te
 
 @(test)
 windowserver_hook_teardown_recognizes_completed_restore :: proc(t: ^testing.T) {
-	// A failed read-back check may already have published the original word.
-	// Its next teardown must accept that completed restore without overwriting
-	// an unrelated partial or conflicting state.
 	branch := u32(0x14000001)
 	testing.expect_value(t, gate.restore_decision(gate.PACIBSP, gate.PACIBSP, gate.PACIBSP, branch), gate.Restore_Decision.Restored)
 	testing.expect_value(t, gate.restore_decision(branch, branch, gate.PACIBSP, branch), gate.Restore_Decision.Write)

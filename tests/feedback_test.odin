@@ -451,7 +451,6 @@ focus_ring_ignores_hover_helpers_but_counts_real_floating_windows :: proc(
 	mac.remove_window(&m, 2)
 	testing.expect_value(t, mac.flush(&m, m.spaces[0]), "")
 	frame := m.windows[1].frame
-	// Captured from Chrome's link-status bubble during the user's reproduction.
 	helper := mac.add_window(
 		&m,
 		{
@@ -549,8 +548,6 @@ destroyed_floating_window_drops_its_ring_before_reflow_even_after_focus_changes 
 		w := state.manager.windows[1]
 		w.floating = true
 		layout.remove(&state.manager.spaces[0].view, 1)
-		// The remaining tile has a pending reflow; its native writes must not
-		// keep the destroyed floating owner's border on screen.
 		state.animations = make(map[u32]mac.Animation_Job)
 		defer delete(state.animations)
 		if proxy {
@@ -575,8 +572,6 @@ destroyed_floating_window_drops_its_ring_before_reflow_even_after_focus_changes 
 			closed_ring_layout_check, &check
 		state.windows = make(map[u32]mac.Ref)
 		defer delete(state.windows)
-		// A retained identity stands in for the destroyed AX object; matching
-		// must use the known reference rather than query the dead element.
 		element := mac.cf_string("closed floating window identity")
 		defer mac.CFRelease(element)
 		state.windows[1] = mac.CFRetain(element)
@@ -589,7 +584,7 @@ destroyed_floating_window_drops_its_ring_before_reflow_even_after_focus_changes 
 }
 
 closed_owner_probe :: proc(state: ^mac.State, window: u32) -> Maybe(bool) {
-	assert(window == 1) // Query the real owner, never its animation proxy.
+	assert(window == 1)
 	return false
 }
 unknown_owner_probe :: proc(state: ^mac.State, window: u32) -> Maybe(bool) {
@@ -1078,12 +1073,10 @@ destroyed_floating_window_drops_its_ring_before_the_structural_refresh :: proc(
 	other := mac.cf_string("other window"); defer mac.CFRelease(other)
 	element := mac.cf_string("floating owner"); defer mac.CFRelease(element)
 	state.windows[1] = element; state.windows[2] = other
-	// Another window closing leaves the ring alone.
 	mac.window_destroyed(&state, other)
 	testing.expect_value(t, r.destroyed, 0)
 	mac.window_destroyed(&state, element)
 	testing.expect_value(t, r.destroyed, 8)
-	// The window is still known until the refresh, but the ring stays down.
 	testing.expect(t, state.manager.windows[1] != nil)
 	mac.focus_ring_tick(&state)
 	testing.expect_value(t, r.created, 8)
@@ -1104,14 +1097,12 @@ new_tab_keeps_the_tab_bar_while_the_window_is_prepared :: proc(t: ^testing.T) {
 	mac.focus_ring_tick(&state)
 	created, destroyed := r.created, r.destroyed
 	testing.expect_value(t, state.tab_indicator.count, 2)
-	// The new window has focus but is still being prepared concealed.
 	w := mac.discover_window(&state.manager, {id = 30, pid = 70, role = "AXWindow", subrole = "AXStandardWindow", space = 100, display = 10, frame = {100, 100, 440, 288}})
 	mac.focus_window(&state.manager, 30)
 	mac.focus_ring_tick(&state)
 	testing.expect_value(t, r.destroyed, destroyed)
 	testing.expect_value(t, r.created, created)
 	testing.expect_value(t, state.tab_indicator.count, 2)
-	// The hold is bounded: a window that never joins releases the decorations.
 	state.focus_ring.pending_since = time.tick_add(state.focus_ring.pending_since, -time.Second)
 	mac.focus_ring_tick(&state)
 	testing.expect_value(t, state.tab_indicator.count, 0)

@@ -33,9 +33,6 @@ raw_forward :: proc "c" (connection: rawptr, ids: [^]u32, operations: [^]i32, re
 }
 
 main :: proc() {
-	// Regression for the 2026-11-04 signed-pointer/BLR failure. This exercises
-	// lookup, four-double C struct return and pointer+double movement ABI using
-	// owned C data, before any optional trampoline experiments.
 	Rect :: struct {x, y, w, h: f64}
 	lookup := transmute(proc "c" (wid: u32) -> rawptr)shoji_abi_placement_address(0)
 	bounds := transmute(proc "c" (window: rawptr) -> Rect)shoji_abi_placement_address(1)
@@ -49,8 +46,6 @@ main :: proc() {
 		fmt.eprintln("FAIL: placement C ABI"); os.exit(1)
 	}
 	fmt.println("PASS: raw-address placement ABI; lookup, CGRect HFA return, three pointers + two doubles")
-	// The native compiler authenticates C function pointers. The Odin callback
-	// itself is a raw procedure value in this project's arm64e compiler.
 	callback := transmute(Ordering_Callback)uintptr(inject.sign_function(u64(uintptr(rawptr(forward)))))
 	if len(os.args) == 2 && os.args[1] == "--trampoline" {
 		run_trampoline(callback)

@@ -1,9 +1,5 @@
 package tests
 
-// I6: the service `--compositor` flag writes the opt-in gate into the launchd
-// plist (a domain-level launchctl setenv does not reach an already-defined
-// agent), and `service status` renders a per-feature compositor row.
-
 import "core:strings"
 import "core:testing"
 import health "../src/health"
@@ -11,10 +7,7 @@ import service "../src/service"
 
 @(test)
 service_compositor_flag_sets_the_plist_env :: proc(t: ^testing.T) {
-	// configuration allocates on context.allocator; route it to the temp
-	// allocator the harness resets between tests.
 	context.allocator = context.temp_allocator
-	// /bin/sh is an executable regular file, which is all configuration checks.
 	with, err_with := service.configuration("/bin/sh", "/tmp", compositor = true)
 	testing.expect_value(t, err_with, "")
 	testing.expect(t, strings.contains(with, "EnvironmentVariables"))
@@ -23,7 +16,6 @@ service_compositor_flag_sets_the_plist_env :: proc(t: ^testing.T) {
 	without, err_without := service.configuration("/bin/sh", "/tmp", compositor = false)
 	testing.expect_value(t, err_without, "")
 	testing.expect(t, !strings.contains(without, "SHOJI_COMPOSITOR"))
-	// RunAtLoad must still follow the ProgramArguments array in both plists.
 	testing.expect(t, strings.contains(without, "</array><key>RunAtLoad</key>"))
 }
 

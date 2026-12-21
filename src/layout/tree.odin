@@ -3,9 +3,6 @@ package layout
 import n "../native"
 import "core:math"
 
-// Layout tree
-// ------------------------------------------------------------------------
-
 Rect :: n.Rect
 
 Split :: enum {
@@ -167,7 +164,6 @@ clear_zoom :: proc(n: ^Node) {
 	clear_zoom(n.left)
 	clear_zoom(n.right)
 }
-// Preserve yabai's truncation and half-pixel rounding when partitioning a frame.
 partition :: proc(r: Rect, split: Split, ratio, gap: f64) -> (a, b: Rect) {
 	a, b = r, r
 	if split == .Vertical {
@@ -288,8 +284,6 @@ restore_zooms :: proc(v: ^View, records: []Zoom_Record) {
 	}
 }
 
-// Only live admission opts into joining a tab. Enumerating the desktop or
-// moving existing columns must preserve their separate layout.
 add :: proc(v: ^View, id: u32, insertion: u32 = 0, join_tab: bool = false) -> bool {
 	if id == 0 || find(v.root, id) != nil || v.layout == .Float {
 		return false
@@ -311,7 +305,6 @@ add :: proc(v: ^View, id: u32, insertion: u32 = 0, join_tab: bool = false) -> bo
 	if v.layout == .Scroll {
 		scroll_before_add(v, id)
 	}
-	// A directional insert and a full tab stack both need a new column.
 	joins :=
 		join_tab && v.layout == .Scroll && n.column_tabbed &&
 		n.count > 0 && n.count < MAX_STACK && n.insert_first == nil
@@ -441,9 +434,6 @@ swap :: proc(a, b: ^Node) -> bool {
 	return true
 }
 
-// Scroll columns trade places whole: width policy, display mode (tabbed,
-// full width) and row heights belong to the column's windows, not to its slot
-// in the strip. Only tree links and slot geometry stay behind.
 swap_columns :: proc(a, b: ^Node) -> bool {
 	if !leaf(a) || !leaf(b) || a == b {
 		return false

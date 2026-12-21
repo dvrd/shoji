@@ -1,11 +1,7 @@
 package txn
 
-// The transaction reader and the window table it fills. This package has no
-// system imports: the display relay and the WindowServer payload both read
-// the same op stream with it.
-
-CAP :: 256 // windows one table holds
-HEADER_SIZE :: 24 // mach_msg_header_t
+CAP :: 256
+HEADER_SIZE :: 24
 
 load_u32 :: proc "contextless" (buf: []u8, off: int) -> (value: u32, ok: bool) {
 	if off < 0 || len(buf) < off + 4 {return}

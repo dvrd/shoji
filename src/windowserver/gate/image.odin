@@ -15,8 +15,6 @@ Image_Segment :: struct {
 	maxprot, initprot, sections, flags: u32,
 }
 
-// Parse only a loaded image identified by dladdr. The final shared identity
-// validator still has to accept the location before any candidate bytes are read.
 inspect_ordering_image :: proc(base: rawptr) -> (location: Ordering_Location, ok: bool) {
 	if base == nil {return}
 	header := (^Image_Mach_Header)(base)

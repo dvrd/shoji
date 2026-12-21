@@ -104,7 +104,6 @@ native_scroll_callback_routes_and_coalesces_pixels_without_app_scroll_capture ::
 		return
 	}
 	defer mac.CFRelease(event)
-	// Synthetic events otherwise inherit the real cursor, outside our display fixture.
 	CGEventSetLocation(event, {10, 10})
 	state.manager.mouse_display = 10
 	CGEventSetIntegerValueField(event, 88, 1)

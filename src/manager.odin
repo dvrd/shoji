@@ -7,9 +7,6 @@ import "core:strings"
 import dock "dock"
 import layout "layout"
 
-// Manager state and reconciliation
-// ------------------------------------------------------------------------
-
 Scroll_Return :: struct {
 	space:             u64,
 	previous, next:    u32,
@@ -38,39 +35,24 @@ Window :: struct {
 	min_width, min_height, max_width, max_height:             f64,
 	ordered_in:                                               Maybe(bool),
 	root_window:                                              Maybe(bool),
-	// SLS parent window. Unmanaged children follow this window's frame delta.
 	parent:                                                   u32,
 	rules_pending, grabbed:                                   bool,
 	rule_error:                                               string,
-	// Last matched scroll-opening rule. Applied when this window is in a
-	// scrolling column, including a later switch onto the scroll layout.
 	rule_maximize:                                            Maybe(bool),
 	rule_column_width, rule_column_display:                   string,
 	windowed_frame:                                           Maybe(Rect),
 	scroll_return:                                            Maybe(Scroll_Return),
-	// Relative to the usable tile area; retained only during a lone-tile drag.
 	solo_tile_frame:                                          Maybe(Rect),
 	can_move:                                                 bool,
 	can_resize:                                               Maybe(bool),
 	application_accessory:                                    bool,
-	// A gated WindowServer move (C1 batch, C4 landing) already shows the new
-	// position, but the owning app was not told; the next frame write must
-	// send AXPosition even though WindowServer's bounds match the target.
 	server_placed:                                            bool,
-	// Moved by a gated camera batch during scroll motion: WindowServer shows
-	// the frame, the app has not been told. The first unbatched flush resyncs.
 	ax_stale:                                                 bool,
-	// Accessibility lists no window for it. Found in WindowServer's table;
-	// placed and ordered through the payload. It keeps its own size.
 	server_held:                                              bool,
-	// Inactive tab hidden through the Dock payload (not drawn, not hit-tested).
 	concealed:                                                bool,
-	// Parked frame clipped to the viewport. Coords are window-local. Cleared
-	// once the frame sits fully inside again.
 	viewport_clipped:                                         bool,
 	clip_repaired:                                            bool,
 	clip_x, clip_y, clip_w, clip_h:                           i32,
-	// The payload refused to conceal; retried once the window is active again.
 	conceal_refused:                                          bool,
 	manage_override:                                          Maybe(bool),
 	id:                                                       u32,
@@ -82,8 +64,6 @@ Window :: struct {
 	space:                                                    u64,
 	focused, floating, minimized, hidden, fullscreen, sticky: bool,
 	shadow:                                                   bool,
-	// Shadow tag cleared while this tab is concealed. The desired shadow stays
-	// in `shadow`; this only means the tag has to come back on reveal.
 	shadow_held:                                              bool,
 	opacity:                                                  f64,
 	opacity_override, scratchpad_hidden:                      bool,
@@ -156,8 +136,6 @@ Layout_Move :: struct {
 	window: u32,
 	x, y:   f64,
 }
-// Window moves in one camera frame. Owned focus-ring and tab-indicator moves
-// are added on top, up to the gate's LAYOUT_LIMIT (32 + 8 + 32).
 LAYOUT_BATCH_LIMIT :: 32
 OWNED_BATCH_LIMIT :: 40
 Layout_Batch :: #type proc(user: rawptr, moves: []Layout_Move) -> bool
@@ -166,11 +144,7 @@ Manager :: struct {
 	resize_fade:                                                  bool,
 	motion_trace:                                                 Motion_Trace,
 	scroll_animate:                                               bool,
-	// I6: the display relay composites hosted windows, so when it runs the daemon
-	// skips its own open-conceal (the relay owns those surfaces) and tiles the
-	// windows for app-position hosting instead of deferring them forever.
 	compositor_hosting:                                           bool,
-	// B02: conceal inactive tabs instead of only ordering them behind.
 	tab_conceal:                                                  bool,
 	scroll_frame_pacing:                                          bool,
 	scroll_time:                                                  f64,
@@ -234,29 +208,19 @@ Manager :: struct {
 	backend:                                                      Backend,
 	backend_user:                                                 rawptr,
 	focus_presented:                                              proc(user: rawptr),
-	// Frame-atomic position batch through the WindowServer gate (C1). Called with backend_user;
-	// true only when every move was applied. Nil → per-window frames.
 	layout_batch:                                                 Layout_Batch,
-	// Dock presentation for viewport clip. Nil skips it (tests, no payload).
 	present:                                                      proc(
 		user: rawptr,
 		req: dock.Present_Request,
 	) -> string,
 	clip_noted:                                                   bool,
-	// Viewport clip is off until GlobalClipShape's coordinate space is
-	// live-checked: window-local rects cut windows at the bottom on 26B123.
-	// Off, each window gets one unbounded clip to undo an earlier cut.
 	viewport_clip:                                                bool,
-	// While set, scroll_camera_apply stores moves instead of sending them.
-	// layout_frame_submit sends those moves and any owned surfaces together.
 	camera_hold:                                                  bool,
 	camera_held:                                                  int,
 	camera_moves:                                                 [LAYOUT_BATCH_LIMIT]Layout_Move,
-	// Empty skips the Dock-restart check. The daemon sets the journal path.
 	conceal_journal:                                              string,
 	conceal_boot:                                                 u64,
 	conceal_stamp:                                                i64,
-	// Daemon-only WindowServer diagnostics (`debug ws`); nil elsewhere.
 	ws_debug:                                                     proc(
 		user: rawptr,
 		dump: bool,
@@ -265,12 +229,9 @@ Manager :: struct {
 	ws_coverage:                                                  proc(user: rawptr) -> string,
 	ws_move:                                                      proc(user: rawptr, window: u32, x, y: i32) -> string,
 	ws_order:                                                     proc(user: rawptr, window: u32, operation: i32, relative: u32) -> string,
-	// Daemon-only runtime health JSON (`query --health`); nil elsewhere.
 	health_report:                                                proc(user: rawptr) -> string,
 	health_user:                                                  rawptr,
-	// Daemon-only `notify test`: posts a test notification; nil elsewhere.
 	health_notify_test:                                           proc(user: rawptr) -> Response,
-	// Daemon-only `config windowserver_gate [on|off]`; "" queries. Nil elsewhere.
 	ws_gate_control:                                              proc(
 		user: rawptr,
 		value: string,
@@ -278,7 +239,6 @@ Manager :: struct {
 	ws_gate_user:                                                 rawptr,
 	rules:                                                        [dynamic]Rule,
 	signals:                                                      [dynamic]Signal,
-	// Opt-in. See workspaces_niri.odin. Both stay off so existing Spaces are left alone.
 	dynamic_workspaces, workspace_hotplug, workspace_reconciling: bool,
 	workspace_seq:                                                u64,
 	workspace_pending_display:                                    [WORKSPACE_PENDING_MAX]u32,
@@ -407,11 +367,6 @@ managed :: proc(w: ^Window) -> bool {
 	if override, ok := w.manage_override.?; ok {
 		return override
 	}
-	// A server-held window is one WindowServer's table lists but Accessibility
-	// does not: a gate-hosted app whose context the relay composites. The daemon
-	// positions it through WindowServer, so it is as tileable as a standard
-	// window — it just carries WindowServer's generic AXUnknown subrole. Treat it
-	// as managed so a tiled layout (scroll) adopts it into the column tree.
 	if w.server_held {
 		return true
 	}
@@ -431,11 +386,6 @@ add_window :: proc(m: ^Manager, window: Window) -> ^Window {
 	w.role = strings.clone(window.role)
 	w.subrole = strings.clone(window.subrole)
 	w.scratchpad = strings.clone(window.scratchpad)
-	// A confirmed fixed-size window must keep its native geometry. Unknown
-	// capabilities remain eligible; explicit management rules run afterward. A
-	// server-held window reports can_resize=false (WindowServer places, never
-	// resizes, it), but it is still tiled: the column honours its native width
-	// rather than floating it out of the layout.
 	if resizable, known := w.can_resize.?;
 	   !w.server_held && (w.application_accessory || (known && !resizable)) {
 		w.floating = true
@@ -574,7 +524,6 @@ scroll_return_restore :: proc(w: ^Window, space: ^Space) -> bool {
 		if !layout.stack_push(n, w.id) {
 			continue
 		}
-		// stack_push inserts after the active row; restore the saved row order.
 		at := 0
 		for n.windows[at] != w.id {at += 1}
 		row := min(r.row, n.count - 1)
@@ -617,8 +566,6 @@ scroll_return_restore :: proc(w: ^Window, space: ^Space) -> bool {
 	return true
 }
 
-// Remove stale membership before adding newly visible windows. A tab switch
-// in a full stack must release the outgoing slot before inserting its replacement.
 reconcile_window_memberships :: proc(m: ^Manager) -> string {
 	for space in m.spaces {
 		remove_ids := make([dynamic]u32, context.temp_allocator)
@@ -728,9 +675,6 @@ Deferred_Frame :: struct {
 	frame:  Rect,
 }
 
-// C1: a tiled relayout made only of moves (sizes unchanged), unanimated and
-// small enough for the gate's plan, lands in one WindowServer frame before
-// the per-window writes. Any other shape skips the batch.
 layout_batch_eligible :: proc(m: ^Manager, deferred: []Deferred_Frame, live_resize: bool) -> bool {
 	if m.layout_batch == nil ||
 	   live_resize ||
@@ -748,12 +692,6 @@ layout_batch_eligible :: proc(m: ^Manager, deferred: []Deferred_Frame, live_resi
 	return true
 }
 
-// E2: a scroll camera frame moves whole columns without resizing them. While
-// a finger drags the strip or the camera spring runs, those moves go through
-// one gated batch per frame so every window lands in the same WindowServer
-// frame. Accessibility learns the final position from the first flush after
-// the camera is still (Window.ax_stale): the release flush when the spring is
-// off, otherwise the flush that settles the spring.
 scroll_camera_batching :: proc(m: ^Manager, s: ^Space, live_resize: bool) -> bool {
 	moving := s.view.scroll.dragging || (m.scroll_animate && s.view.scroll.motion.active)
 	return(
@@ -765,8 +703,6 @@ scroll_camera_batching :: proc(m: ^Manager, s: ^Space, live_resize: bool) -> boo
 	)
 }
 
-// A later flush in the same held frame replaces a window's position.
-// False when this flush's new windows do not fit; nothing from it is stored.
 camera_hold_store :: proc(m: ^Manager, moves: []Deferred_Frame) -> bool {
 	fresh := 0
 	for d in moves {
@@ -818,10 +754,6 @@ layout_frame_fallback :: proc(m: ^Manager, moves: []Layout_Move) {
 	}
 }
 
-// Sends the held camera moves and `owned` surfaces in one layout batch.
-// False means `owned` was not in a successful batch; the caller places those
-// surfaces itself. Held window moves are still applied, by the batch or by
-// the per-window fallback.
 layout_frame_submit :: proc(m: ^Manager, owned: []Layout_Move) -> bool {
 	held := m.camera_held
 	windows := m.camera_moves[:held]
@@ -853,8 +785,6 @@ layout_frame_submit :: proc(m: ^Manager, owned: []Layout_Move) -> bool {
 	return false
 }
 
-// Batches the frame's pure moves; any failure (too many windows, a window
-// still animating, the gate refusing) falls back to per-window writes.
 scroll_camera_apply :: proc(m: ^Manager, moves: []Deferred_Frame, live_resize: bool) -> string {
 	if len(moves) == 0 {
 		return ""
@@ -868,8 +798,6 @@ scroll_camera_apply :: proc(m: ^Manager, moves: []Deferred_Frame, live_resize: b
 			}
 			return ""
 		}
-		// This flush does not fit. Keep earlier holds, refresh any window
-		// already in them, and place only the new windows one by one.
 		for d in moves {
 			replaced := false
 			for i in 0 ..< m.camera_held {
@@ -942,12 +870,9 @@ flush :: proc(m: ^Manager, s: ^Space, live_resize: bool = false) -> string {
 	if m.suspended || m.gesture_active || s == nil || s.view.layout == .Float {
 		return ""
 	}
-	// Thumbnail overview owns frames on this display until it closes.
 	if m.overview.active && s.display == m.overview.display {
 		return ""
 	}
-	// Parent frames before this flush moves them. dialog_follow adds the delta
-	// to unmanaged children, including a held camera batch.
 	parent_before := make(map[u32]Rect, context.temp_allocator)
 	for _, w in m.windows {
 		if w == nil || w.parent == 0 || w.space != s.id {
@@ -987,8 +912,6 @@ flush :: proc(m: ^Manager, s: ^Space, live_resize: bool = false) -> string {
 		return "scroll layout requires positive usable display dimensions"
 	}
 	if s.view.layout == .Scroll {
-		// Floating focus and the gap between close and the next AX focus event
-		// must not discard this Space's active scrolling column.
 		target := m.focused
 		if layout.find(s.view.root, target) == nil {
 			target = s.view.scroll.focused
@@ -1050,9 +973,6 @@ flush :: proc(m: ^Manager, s: ^Space, live_resize: bool = false) -> string {
 				}
 			}
 			if s.view.layout != .Scroll {
-				// The tile is the intent. An app that settles at another size
-				// keeps it: asking again for a size it refused would leave the
-				// model at a frame the window never had.
 				w.size_intent = {
 					w       = r.w,
 					h       = r.h,
@@ -1109,10 +1029,6 @@ flush :: proc(m: ^Manager, s: ^Space, live_resize: bool = false) -> string {
 	if err := scroll_camera_apply(m, camera_moves[:], live_resize); err != "" {
 		return err
 	}
-	// The batch is a visual pre-apply: WindowServer moves every window in one
-	// frame, but owning apps are not told (c1c2-foreign-20261105). The normal
-	// per-window writes below then resync each app at the position it already
-	// shows, so they cause no visible movement.
 	if layout_batch_apply(m, deferred[:], live_resize) {
 		for d in deferred {d.window.server_placed = true}
 	}
@@ -1142,9 +1058,6 @@ flush :: proc(m: ^Manager, s: ^Space, live_resize: bool = false) -> string {
 	return ""
 }
 
-// The most recent inactive tab (order[1]) stays drawn as a standby directly
-// behind the active one. Closing the active tab or opening a new, not yet
-// drawn one then exposes that tab instead of the desktop until the next flush.
 TAB_STANDBY :: 1
 
 tab_concealable :: proc(s: ^Space, id: u32) -> bool {
@@ -1163,14 +1076,6 @@ tab_concealable :: proc(s: ^Space, id: u32) -> bool {
 	return false
 }
 
-// B02: ordering alone leaves an inactive tab's edges visible and its frame
-// clickable. Concealment hides it from drawing and hit-testing; the payload
-// reveals it on its own if this daemon dies.
-// Reveals run before conceals: a tab switch shows the new tab (already raised
-// above) before hiding the old one, so no frame shows neither.
-// A Dock restart rewrites the conceal journal with a new boot. Windows that
-// the previous payload refused can be tried again; a rewrite that keeps the
-// boot (the same payload saving the table) does not retry.
 conceal_payload_changed :: proc(m: ^Manager) {
 	if m.conceal_journal == "" {
 		return
@@ -1196,10 +1101,6 @@ tab_conceal_sync :: proc(m: ^Manager, s: ^Space) {
 	for pass in ([2]bool{false, true}) {tab_conceal_pass(m, s, pass)}
 }
 
-// An unmanaged child (a sheet, modal, or popover with an SLS parent) moves by
-// the same delta as its owner. Movement-group symbols take an unproven
-// argument, so this is a frame translation. A held camera stores the child
-// in that frame's batch; a full batch falls through to a direct move.
 dialog_follow :: proc(m: ^Manager, s: ^Space, before: map[u32]Rect) {
 	for _, w in m.windows {
 		if w == nil || w.parent == 0 || w.space != s.id || managed(w) {
@@ -1239,10 +1140,6 @@ dialog_follow :: proc(m: ^Manager, s: ^Space, before: map[u32]Rect) {
 	}
 }
 
-// Clip the parked frame to this space's viewport. Parking keeps a sliver on
-// the current display; the clip hides the part that would spill onto the next
-// one, and drops hit-testing there too. A frame that fits again restores the
-// full window-local rect. An unchanged rect is not sent.
 viewport_clip_sync :: proc(m: ^Manager, s: ^Space) {
 	if m.present == nil {
 		return
@@ -1303,15 +1200,11 @@ viewport_clip_sync :: proc(m: ^Manager, s: ^Space) {
 	}
 }
 
-// Sends one unbounded clip per window to undo a cut left by an earlier daemon.
-// A failure stops this flush; the next flush retries.
 viewport_clip_repair :: proc(m: ^Manager, s: ^Space) {
 	for _, win in m.windows {
 		if win == nil || win.space != s.id || !managed(win) || win.clip_repaired {
 			continue
 		}
-		// GlobalClipShape is not window-local. A rect of the window's own size
-		// at the origin cuts the bottom (and the right) by the window origin.
 		clip := dock.Present_Request {
 			window     = win.id,
 			mask       = dock.PRESENT_CLIP,
@@ -1365,8 +1258,6 @@ tab_conceal_pass :: proc(m: ^Manager, s: ^Space, conceal: bool) {
 		if want != conceal {
 			continue
 		}
-		// Before the early-out: a reveal that already matched still has to
-		// retry a shadow the payload did not put back.
 		if !want && w.shadow_held {
 			tab_shadow_restore(m, w)
 		}
@@ -1377,8 +1268,6 @@ tab_conceal_pass :: proc(m: ^Manager, s: ^Space, conceal: bool) {
 			continue
 		}
 		if err := perform(m, {kind = .Conceal, window = w.id, flag = want}); err != "" {
-			// A refused conceal keeps today's ordered-behind tab. A failed
-			// reveal stays recorded and is retried by the next flush.
 			if want {
 				w.conceal_refused = true
 			}
@@ -1419,7 +1308,6 @@ tab_shadow_restore :: proc(m: ^Manager, w: ^Window) {
 	w.shadow_held = false
 }
 
-// Reveals every concealed window, at shutdown or when concealment is disabled.
 tab_conceal_release :: proc(m: ^Manager) {
 	for _, w in m.windows {
 		if w == nil || !w.concealed {
@@ -1619,12 +1507,9 @@ set_layout :: proc(m: ^Manager, s: ^Space, mode: layout.Layout) {
 	}
 	layout.node_destroy(s.view.root)
 	s.view.root = new(layout.Node)
-	// Stable window-id order makes a layout rebuild deterministic.
 	ids: [dynamic]u32
 	defer delete(ids)
 	for id, w in m.windows {
-		// Choosing a tiled layout explicitly adopts existing eligible windows;
-		// a newcomer still preparing must continue through admission.
 		if w.space == s.id && mode != .Float && w.opening.phase == .Excluded && managed(w) {
 			w.opening.phase = .Admitted
 		}

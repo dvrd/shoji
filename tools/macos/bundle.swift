@@ -1,6 +1,4 @@
 #!/usr/bin/swift
-// Package the existing signed runtime as a macOS background application.
-// Run: tools/macos/bundle.swift   (task build:app)
 import Foundation
 import Darwin
 
@@ -18,7 +16,6 @@ func run(_ args: [String]) {
 let identifier = "tech.shoji.window-manager"
 let env = ProcessInfo.processInfo.environment
 
-// Repo root = two directories above this script (tools/macos/bundle.swift).
 let script = URL(fileURLWithPath: CommandLine.arguments[0],
                  relativeTo: URL(fileURLWithPath: fm.currentDirectoryPath)).standardizedFileURL
 let root = script.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -30,7 +27,6 @@ guard fm.fileExists(atPath: binary.path), fm.fileExists(atPath: icon.path) else 
     fail("Build bin/shoji and generate assets/macos/Shoji.icns first")
 }
 
-// Ad-hoc signing in CI; otherwise the persistent local identity from signing.json.
 var signing = ["--sign", "-"]
 if env["SHOJI_ADHOC_SIGNING"] != "1" {
     let configHome = env["XDG_CONFIG_HOME"].map { URL(fileURLWithPath: $0) }
@@ -52,10 +48,6 @@ if let attrs = try? fm.attributesOfItem(atPath: destination.path),
     fail("Refusing to replace a symlinked app bundle")
 }
 
-// Accessibility resolves the daemon's executable by vnode. Unlinking a live
-// bundle after the swap breaks that lookup for newly launched applications.
-// Keep the signed bundle intact until its last process exits. A failed lookup
-// also defers cleanup to a later build.
 let stagePrefix = ".shoji-app-"
 func reapRetiredBundle(_ directory: URL) {
     let name = directory.lastPathComponent
@@ -74,7 +66,6 @@ for directory in (try? fm.contentsOfDirectory(at: binDir, includingPropertiesFor
     reapRetiredBundle(directory)
 }
 
-// Stage the candidate, verify it, then atomically replace the previous bundle.
 let stage = binDir.appendingPathComponent(stagePrefix + UUID().uuidString)
 let app = stage.appendingPathComponent("Shoji.app")
 let contents = app.appendingPathComponent("Contents")
@@ -92,8 +83,6 @@ for name in ["shoji", "shoji-loader"] {
         catch { fail("cannot copy \(name): \(error)") }
     }
 }
-// `shoji --load-sa` loads the Dock payload from Resources; the sudoers rule
-// pins only the executable, so the payload must travel inside the bundle.
 let payload = binDir.appendingPathComponent("shoji-sa.dylib")
 guard fm.fileExists(atPath: payload.path) else { fail("missing \(payload.path); run task addition") }
 do { try fm.copyItem(at: payload, to: resources.appendingPathComponent("shoji-sa.dylib")) }
@@ -118,7 +107,6 @@ run(["/usr/bin/codesign", "--force"] + signing + ["--identifier", identifier, "-
 run(["/usr/bin/codesign", "--verify", "--strict", "--deep", app.path])
 
 if fm.fileExists(atPath: destination.path) {
-    // Keep the active LaunchAgent's path valid even during an update.
     guard renamex_np(app.path, destination.path, UInt32(RENAME_SWAP)) == 0 else {
         fail("cannot exchange app bundles: \(String(cString: strerror(errno)))")
     }

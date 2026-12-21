@@ -1,8 +1,5 @@
 package service
 
-// The Accessibility trust checks `service start` waits on before launching
-// the daemon. The daemon's own bindings live in the root package's backend.
-
 import "../native"
 
 foreign import accessibility_ax "system:ApplicationServices.framework"

@@ -20,9 +20,6 @@ import layout "layout"
 
 foreign import libc "system:c"
 
-// Daemon lifecycle and event loop
-// ------------------------------------------------------------------------
-
 @(default_calling_convention = "c")
 foreign libc {
 	_NSGetEnviron :: proc() -> ^[^]cstring ---
@@ -32,9 +29,6 @@ stop_handler :: proc "c" (signal: posix.Signal) {
 	sync.atomic_store(&stop_requested, 1)
 }
 
-// Runs the startup configuration once. It waits for a verified Dock payload
-// so payload-dependent settings apply, but not indefinitely: once recovery is
-// reported as failed, the rest of the configuration still applies.
 startup_config_start :: proc(
 	path: string,
 	reload: ^Addition_Reload,
@@ -57,10 +51,6 @@ startup_config_start :: proc(
 	return true
 }
 
-// shojirc sets the focus ring's style through the command socket, so it runs
-// after the daemon starts. Drawing the ring before it finishes would flash
-// the default style. The hold is bounded so a slow or hung configuration,
-// or a long Dock payload wait, cannot hide focus feedback indefinitely.
 FOCUS_RING_CONFIG_HOLD :: 15 * time.Second
 
 focus_ring_hold_tick :: proc(state: ^State, run: ^Config_Run, start, now: time.Time) {
@@ -118,9 +108,6 @@ inspect :: proc() -> int {
 	return 0
 }
 
-// Read each tracked window at most once per burst. A title notification
-// alone costs one attribute, and a geometry echo need not enumerate apps.
-// Leave membership and fullscreen transitions to full reconciliation.
 refresh_changed_windows :: proc(state: ^State) -> (needs_flush, ok: bool) {
 	state.window_dirty = false
 	for id, w in state.manager.windows {
@@ -158,8 +145,6 @@ flush_visible :: proc(m: ^Manager) {
 	}
 }
 
-// False requests a full scan, for example when a newly focused window
-// has not been admitted yet. Never postpone the periodic reconciliation.
 refresh_pending :: proc(state: ^State, now: time.Time) -> bool {
 	if state.mouse.tab_pending != 0 {return true}
 	windows := state.window_dirty && time.diff(state.window_refresh_at, now) >= 0
@@ -193,9 +178,6 @@ desktop_refresh_tick :: proc(
 	now: time.Time,
 	collect: proc(_: ^State) = refresh,
 ) {
-	// AXMoved/AXResized arrive for every frame we write. Rediscovering all
-	// applications here puts synchronous AX reads between pointer updates.
-	// Keep notifications dirty and reconcile once the interactive drag ends.
 	if !state.structural_dirty {
 		if w := state.manager.windows[state.manager.focused];
 		   w != nil && !managed(w) && state.mouse.buttons != 0 {
@@ -234,8 +216,6 @@ desktop_refresh_tick :: proc(
 	last^ = now
 }
 
-// Reconcile native changes before selecting command targets, then let this
-// iteration's presentation see any new animation jobs immediately.
 desktop_commands_tick :: proc(
 	server: ^Command_Server,
 	state: ^State,
@@ -265,8 +245,6 @@ run :: proc(config_path: string, payload_path: string = "", validation_pid: i32 
 		)
 		return 1
 	}
-	// A timeout on an application element does not cover its windows or
-	// notification elements. Bound all AX calls made by this daemon.
 	if system := AXUIElementCreateSystemWide(); system != nil {
 		if code := AXUIElementSetMessagingTimeout(system, AX_TIMEOUT); code != 0 {
 			fmt.eprintln("shoji: could not set Accessibility timeout:", code)
@@ -505,16 +483,12 @@ run :: proc(config_path: string, payload_path: string = "", validation_pid: i32 
 	return 0
 }
 
-// Daemon health owner: connects the Dock payload reloader, the startup
-// configuration run and notifications, and answers `query --health`.
-
-
 Runtime_Health :: struct {
 	reload:     ^Addition_Reload,
 	config:     Config_Run,
 	notifier:   Notifier,
-	attach:     ^Ws_Attach_Runtime, // nil outside the daemon
-	compositor: Compositor_Run, // I6: supervised display relay
+	attach:     ^Ws_Attach_Runtime,
+	compositor: Compositor_Run,
 }
 
 health_start :: proc(h: ^Runtime_Health, m: ^Manager) {
@@ -544,7 +518,6 @@ health_tick :: proc(h: ^Runtime_Health, now: time.Time) {
 	compositor_supervise(&h.compositor, now)
 }
 
-// Routes a reaped child to its owner by process ID.
 health_child_finished :: proc(h: ^Runtime_Health, pid, status: i32, now: time.Time) {
 	exit := health.child_exit_from_status(status)
 	if addition_reload_finished(h.reload, pid, exit, now) {
@@ -628,8 +601,6 @@ health_notifier_name :: proc(n: ^Notifier) -> string {
 	return "unknown"
 }
 
-// Posts a visible test notification. The time keeps repeated tests from being
-// deduplicated; the rate limit still applies and is reported.
 health_notify_test :: proc(user: rawptr) -> Response {
 	n := &(^Runtime_Health)(user).notifier
 	switch health_notifier_name(n) {
@@ -652,9 +623,6 @@ health_notify_test :: proc(user: rawptr) -> Response {
 	return success("posted test notification\n")
 }
 
-// Desktop refresh
-// ------------------------------------------------------------------------
-
 application_create :: proc(
 	running: ^objc.Object,
 	pid: i32,
@@ -663,7 +631,6 @@ application_create :: proc(
 	app: Application
 	app.policy = policy
 	app.element = AXUIElementCreateApplication(pid)
-	// Accessory helpers must not hold up the desktop event loop.
 	AXUIElementSetMessagingTimeout(app.element, policy == 1 ? 0.025 : AX_TIMEOUT)
 	app.name = strings.clone(
 		objc_text(intrinsics.objc_send(^objc.Object, running, "localizedName")),
@@ -692,8 +659,6 @@ application_observe :: proc(state: ^State, pid: i32, app: ^Application) {
 	}
 }
 
-// Only the desktop scan probes a stalled app. Preserve its windows and
-// suspend per-frame reads until it answers again.
 application_windows :: proc(
 	app: ^Application,
 	now: time.Time,
@@ -755,8 +720,6 @@ refresh :: proc(state: ^State) {
 		seen_apps[pid] = true
 		app, exists := state.applications[pid]
 		if !poll_application_windows(pid, policy, frontmost_pid, accessory_owners, owners_known) {
-			// Keep existing references for off-screen panels. The WindowServer
-			// retention pass below detects disappearance without synchronous AX reads.
 			if exists {
 				app.hidden = intrinsics.objc_send(bool, running, "isHidden")
 				state.applications[pid] = app
@@ -775,7 +738,6 @@ refresh :: proc(state: ^State) {
 		}
 		state.applications[pid] = app
 		if list == nil {
-			// A temporarily unresponsive application is not evidence its windows were destroyed.
 			for id, w in m.windows {
 				if w.pid == pid {
 					w.hidden = hidden
@@ -791,15 +753,12 @@ refresh :: proc(state: ^State) {
 				continue
 			}
 			seen[id] = true
-			// Accessibility lists it after all: let it come in as any new window.
 			if held := m.windows[id]; held != nil && held.server_held {
 				remove_window(m, id)
 			}
 			observation := collect_window(state, app, element, id, pid, policy, hidden)
 			new_window := state.manager.windows[id] == nil
 			w := opening_observe(state, app, element, observation)
-			// Rules run after the observed state is complete. Initial rules are
-			// still applied by add_window before insertion into a layout.
 			if !state.read_only && !new_window && w.rules_pending {
 				refresh_window_rules(m, w)
 			}
@@ -839,8 +798,6 @@ refresh :: proc(state: ^State) {
 Close_Focus_Recovery :: struct {
 	space:                  u64,
 	deadline, next_attempt: time.Time,
-	// A minimized window stays in the model. Limit its handoff to the
-	// original stack, excluding IDs reused since the observation.
 	minimized:              u32,
 	last_generation:        u64,
 	peers:                  [layout.MAX_STACK]u32,
@@ -859,7 +816,6 @@ minimized_focus_begin :: proc(state: ^State, w: ^Window) {
 		if n.count < 2 || (s.view.layout == .Scroll && !n.column_tabbed) {return}
 		copy(p.peers[:], n.order[:n.count])
 	} else {
-		// WindowServer may order the window out a scan before AXMinimized.
 		r, saved := w.scroll_return.?
 		if !saved || r.space != s.id || !r.tabbed || r.peer_count == 0 {return}
 		copy(p.peers[:], r.peers[:r.peer_count])
@@ -885,9 +841,6 @@ minimized_focus_candidate :: proc(m: ^Manager, s: ^Space, p: ^Close_Focus_Recove
 	return 0
 }
 
-// AppKit may automatically nominate a window from another column in the
-// same scan. Give the promoted tab the first attempt, after the layout has
-// revealed it. Subsequent focus changes take precedence over any retry.
 prefer_minimized_stack :: proc(state: ^State) -> bool {
 	p := &state.close_focus
 	if p.minimized == 0 || p.next_attempt != (time.Time{}) {return false}
@@ -951,8 +904,6 @@ close_focus_tick :: proc(state: ^State, now: time.Time = {}) {
 	if (now == time.Time{}) {
 		now = time.now()
 	}
-	// Let native focus settle first. A later focus or Space change wins over
-	// this fallback, including when several windows disappear in one refresh.
 	if state.read_only ||
 	   m.active_space != p.space ||
 	   m.windows[m.focused] != nil ||
@@ -1004,8 +955,6 @@ focus_owner :: proc(m: ^Manager, pid: i32, ancestry: []u32) -> u32 {
 }
 
 native_focus_owner :: proc(state: ^State, pid: i32, focused: Ref) -> u32 {
-	// Sheets can own keyboard focus without appearing in AXWindows. Follow
-	// their parent chain to the tracked document that owns the layout slot.
 	ids: [16]u32; count := 0
 	element := focused; owned := false
 	defer {
@@ -1019,8 +968,6 @@ native_focus_owner :: proc(state: ^State, pid: i32, focused: Ref) -> u32 {
 		}
 		id: u32
 		if _AXUIElementGetWindow(element, &id) == 0 && id != 0 {
-			// AXParent on a known top-level document can only lead back to
-			// the application. Keep walking for sheets and unknown children.
 			if w := state.manager.windows[id]; w != nil && w.pid == pid &&
 			   w.parent == 0 && (w.root_window.? or_else false) &&
 			   w.role == "AXWindow" && w.subrole == "AXStandardWindow" {
@@ -1037,10 +984,7 @@ native_focus_owner :: proc(state: ^State, pid: i32, focused: Ref) -> u32 {
 	return focus_owner(&state.manager, pid, ids[:count])
 }
 
-// Show a newly discovered focus before the remaining refresh work can block.
 refresh_set_focus :: proc(state: ^State, id: u32) -> bool {
-	// During the Dock animation AXFocusedWindow can still name the
-	// minimized tab. Never let that stale reply undo a focus handoff.
 	w := state.manager.windows[id]
 	if w != nil && w.minimized {return false}
 	changed := state.manager.focused != id
@@ -1060,8 +1004,6 @@ refresh_focus :: proc(state: ^State, tracked_only := false) -> bool {
 		if focused != nil {
 			id := native_focus_owner(state, pid, focused)
 			CFRelease(focused)
-			// Let the full scan resolve an unknown owner before discarding
-			// the identity of the tab that just lost focus.
 			if tracked_only && m.windows[id] == nil {return false}
 			if w := m.windows[id];
 			   w != nil &&
@@ -1102,29 +1044,19 @@ refresh_effects :: proc(state: ^State) {
 	}
 }
 
-// Startup configuration process
-// ------------------------------------------------------------------------
-// shojirc runs as 'sh -x' with a line-numbered PS4 so a failing command can
-// be reported with its line. Trace lines are parsed, never logged; error
-// output is forwarded to the daemon log and recorded in a bounded report.
-// The daemon keeps running when configuration fails.
-
-
 Config_Run :: struct {
 	pid:         i32,
 	output_fd:   i32,
 	output_open: bool,
 	report:      health.Config_Report,
-	notified:    int, // Failures already handed to the notifier.
+	notified:    int,
 }
 
-// Launches path; returns false only when the shell cannot be started.
 config_run_start :: proc(run: ^Config_Run, path: string) -> bool {
 	assert(run.pid == 0 && !run.output_open)
 	if path == "" {
 		return true
 	}
-	// The path is passed as argv, never interpolated into shell source.
 	argv := [6]cstring {
 		"/usr/bin/env",
 		"PS4=" + health.CONFIG_TRACE_PREFIX + "${LINENO}: ",
@@ -1145,7 +1077,6 @@ config_run_start :: proc(run: ^Config_Run, path: string) -> bool {
 	return true
 }
 
-// Moves available output into the report. Returns recorded failures.
 config_run_drain :: proc(run: ^Config_Run) -> int {
 	if !run.output_open {
 		return 0
@@ -1172,7 +1103,6 @@ config_run_drain :: proc(run: ^Config_Run) -> int {
 	return recorded
 }
 
-// Handles the shell's exit. Returns false when child is not this run.
 config_run_finished :: proc(run: ^Config_Run, child: i32, exit: health.Child_Exit) -> bool {
 	if child == 0 || child != run.pid {
 		return false
@@ -1190,7 +1120,6 @@ config_run_finished :: proc(run: ^Config_Run, child: i32, exit: health.Child_Exi
 	run.report.exit = exit
 	run.report.finished = true
 	if !health.child_exit_ok(exit) && run.report.count == 0 && run.report.dropped == 0 {
-		// The shell failed without an attributable error line.
 		failure := &run.report.failures[0]
 		failure.line = run.report.last_line
 		health.bounded_set(&failure.command, health.bounded_get(&run.report.last_command))
@@ -1214,11 +1143,6 @@ config_run_stop :: proc(run: ^Config_Run) {
 foreign import display_quartz "system:QuartzCore.framework"
 foreign import frame_updates_sls "system:SkyLight.framework"
 
-// Display clock and frame pacing
-// ------------------------------------------------------------------------
-
-// All callbacks and consumers run on the main run loop. One replaceable pulse
-// avoids queuing obsolete animation work when a client blocks the daemon.
 Frame_Pacer :: struct {
 	pending:                                           bool,
 	target, last_callback, last_take, consumed_target: f64,
@@ -1254,7 +1178,6 @@ frame_pacer_take :: proc(
 		p.last_take, p.consumed_target = now, p.target
 		return true, max(now, p.target), false
 	}
-	// A missing/paused display must not strand windows. Throttle fallback too.
 	if (!linked || now - p.last_callback >= 0.1) && now - p.last_take >= 1.0 / 60 {
 		p.last_take = now
 		return true, now, true
@@ -1262,8 +1185,6 @@ frame_pacer_take :: proc(
 	return false, now, false
 }
 
-// Milliseconds from `commit` to `present`. Negative means the sample is after
-// the display-link target. A non-finite input is 0.
 frame_present_latency_ms :: proc(commit, present: f64) -> f64 {
 	if math.is_nan(commit) || math.is_nan(present) || math.is_inf(commit) || math.is_inf(present) {
 		return 0
@@ -1309,7 +1230,6 @@ display_clock_stop :: proc(clock: ^Display_Clock) {
 		delete(display_listeners); display_listeners = nil
 	}
 }
-// An unsuccessful creation records a retry deadline, not permanent success.
 display_clock_should_create :: proc(clock: ^Display_Clock, display: u32, now: f64) -> bool {
 	if clock.link != nil {
 		return false
@@ -1437,8 +1357,6 @@ display_clock_prepare :: proc(clock: ^Display_Clock, display: u32, moving: bool,
 		intrinsics.objc_send(nil, clock.link, "setPaused:", bool(false))
 	}
 }
-// Convert only the short relative prediction; CA uptime and wall time are
-// different epochs. Action processing keeps its actual-time clock separately.
 display_clock_take :: proc(clock: ^Display_Clock, now: time.Time) -> (bool, time.Time, bool) {
 	ready, target, fallback := frame_pacer_take(
 		&clock.pacer,
@@ -1448,9 +1366,6 @@ display_clock_take :: proc(clock: ^Display_Clock, now: time.Time) -> (bool, time
 	lead := clamp(target - CACurrentMediaTime(), 0, .05)
 	return ready, time.time_add(now, time.Duration(lead * f64(time.Second))), fallback
 }
-
-// Nested presentation batches
-// ------------------------------------------------------------------------
 
 Frame_Updates :: struct {
 	depth:       int,
@@ -1496,9 +1411,6 @@ frame_updates_end :: proc(state: ^State) -> string {
 	return ""
 }
 
-// Coordinated motion ticks
-// ------------------------------------------------------------------------
-
 motion_active :: proc(state: ^State) -> bool {
 	if len(state.animations) > 0 ||
 	   len(state.resize_covers) > 0 ||
@@ -1519,9 +1431,6 @@ motion_active :: proc(state: ^State) -> bool {
 	return false
 }
 
-// One display pulse, one fixed sample time and one presentation batch for
-// native geometry and its content covers. Nested AX/scroll batches stay inside
-// this boundary; no overlay is presented ahead of its corresponding frame.
 motion_frame_tick :: proc(state: ^State, ready: bool, sample_now: time.Time, uptime: f64) {
 	if !ready {
 		mouse_tick(state, false, sample_now)
@@ -1544,9 +1453,6 @@ motion_frame_tick :: proc(state: ^State, ready: bool, sample_now: time.Time, upt
 			}
 		}
 	}
-	// Registered after the update-end defer, so the submit runs first and
-	// still inside the disabled section. The hold stays off unless a batch
-	// exists, which keeps tests and unbatched flushes on the immediate path.
 	hold := active && state.manager.layout_batch != nil
 	state.manager.camera_hold = hold
 	state.frame_owned_count = 0
@@ -1568,9 +1474,6 @@ motion_frame_tick :: proc(state: ^State, ready: bool, sample_now: time.Time, upt
 	focus_ring_tick(state)
 }
 
-// The owner serializes access. The coordinator stores no native references and
-// cannot cancel an AX call already in progress; callers must reconcile its
-// completion against the generation returned by motion_complete.
 Motion_Target :: struct {
 	window:     u32,
 	space:      u64,
@@ -1718,11 +1621,6 @@ motion_complete :: proc(q: ^Motion_Coordinator, job: Motion_Request, success: bo
 	return success && current
 }
 
-// Motion traces
-// ------------------------------------------------------------------------
-
-// Opt-in bounded memory capture: no file I/O or logging on the animation path.
-// Native bounds and AX completion are observations, not display presentation.
 MOTION_TRACE_LIMIT :: 8192
 MOTION_TRACE_SECONDS :: 60.0
 Motion_Event :: struct {
@@ -1855,8 +1753,6 @@ motion_debug :: proc(m: ^Manager, args: []string) -> Response {
 	return failure(DEBUG_USAGE)
 }
 
-// Where a window joined the layout: value = windows in its column, status =
-// 1 when that column is tabbed, requested.x = the armed insertion window.
 motion_trace_join :: proc(m: ^Manager, s: ^Space, id: u32, kind: string) {
 	if !m.motion_trace.active || s == nil {
 		return

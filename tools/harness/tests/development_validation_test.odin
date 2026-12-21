@@ -97,7 +97,6 @@ native_evidence_failures_propagate_and_preserve_original_failures :: proc(
 	h.save_live(&l, "", &err)
 	testing.expect(t, strings.contains(err, "report evidence"))
 	testing.expect_value(t, l.report.status, "failed")
-	// A missing/unreadable binary must prevent checks from starting without a hash.
 	prepared, hash_error := h.prepare_live(
 		{root = root},
 		"shoji-missing-hash-test",
@@ -157,7 +156,6 @@ native_cancellation_reaps_child_and_allows_cleanup :: proc(t: ^testing.T) {
 		line, startup_error := h.first_line(&child)
 		testing.expect_value(t, startup_error, "")
 		testing.expect_value(t, line, "ready")
-		// Signal only the fixture process created by this test, never the test runner.
 		started := time.tick_now()
 		for !support.regular(pidfile) &&
 		    time.tick_since(started) <
@@ -169,7 +167,7 @@ native_cancellation_reaps_child_and_allows_cleanup :: proc(t: ^testing.T) {
 		if !valid || pid <= 1 {
 			return
 		}
-		defer posix.kill(posix.pid_t(pid), .SIGKILL) // Emergency cleanup if the regression fails.
+		defer posix.kill(posix.pid_t(pid), .SIGKILL)
 		if mode == "interrupt" {
 			testing.expect_value(
 				t,
@@ -447,10 +445,6 @@ native_live_helper_emits_valid_json_without_windowserver :: proc(
 	testing.expect_value(t, err, ""); testing.expect_value(t, alpha, f64(.5))
 }
 
-// A setuid child runs as root, so Darwin hides it from core:os. The runner
-// must still start it and report its own exit status; harness steps that go
-// through sudo depend on this. su exits 1 with a usage message for -h and
-// never authenticates.
 @(test)
 process_runner_reports_the_exit_of_a_setuid_child :: proc(t: ^testing.T) {
 	arena: mem.Dynamic_Arena; mem.dynamic_arena_init(&arena)
@@ -462,9 +456,6 @@ process_runner_reports_the_exit_of_a_setuid_child :: proc(t: ^testing.T) {
 	testing.expect(t, strings.contains(r.diagnostic, "usage: su"), r.diagnostic)
 }
 
-// The animation acceptance decides "drawn" from a display sample of the
-// fixture's flat magenta window. A sample of anything else, including the
-// green proxy and a half-covered window, is not that window.
 @(test)
 display_sample_recognizes_only_the_marker_window :: proc(t: ^testing.T) {
 	fill :: proc(pixels: []u8, r, g, b: u8, count: int) {
@@ -475,7 +466,6 @@ display_sample_recognizes_only_the_marker_window :: proc(t: ^testing.T) {
 	pixels: [16 * 4]u8
 	fill(pixels[:], 255, 0, 255, 16)
 	testing.expect(t, h.marker_shown(pixels[:], 4, 8))
-	// A wide-gamut display shifts the marker without changing what it is.
 	fill(pixels[:], 234, 51, 247, 16)
 	testing.expect(t, h.marker_shown(pixels[:], 4, 8))
 	fill(pixels[:], 0, 255, 0, 16)

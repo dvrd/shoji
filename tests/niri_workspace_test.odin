@@ -58,9 +58,6 @@ overview_band_point :: proc(m: ^e.Manager, space: u64) -> e.Point {
 	return {}
 }
 
-// Presses on a thumbnail, holds through the edge delay, ticks again after the
-// pointer has left that thumbnail with the button still down, then releases.
-// Events go through mouse_callback; mouse_tick is what calls overview_pointer.
 @(private = "file")
 overview_drag :: proc(t: ^testing.T, state: ^e.State, from, to: e.Point, window: u32) {
 	down := CGEventCreateMouseEvent(nil, 1, from, 0)

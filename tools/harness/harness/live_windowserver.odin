@@ -9,20 +9,8 @@ import "core:strings"
 import "core:time"
 import support "../../../src/support"
 
-// Live WindowServer gate acceptance (C1 swap, C2 focus, C4 Space move).
-// --------------------------------------------------------------------------
-// Runs the production path: an isolated daemon (the Shoji.app binary, which
-// holds Accessibility approval and the sudoers rule) with `windowserver_gate
-// on`, which attaches itself through `sudo -n shoji --ws-attach`. Every check
-// compares the daemon's Accessibility frame with WindowServer's own bounds
-// (the fixture's SLSGetWindowBounds), so a layout that landed in one place
-// only is reported as DESYNC. The ring is exported through the daemon at the
-// end. Requires the payload installed and resident for this macOS build.
-
 WS_ATTACH_WAIT :: 20 * time.Second
 WS_SETTLE :: 1200 * time.Millisecond
-// WindowServer bounds and the AX frame are both integral points; one point
-// covers rounding of fractional layouts.
 WS_SYNC_TOLERANCE :: 1.0
 
 Ws_Check :: struct {
@@ -114,7 +102,6 @@ ws_start_fixture :: proc(l: ^Live) -> (fixture: Child, pid: int, first, second: 
 	return fixture, owned.pid, owned.windows[0], owned.windows[1], ""
 }
 
-// Turns the gate on and waits for the daemon's own attach to serve.
 ws_attach :: proc(ws: ^Ws_Live) -> string {
 	settings := [][]string {
 		{"config", "window_animation_duration", "0"},
@@ -153,7 +140,6 @@ ws_checks :: proc(ws: ^Ws_Live, first, second: u32, move_space: bool) -> string 
 	return move_space ? ws_move_space(ws, first) : ""
 }
 
-// Moves the window to a disposable Space and back, checking sync both ways.
 ws_move_space :: proc(ws: ^Ws_Live, window: u32) -> (err: string) {
 	l := ws.l
 	if _, err = live_command(l, []string{tc.binary(l.c, "shoji"), "--check-sa"}); err != "" {
@@ -186,7 +172,6 @@ ws_move_space :: proc(ws: ^Ws_Live, window: u32) -> (err: string) {
 	return ""
 }
 
-// Mission Control index of a Space, as `window --space` expects it.
 ws_space_index :: proc(ws: ^Ws_Live, id: u64) -> (string, string) {
 	start := time.tick_now()
 	for time.tick_since(start) < 8 * time.Second {
@@ -203,7 +188,6 @@ ws_space_index :: proc(ws: ^Ws_Live, id: u64) -> (string, string) {
 	return "", fmt.tprintf("daemon never listed Space %d", id)
 }
 
-// Compares the daemon's AX frame with WindowServer's bounds after settling.
 ws_sync :: proc(ws: ^Ws_Live, name: string, window: u32) -> string {
 	time.sleep(WS_SETTLE)
 	windows, err := owned_windows(ws.l, ws.pid); if err != "" {return err}

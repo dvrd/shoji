@@ -18,9 +18,6 @@ desktop_validation_only_observes_the_owned_fixture_application :: proc(t: ^testi
 	testing.expect(t, mac.observe_application(&state, 42, 1))
 }
 
-// A window WindowServer lists and Accessibility does not is taken into the
-// manager through the gate. A validation daemon must leave such a window of
-// another application alone, as it does on every Accessibility path.
 @(test)
 desktop_validation_does_not_hold_another_applications_server_window :: proc(t: ^testing.T) {
 	state: mac.State

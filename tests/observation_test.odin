@@ -148,8 +148,6 @@ internal_frame_writer_does_not_interrupt_proxy_recovery :: proc(
 	}
 	state.windows = make(map[u32]mac.Ref)
 	defer delete(state.windows)
-	// A real AX application reference has no window frame attributes. This
-	// exercises the production writer's error path without moving any window.
 	element := mac.AXUIElementCreateApplication(mac.getpid())
 	defer mac.CFRelease(element)
 	state.windows[1] = element

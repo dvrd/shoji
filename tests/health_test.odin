@@ -76,7 +76,7 @@ reload_failures_escalate_and_release_waiting_config :: proc(t: ^testing.T) {
 	config_launch_count = 0
 	now := time.now()
 	mac.addition_reload_tick(&r, 42, now)
-	mac.addition_reload_finished(&r, r.child, reload_failed, now) // Expected: not loaded yet.
+	mac.addition_reload_finished(&r, r.child, reload_failed, now)
 	testing.expect_value(t, r.payload_health.failures, u32(0))
 	for _ in 0 ..< health.PAYLOAD_FAILURE_ESCALATION {
 		mac.addition_reload_tick(&r, 42, now)

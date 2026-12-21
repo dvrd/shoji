@@ -30,9 +30,6 @@ SLSGetWindowAlpha :: n.SLSGetWindowAlpha
 getuid :: n.getuid
 __error :: n.__error
 
-// Native framework declarations
-// ------------------------------------------------------------------------
-
 foreign cocoa { NSApplicationLoad :: proc "c" () -> bool --- }
 Ref :: n.Ref
 Point :: n.Point
@@ -204,11 +201,6 @@ Running_Application :: struct {
 	using _: objc.Object,
 }
 
-// Native state and action dispatch
-// ------------------------------------------------------------------------
-
-// Each nested AX callback owns a separate arena; resetting an inner callback
-// must never invalidate the outer callback's borrowed text.
 Callback_Scratch :: struct {
 	arenas: [dynamic]^mem.Dynamic_Arena,
 	depth: int,
@@ -216,7 +208,6 @@ Callback_Scratch :: struct {
 }
 scratch_reset :: proc(arena: ^mem.Dynamic_Arena) {
 	mem.dynamic_arena_reset(arena)
-	// Keep normal tick capacity, but release exceptional bursts.
 	if len(arena.unused_blocks) > 4 {
 		mem.dynamic_arena_free_all(arena)
 	}
@@ -290,18 +281,14 @@ State :: struct {
 	feedback_backend: Feedback_Backend,
 	focus_ring: Focus_Ring,
 	tab_indicator: Tab_Indicator_State,
-	// Owned surfaces queued for the open camera layout batch.
 	frame_owned: [OWNED_BATCH_LIMIT]Layout_Move,
 	frame_owned_count: int,
-	// Ring and tab bars ride the camera batch. Off: releasing the origin
-	// placement left the ring at its creation origin for a frame (flicker).
 	feedback_batch_origin: bool,
 	focus_geometry_dirty: bool,
 	focus_frame_probe: proc(state: ^State, window: u32) -> (Rect, bool),
 	focus_scroll_pending: u32,
 	focus_scroll_deadline: f64,
 	read_only: bool,
-	// Hides focus feedback until startup configuration applies its style.
 	focus_ring_held: bool,
 	animations: map[u32]Animation_Job,
 	animation_backend: Animation_Backend,
@@ -309,7 +296,6 @@ State :: struct {
 	event_user: rawptr,
 	workspace_events: Workspace_State,
 	close_focus: Close_Focus_Recovery,
-	// WindowServer gate (C4). Opt-in; never required by native paths.
 	ws: Ws_Adapter,
 	mouse: Mouse_State,
 	stack_touch: Stack_Touch_State,
@@ -331,8 +317,6 @@ observer_callback :: proc "c" (
 	defer callback_scratch_end(&state.callback_scratch)
 	context.temp_allocator = mem.dynamic_arena_allocator(scratch)
 	name := text(notification)
-	// A burst of activations from a single tab switch needs one focused
-	// window lookup, not a synchronous AX sweep for each application.
 	if name == "AXFocusedWindowChanged" || name == "AXApplicationActivated" ||
 	   name == "AXApplicationDeactivated" {
 		state.focus_dirty = true
@@ -370,8 +354,6 @@ observer_callback :: proc "c" (
 		window_destroyed(state, element)
 		return
 	}
-	// AXCreated can precede AXWindowCreated for AppKit, but also announces
-	// controls. Only independent windows require a structural refresh.
 	if name == "AXWindowCreated" ||
 	   (name == "AXCreated" &&
 			   attribute_text(element, "AXRole") == "AXWindow") {
@@ -380,10 +362,6 @@ observer_callback :: proc "c" (
 	}
 }
 
-// The structural refresh that removes a closed window runs on a later loop
-// iteration. Until then the focus ring and tab indicator would outline an
-// empty frame, so mark the window ordered out (as focus_ring_prune_unordered
-// does) and drop its decorations now.
 window_destroyed :: proc(state: ^State, element: Ref) {
 	for id, ref in state.windows {
 		if ref == nil || !CFEqual(ref, element) {continue}
@@ -400,7 +378,6 @@ observe :: proc(state: ^State, observer, element: Ref, name: string) {
 }
 
 state_init :: proc(state: ^State) {
-	// Initialize Cocoa before requesting the WindowServer connection, as yabai does.
 	NSApplicationLoad()
 	state.windows = make(map[u32]Ref)
 	state.applications = make(map[i32]Application)
@@ -415,7 +392,6 @@ state_init :: proc(state: ^State) {
 }
 
 state_destroy :: proc(state: ^State) {
-	// Before Accessibility and payload state go: no window stays hidden.
 	tab_conceal_release(&state.manager)
 	layout_snapshot_close(&state.layout_snapshot, &state.manager)
 	defer callback_scratch_destroy(&state.callback_scratch)
@@ -464,8 +440,6 @@ perform_native :: proc(user: rawptr, action: Action) -> string {
 		return "window operations are disabled in read-only inspection"
 	}
 	if state.validation_pid != 0 {
-		// Moving one fixture window to another Space is window-scoped (C4);
-		// focusing, creating, destroying or moving Spaces is not.
 		if action.kind >= .Display_Focus {
 			return(
 				"global desktop operations are disabled during owned-window validation" \
@@ -480,8 +454,6 @@ perform_native :: proc(user: rawptr, action: Action) -> string {
 		return focus_display(state, action.display)
 	}
 	if action.kind == .Space && action.frame.w > 0 && state.ws.state == .Serving {
-		// C4: land at the destination tile inside the move's own commit.
-		// Unhandled → today's managed-space move below.
 		move := ws_space_move(
 			&state.ws, action.window, action.space, window_space(state, action.window),
 			i32(math.round(action.frame.x)), i32(math.round(action.frame.y)),
@@ -552,8 +524,6 @@ perform_native :: proc(user: rawptr, action: Action) -> string {
 			"runningApplicationWithProcessIdentifier:",
 			w.pid,
 		)
-		// C2: arm a once-only ordering receipt before activation, which can
-		// itself bring the window forward (adapter only). One watch at a time.
 		if superseded := ws_focus_cancel(&state.ws); superseded != 0 {
 			motion_trace_record(&state.manager.motion_trace, {kind = "ws-focus-receipt-superseded", window = superseded})
 		}
@@ -579,15 +549,12 @@ perform_native :: proc(user: rawptr, action: Action) -> string {
 			receipt, _ := ws_receipt(&state.ws, receipt_generation)
 			ordered = receipt == .Fired
 			if !ordered && code != 0 {
-				// AXRaise reported an error: the receipt decides, briefly.
 				ordered = ws_receipt_wait(&state.ws, receipt_generation, 50 * time.Millisecond)
 			}
 			if ordered || code != 0 {
 				ws_watch(&state.ws, 0)
 				motion_trace_record(&state.manager.motion_trace, {kind = ordered ? "ws-focus-receipt-fired" : "ws-focus-receipt-timeout", window = w.id, value = f64(code)})
 			} else {
-				// The app orders the window in after AXRaise returns; resolve
-				// the receipt on later loop ticks instead of blocking here.
 				ws_focus_pending(&state.ws, receipt_generation, w.id, time.now())
 			}
 		}
@@ -726,16 +693,11 @@ observe_application :: proc(
 	pid: i32,
 	activation_policy: int,
 ) -> bool {
-	// Accessory apps include System Information's About This Mac window.
-	// Prohibited/background apps remain outside window management.
 	return(
 		(activation_policy == 0 || activation_policy == 1) &&
 		(state.validation_pid == 0 || pid == state.validation_pid) \
 	)
 }
-
-// Accessibility frame writes
-// ------------------------------------------------------------------------
 
 Frame_Attributes :: struct {
 	user: rawptr,
@@ -766,9 +728,6 @@ apply_accessibility_frame :: proc(
 	previous: Maybe(Rect) = nil,
 	size_tolerance: f64 = 0,
 ) -> string {
-	// This optional workaround is best-effort. AppKit's legacy Carbon callback
-	// can return NotImplemented after the enhanced-UI flag has changed.
-	// Keep frame errors authoritative and always attempt to restore prior state.
 	enhanced := attributes.enhanced(attributes.user, application)
 	defer {
 		if enhanced {
@@ -811,16 +770,11 @@ write_accessibility_frame :: proc(
 	if old, known := previous.?; known {
 		moved := old.x != frame.x || old.y != frame.y
 		resized := old.w != frame.w || old.h != frame.h
-		// A settled fractional layout size can differ slightly from native
-		// readback. Scroll movement must not relayout content for that rounding.
-		// Equality at the half-point boundary still requests a real resize.
 		if size_tolerance > 0 {
 			resized =
 				math.abs(old.w - frame.w) >= size_tolerance ||
 				math.abs(old.h - frame.h) >= size_tolerance
 		}
-		// A pure resize needs one size write. Repeating the old position and
-		// size can make applications lay out and repaint intermediate frames.
 		if !moved {
 			if !resized {
 				return ""
@@ -853,8 +807,6 @@ write_accessibility_frame :: proc(
 			return ""
 		}
 	}
-	// Some applications clamp the initial size. Retry after moving, unless
-	// communication failed and each additional write would block the loop.
 	if attributes.set(attributes.user, element, "AXSize", dimensions) == AX_CANNOT_COMPLETE {
 		return "Accessibility could not complete the initial window resize"
 	}
@@ -872,10 +824,6 @@ write_accessibility_frame :: proc(
 	}
 	return ""
 }
-// After a gated move WindowServer already shows the target position, so its
-// bounds would make the write a no-op and leave the app's frame stale
-// (c1c2-foreign-20261105). Keep the size, forget the position.
-// "" when the process is not a running application or has no name.
 running_application_name :: proc(pid: i32) -> string {
 	running := intrinsics.objc_send(
 		^objc.Object,
@@ -889,8 +837,6 @@ running_application_name :: proc(pid: i32) -> string {
 	return objc_text(intrinsics.objc_send(^objc.Object, running, "localizedName"))
 }
 
-// True for a process that runs as an application with a Dock or accessory
-// presence: Accessibility lists its windows, if not at once.
 running_application_listed :: proc(pid: i32) -> bool {
 	running := intrinsics.objc_send(
 		^objc.Object,
@@ -898,12 +844,9 @@ running_application_listed :: proc(pid: i32) -> bool {
 		"runningApplicationWithProcessIdentifier:",
 		pid,
 	)
-	// NSApplicationActivationPolicyProhibited is 2.
 	return running != nil && intrinsics.objc_send(int, running, "activationPolicy") != 2
 }
 
-// What the server can do for a window Accessibility does not list: place it
-// and bring it to the front. Its size is the app's own.
 perform_server_held :: proc(state: ^State, w: ^Window, action: Action) -> string {
 	a := &state.ws
 	marker := ws_marker(a, state.connection)
@@ -971,8 +914,6 @@ apply_frame_now :: proc(state: ^State, window: u32, frame: Rect) -> string {
 	   !math.is_inf(observed.h) {
 		previous = observed
 	}
-	// Every tiled layout learns the size an app settles at; only the scroll
-	// strip also tolerates a half-point size difference.
 	scroll, tiled := false, false
 	if s := space_by_id(&state.manager, w.space); s != nil {
 		tiled = s.view.layout != .Float && managed(w)
@@ -980,8 +921,6 @@ apply_frame_now :: proc(state: ^State, window: u32, frame: Rect) -> string {
 	}
 	effective := frame
 	if tiled && previous != nil && size_feedback_duplicate(w, frame) {
-		// Position updates remain live, but an outstanding identical size request
-		// is not resent while its settled native result is still being observed.
 		effective.w, effective.h = observed.w, observed.h
 	}
 	resize_cover_frame(state, window, frame, previous, CACurrentMediaTime())

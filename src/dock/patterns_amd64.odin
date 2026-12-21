@@ -1,6 +1,5 @@
 package dock
 
-// Ported from yabai dd845723; upstream MIT license is in LICENSE.
 get_dock_spaces_offset :: proc(os_version: Version) -> u64 {
 	if (os_version.major == 26) {
 		return 0x90000
@@ -215,8 +214,6 @@ get_fix_animation_pattern :: proc(os_version: Version) -> string {
 }
 
 get_add_space_pattern :: proc(os_version: Version) -> string {
-	// Find this one as the function prologue where the function
-	// references string 'addSpace:forDisplayUUID:'
 	if (os_version.major == 26) {
 		return "55 48 89 E5 41 57 41 56 41 55 41 54 53 48 83 EC ?? 48 89 7D ?? 4D 8D 75 ??"
 	} else if (os_version.major == 15) {
@@ -256,9 +253,6 @@ get_add_space_pattern :: proc(os_version: Version) -> string {
 }
 
 get_remove_space_pattern :: proc(os_version: Version) -> string {
-	// Here a regex search over decompiled text
-	// _objc_msgSend\(.*,"removeSpace:"
-	// and the function with four parameters.
 
 	if (os_version.major == 26) {
 		return "55 48 89 E5 41 57 41 56 41 55 41 54 53 48 83 EC ?? ?? 89 ?? ?? 89 ?? 49 89 F5 49"
@@ -298,9 +292,6 @@ get_remove_space_pattern :: proc(os_version: Version) -> string {
 }
 
 get_move_space_pattern :: proc(os_version: Version) -> string {
-	// Searching decompiled text for regex
-	// _objc_msgSend\(.*,"moveSpace:toDisplay:displayUUID:"
-	// two parameter function.
 	if (os_version.major == 26) {
 		return(
 			"55 48 89 E5 41 57 41 56 41 55 41 54 53 48 83 EC 38 4D 89 EC 41 89 D5 49 89 F7 48 8B 05" \
@@ -341,8 +332,6 @@ get_move_space_pattern :: proc(os_version: Version) -> string {
 }
 
 get_set_front_window_pattern :: proc(os_version: Version) -> string {
-	// references to string "com.apple.window_proxies.startup" -
-	// two parameter function
 	if (os_version.major == 26) {
 		return "85 F6 0F 84 ?? ?? ?? ?? 55 48 89 E5 41 57 41 56 41 54 53 48 83 EC 40"
 	} else if (os_version.major == 15) {

@@ -2,9 +2,6 @@ package gate
 
 import "base:intrinsics"
 
-// One control thread arms/releases; callbacks claim concurrently. Generation
-// and phase share one CAS word, so a delayed claimant cannot consume a re-arm.
-// Released remains busy until the callback has forwarded the original call.
 Hold_State :: enum u32 {Free, Armed, Claimed, Released}
 HOLD_SCOPE_INLINE :: 1
 HOLD_SCOPE_TABLE :: 2
@@ -31,8 +28,6 @@ hold_arm :: proc "contextless" (slot: ^Hold_Slot, wid: u64, scope: u32) -> (gene
 	return slot.generation, true
 }
 
-// Generation zero releases unconditionally. Keep the epoch after cancellation
-// so a concurrent claim from before cancellation fails its compare/exchange.
 hold_release :: proc "contextless" (slot: ^Hold_Slot, generation: u32) -> (target: u64, status: i32) {
 	for {
 		state := intrinsics.atomic_load_explicit(&slot.state, .Acquire)

@@ -169,8 +169,6 @@ run_concurrent :: proc(entry, base, trampoline, relay: u64, target_callback: Ord
 	if !teardown_ok {
 		return concurrent_failure("teardown", barrier.active)
 	}
-	// Installation can split one shoji_abi_run across original and hooked calls,
-	// so the forwarded total need not be a multiple of its four calls per run.
 	forwarded := intrinsics.atomic_load_explicit(&forward_calls, .Acquire)
 	fmt.printf("owned barrier: calls=%d forwarded=%d stable_during_privatization=true\n",
 		intrinsics.atomic_load_explicit(&concurrent_calls, .Acquire), forwarded)
@@ -379,8 +377,6 @@ run_trampoline :: proc(callback: Ordering_Callback) {
 	privatize_code := protect(self, base, page, 0, 1 | 2 | 16)
 	if privatize_code != 0 {immediate_exit(1)}
 	intrinsics.volatile_store((^u32)(uintptr(entry)), gate.PACIBSP)
-	// No call through this image's stubs is safe here: they share the target
-	// page. Only inline storage and raw libsystem calls may run before RX is back.
 	execute_code := protect(self, base, page, 0, initial_region.protection)
 	if execute_code != 0 {immediate_exit(1)}
 	private_region, private_ok := trampoline_region(base, page)

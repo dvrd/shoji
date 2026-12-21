@@ -10,9 +10,6 @@ import "core:mem"
 import "core:strconv"
 import "core:encoding/json"
 
-// Mach-O image parsing
-// ------------------------------------------------------------------------
-
 Section :: struct {
 	name: string,
 	address, offset, size: u64,
@@ -48,7 +45,6 @@ digest :: proc(b: []u8) -> string {
 fixed_name :: proc(b: []u8) -> string {
 	n := 0; for n < len(b) && b[n] != 0 { n += 1 }; return string(b[:n])
 }
-// File offsets are relative to the selected slice; virtual addresses are unslid.
 parse_image :: proc(data: []u8) -> (im: Image, err: string) {
 	if len(data) < 32 {
 		return {}, "truncated Mach-O header"
@@ -205,9 +201,6 @@ slice_bytes :: proc(im: Image) -> []u8 {
 	return im.bytes[im.slice_offset:im.slice_offset + im.slice_size]
 }
 
-// Compatibility analysis
-// ------------------------------------------------------------------------
-
 Target :: struct {
 	name: string,
 	pattern: string,
@@ -333,7 +326,6 @@ scan :: proc(bundle: Bundle, profile: string) -> (Scan_Report, string) {
 	for t in targets_for(v) { append(&r.targets, scan_target(bundle.image, t)) }
 	return r, ""
 }
-// Offline profiles can precede runtime validation on the target OS.
 scan_profile_available :: proc(v: dock.Version) -> bool {
 	return dock.supported(v) || v == (dock.Version{27, 0, 1})
 }
@@ -360,30 +352,28 @@ print_scan :: proc(r: Scan_Report) {
 	}
 	fmt.println("Pattern matches do not certify injection or operation behavior.")
 }
-// Mask relocation-sensitive operands while retaining opcode and register evidence.
-// This is intentionally a bounded similarity heuristic, not semantic equivalence.
 instruction_mask :: proc(w: u32) -> u32 {
 	if w & 0x7c000000 == 0x14000000 {
 		return 0xfc000000
-	} 	// B/BL
+	}
 	if w & 0x9f000000 == 0x90000000 || w & 0x9f000000 == 0x10000000 {
 		return 0x9f00001f
-	} 	// ADRP/ADR
+	}
 	if w & 0xff000010 == 0x54000000 {
 		return 0xff00001f
-	} 	// B.cond
+	}
 	if w & 0x7e000000 == 0x34000000 {
 		return 0xff00001f
-	} 	// CBZ/CBNZ
+	}
 	if w & 0x7e000000 == 0x36000000 {
 		return 0xfff8001f
-	} 	// TBZ/TBNZ
+	}
 	if w & 0x3b000000 == 0x18000000 {
 		return 0xff00001f
-	} 	// literal load
+	}
 	if w & 0x7f000000 == 0x11000000 {
 		return 0xffc003ff
-	} 	// immediate ADD/SUB
+	}
 	return 0xffffffff
 }
 Candidate :: struct {
@@ -504,8 +494,6 @@ disassemble :: proc(bundle: Bundle, address: u64) -> string {
 	if err != "" {
 		return strings.clone(fmt.tprintf("Disassembly unavailable: %s", err), parent_allocator)
 	}
-	// Apple's Mach-O mode can ignore start/stop flags. Filter addresses ourselves
-	// and release full subprocess output at this procedure's arena boundary.
 	filtered := strings.builder_make(parent_allocator)
 	count := 0
 	for line in strings.split_lines_iterator(&out) {
@@ -771,9 +759,6 @@ write_analysis :: proc(a: Analysis, out: string) -> string {
 	return write_text(join(out, "report.md"), strings.to_string(b))
 }
 
-// Patch proposals
-// ------------------------------------------------------------------------
-
 provider_names :: proc() -> [7][3]string {
 	return [7][3]string {
 		{"dock_spaces", "get_dock_spaces_pattern", "get_dock_spaces_offset"},
@@ -808,8 +793,6 @@ propose :: proc(analysis_dir: string, selections: []string, out: string) -> stri
 	if target.manifest.sha256 != a.target.sha256 {
 		return "target binary changed since comparison; regenerate analysis"
 	}
-	// Requiring the same compiled source prevents silently proposing edits against
-	// tables that have changed since the evidence was generated.
 	source, e := os.read_entire_file(join(analysis_dir, "patterns_arm64.odin"), context.allocator)
 	if e != nil ||
 	   digest(source) != a.pattern_source_sha256 ||
@@ -856,7 +839,6 @@ propose :: proc(analysis_dir: string, selections: []string, out: string) -> stri
 				   actual.matches[0].text_offset != c.text_offset {
 					return "selected candidate does not match the target binary"
 				}
-				// Only safe alphabet characters are permitted in emitted source comments.
 				for ch in a.target.build {
 					if !(ch >= '0' && ch <= '9' ||
 						   ch >= 'A' && ch <= 'Z' ||
@@ -961,9 +943,6 @@ propose :: proc(analysis_dir: string, selections: []string, out: string) -> stri
 	)
 	return ""
 }
-
-// Evidence serialization
-// ------------------------------------------------------------------------
 
 run :: proc(args: []string, dir: string = "") -> (string, string) {
 	state, out, stderr, e := os.process_exec(

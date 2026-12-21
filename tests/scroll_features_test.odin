@@ -37,11 +37,6 @@ scroll_width_presets_reset_after_explicit_resize_and_survive_output_resize :: pr
 	testing.expect_value(t, m.windows[1].frame.w, f64(776))
 }
 
-// docs/NIRI_PORT_REFERENCE.md (width presets): backward cycling mirrors forward
-// strictly — each step needs a candidate more than one pixel smaller, and it
-// wraps from the smallest preset to the largest. The forward direction is
-// covered above (398->400, 399->600); this guards the prev direction and the
-// wrap, which that test does not exercise.
 @(test)
 scroll_width_presets_cycle_backward_with_strict_tolerance_and_wrap :: proc(
 	t: ^testing.T,
@@ -54,10 +49,10 @@ scroll_width_presets_cycle_backward_with_strict_tolerance_and_wrap :: proc(
 		e.execute(&m, {"window", "--cycle-column-width", "prev"})
 		return m.windows[1].frame.w
 	}
-	testing.expect_value(t, probe("abs:602"), f64(600)) // 600 is >1px smaller
-	testing.expect_value(t, probe("abs:601"), f64(400)) // 600 only 1px smaller -> 400
+	testing.expect_value(t, probe("abs:602"), f64(600))
+	testing.expect_value(t, probe("abs:601"), f64(400))
 	testing.expect_value(t, probe("abs:600"), f64(400))
-	testing.expect_value(t, probe("abs:400"), f64(800)) // wrap smallest -> largest
+	testing.expect_value(t, probe("abs:400"), f64(800))
 }
 
 @(test)

@@ -5,6 +5,13 @@
 Do not create new Markdown files in this project without the user's explicit
 prior approval. This includes hidden files and files suggested by skills.
 
+## No comments
+
+Do not write comments in any source file: Odin, Swift, C, assembly, Python,
+shell, the Taskfile or CI configuration. This covers line, block, trailing
+and commented-out code. Explain intent through names and structure instead.
+Keep only the shebang line of an executable script.
+
 ## Reverse-engineering (REA) tooling lives in spelunker
 
 Shoji does not carry reverse-engineering tooling. Everything that inspects a

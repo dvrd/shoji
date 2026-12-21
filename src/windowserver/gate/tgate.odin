@@ -1,10 +1,5 @@
 package gate
 
-// Transaction-gate status shared by the payload (writer, inside WindowServer)
-// and Shoji (reader). The payload writes it to TGATE_STATUS_PATH as
-// _windowserver; /private/tmp survives the WindowServer restarts that unload
-// the payload, so readers must match windowserver_pid against the live server.
-
 import "base:intrinsics"
 import "core:sys/posix"
 import "core:time"
@@ -12,7 +7,6 @@ import "core:time"
 foreign import gate_system "system:System"
 
 TGATE_MAGIC :: [8]u8{'W', 'S', 'O', 'B', 'T', 'G', 'A', 'T'}
-// Version 4 adds windowserver_pid; older files cannot be tied to a server.
 TGATE_VERSION :: 5
 
 Tgate_Status :: struct {
@@ -28,9 +22,6 @@ Tgate_Status :: struct {
 	windowserver_pid:                             u64,
 }
 
-// Only the serving process publishes its own completed record. Cleanup of
-// /private/tmp can remove it during a long session. In that case restore
-// just the missing name, never overwrite an existing file or follow a link.
 tgate_publish_status :: proc(path: cstring, status: ^Tgate_Status, missing_only: bool) -> bool {
 	if status.windowserver_pid != u64(posix.getpid()) ||
 	   status.magic != TGATE_MAGIC || status.version != TGATE_VERSION ||
@@ -41,7 +32,6 @@ tgate_publish_status :: proc(path: cstring, status: ^Tgate_Status, missing_only:
 		st: posix.stat_t
 		if posix.lstat(path, &st) == .OK || posix.errno() != .ENOENT {return false}
 	}
-	// No allocator on the control thread. Readers see a complete snapshot.
 	name: [256]u8
 	suffix :: ".XXXXXX"
 	n := len(string(path))
@@ -61,8 +51,6 @@ tgate_publish_status :: proc(path: cstring, status: ^Tgate_Status, missing_only:
 	return posix.rename(tmp, path) == 0
 }
 
-// Accepts only a complete current-version status written for `windowserver`.
-// `owner_uid` is the file's owner; only WindowServer's user may have written it.
 tgate_status_decode :: proc(
 	data: []u8,
 	owner_uid: u32,
@@ -88,17 +76,13 @@ foreign gate_system {
 
 Gate_Delivery_Error :: enum {
 	None,
-	No_Bootstrap, // This process has no session bootstrap port.
-	Extract, // WindowServer's gate right could not be copied.
-	No_Rendezvous, // Nobody registered GATE_RENDEZVOUS_NAME in time.
+	No_Bootstrap,
+	Extract,
+	No_Rendezvous,
 	Pack,
 	Send,
 }
 
-// Copies a send right to WindowServer's gate port and sends it to whoever
-// registered GATE_RENDEZVOUS_NAME in this process's session bootstrap. The
-// receiver still has to pass the gate's audit-token HELLO; possession of
-// the right authorizes nothing. Polls the name for at most `wait`.
 gate_deliver_to_rendezvous :: proc(
 	windowserver_task, gate_port: u32,
 	wait: time.Duration,

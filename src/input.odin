@@ -7,9 +7,6 @@ import "core:sync"
 import "core:time"
 import layout "layout"
 
-// Pointer interaction
-// ------------------------------------------------------------------------
-
 foreign import mouse_cg "system:CoreGraphics.framework"
 foreign import mouse_cf "system:CoreFoundation.framework"
 foreign import mouse_sls "system:SkyLight.framework"
@@ -88,8 +85,6 @@ Mouse_State :: struct {
 	hold_window:                                                  u32,
 	hold_since:                                                   f64,
 	hold_fired:                                                   bool,
-	// Left button sampled for the overview. mouse_tick turns it into
-	// overview_pointer; it is not a managed window drag.
 	overview_down, overview_up:                                   bool,
 }
 
@@ -97,8 +92,6 @@ tab_indicator_hit :: proc(state: ^State, point: Mouse_Point, target: u32 = 0) ->
 	indicator := &state.tab_indicator
 	for i in 0 ..< indicator.count {
 		tab := indicator.tabs[i]; r := tab.frame
-		// Include the empty five-point gutter between the bar and its
-		// document. Never extend into the document's controls.
 		if w := state.manager.windows[tab.window]; w != nil {
 			if state.manager.tab_indicator_top {
 				r.h += clamp(w.frame.y - r.y - r.h, 0, 5)
@@ -111,8 +104,6 @@ tab_indicator_hit :: proc(state: ^State, point: Mouse_Point, target: u32 = 0) ->
 		   point.x < r.x + r.w &&
 		   point.y >= r.y &&
 		   point.y < r.y + r.h {
-			// An overlay such as a video player can cover a visible tab.
-			// Respect WindowServer's hit instead of stealing that click.
 			hit := state.manager.windows[target]
 			if hit == nil {hit = state.manager.windows[mouse_window_at_point(state, point)]}
 			if hit != nil && !managed(hit) {
@@ -129,8 +120,6 @@ mouse_drag_moved :: proc(mouse: ^Mouse_State) -> bool {
 mouse_drag_finished :: proc(mouse: ^Mouse_State) -> bool {
 	return mouse.phase == .Released_Click || mouse.phase == .Released_Drag
 }
-// Mouse-up relinquishes the retained event and grab, but native resize
-// ownership lasts through the final geometry update in mouse_tick.
 mouse_drag_release :: proc(state: ^State) {
 	mouse := &state.mouse
 	if w := state.manager.windows[mouse.drag.window]; w != nil {
@@ -154,8 +143,6 @@ mouse_drag_reset :: proc(state: ^State) {
 mouse_wake :: proc(state: ^State, now: time.Time = {}) {
 	stack_touch_wake(state, now)
 	mouse := &state.mouse
-	// Release events can be lost while asleep. Do not replay a pre-sleep drag,
-	// scroll, Space switch or click when the desktop becomes available again.
 	if s := space_by_id(&state.manager, mouse.scroll.space); s != nil {
 		s.view.scroll.dragging = false
 	}
@@ -192,8 +179,6 @@ mouse_window_at_point :: proc(state: ^State, point: Mouse_Point) -> u32 {
 	if SLSFindWindowAndOwner(state.connection, 0, 1, 0, &location, &local, &window, &owner) != 0 {
 		return 0
 	}
-	// Feedback and animation surfaces belong to our connection; look beneath
-	// them rather than mistaking a proxy for the application window.
 	for _ in 0 ..< 64 {
 		if owner != state.connection {
 			return window
@@ -314,8 +299,6 @@ mouse_callback :: proc "c" (proxy: Ref, type: u32, event: Ref, user: rawptr) -> 
 	}
 	location := CGEventGetLocation(event)
 	point := Mouse_Point{location.x, location.y}
-	// The overview consumes the left button. mouse_tick applies the sample,
-	// including a release, and this path must not start a window drag.
 	if state.manager.overview.active && (type == 1 || type == 2 || type == 6) {
 		mouse.point = point
 		if type == 1 {
@@ -338,9 +321,6 @@ mouse_callback :: proc "c" (proxy: Ref, type: u32, event: Ref, user: rawptr) -> 
 			return nil
 		}
 	}
-	// Session event taps can receive zero in the private window-ID fields.
-	// Resolve the real hit at click time instead of forwarding a tiled resize
-	// to the app and later fighting it in the periodic layout pass.
 	if target == 0 &&
 	   (type == 1 ||
 			   type == 3 ||
@@ -388,8 +368,6 @@ mouse_callback :: proc "c" (proxy: Ref, type: u32, event: Ref, user: rawptr) -> 
 				}
 			}
 		}
-		// Right click during a move toggles float and tiling. The click is not
-		// delivered, matching Niri's interactive-move transition.
 		if type == 3 &&
 		   mouse.drag.window != 0 &&
 		   mouse.drag.action == .Move &&
@@ -419,8 +397,6 @@ mouse_callback :: proc "c" (proxy: Ref, type: u32, event: Ref, user: rawptr) -> 
 		}
 		if animating && animation_is_live(job) && animation_matches(state, target, job) {
 			if drag.window != 0 {
-				// A new drag starts from the last real frame, without jumping
-				// to the old animation's destination first.
 				delete_key(&state.animations, target)
 			} else {
 				w.frame = job.target
@@ -493,8 +469,6 @@ mouse_callback :: proc "c" (proxy: Ref, type: u32, event: Ref, user: rawptr) -> 
 		mouse.pending = mouse_drag_moved(mouse)
 		return mouse.mode == .Native_Resize ? event : nil
 	case 25:
-		// Button 2 is the middle button. Other extra buttons keep their
-		// application behavior. The gesture is the same switch as two-finger pan.
 		if CGEventGetIntegerValueField(event, 3) != 2 ||
 		   mouse.view.active ||
 		   mouse.drag.window != 0 ||
@@ -641,8 +615,6 @@ mouse_tick :: proc(state: ^State, present_scroll: bool = true, scroll_now: time.
 			   response.failed {
 				fmt.eprintln("shoji: tab focus:", response.text)
 			} else {
-				// Keep the pointer on the strip for another click even with
-				// mouse_follows_focus enabled.
 				mouse.last_focused = id
 			}
 		}
@@ -761,8 +733,6 @@ mouse_tick :: proc(state: ^State, present_scroll: bool = true, scroll_now: time.
 						mouse.drag.frame,
 						CACurrentMediaTime(),
 					)
-					// AppKit owns the live drag. Follow accepted geometry, including
-					// app minimum sizes, instead of sending competing AX writes.
 					d := mouse.drag
 					point = {
 						d.origin.x + (d.left ? observed.x - d.frame.x : observed.w - d.frame.w),
@@ -881,9 +851,6 @@ mouse_gesture_record :: proc(state: ^State, kind, motion, phase: i64, now: time.
 		mouse.gesture = false; mouse.gesture_ended = now
 	}
 }
-
-// Pointer interaction
-// ------------------------------------------------------------------------
 
 Mouse_Action :: enum {
 	None,
@@ -1054,8 +1021,6 @@ Mouse_Drag :: struct {
 	left, top:        bool,
 	lock_x, lock_y:   bool,
 }
-// Capture native border drags before the app can resize independently of its
-// tile. Interior clicks and floating windows keep their native behavior.
 mouse_border_resize :: proc(m: ^Manager, id: u32, point: Mouse_Point) -> Mouse_Drag {
 	w := m.windows[id]
 	if w == nil || !managed(w) || !(w.can_resize.? or_else true) {
@@ -1142,8 +1107,6 @@ mouse_update :: proc(m: ^Manager, d: ^Mouse_Drag, point: Mouse_Point) -> string 
 	if d.lock_y {
 		point.y = d.origin.y
 	}
-	// Pointer motion already supplies the timing. Animating each frame would
-	// make the layout trail the pointer and repeatedly create proxy windows.
 	duration := m.animation_duration
 	m.animation_duration = 0
 	defer m.animation_duration = duration
@@ -1296,7 +1259,6 @@ layout_drop_region :: proc(
 	   action == .South {
 		return action
 	}
-	// A center drop inserts a column. It does not swap the way a BSP drop does.
 	return point.x < frame.x + frame.w / 2 ? .West : .East
 }
 scroll_drop_row :: proc(
@@ -1344,7 +1306,6 @@ scroll_drop_row :: proc(
 	if b == nil {
 		return "target column is gone"
 	}
-	// A row drop shows every window in the column. A tabbed column becomes rows.
 	b.column_tabbed = false
 	if !layout.scroll_insert_row(b, source.id, index) {
 		return "target column is full"
@@ -1371,14 +1332,10 @@ mouse_drop :: proc(m: ^Manager, d: Mouse_Drag, target: u32, point: Mouse_Point) 
 		if n == nil || n != s.view.root || n.count != 1 {
 			return ""
 		}
-		// A lone tile may track the pointer, but fills its workspace again
-		// after release. Multi-window drags retain their adjusted split ratios.
 		w.solo_tile_frame = nil
 		if s.view.layout == .Scroll {
 			s.view.scroll.reveal = true
 		}
-		// Pointer tracking is immediate; the post-release fill uses the
-		// configured layout animation so it does not appear as a sudden jump.
 		return flush(m, s, true)
 	}
 	if d.action != .Move {
@@ -1404,8 +1361,6 @@ mouse_drop :: proc(m: ^Manager, d: Mouse_Drag, target: u32, point: Mouse_Point) 
 	if action == .None {
 		return ""
 	}
-	// Top and bottom of a scrolling window insert a row. Left and right still
-	// insert a column. Focus is left where it was.
 	if t.view.layout == .Scroll && (action == .North || action == .South) {
 		if a == b && a.count < 2 {
 			return ""
@@ -1491,8 +1446,6 @@ foreign touch_dl {
 	sysctlbyname :: proc(name: cstring, old: rawptr, oldlen: ^uintptr, new_value: rawptr, newlen: uintptr) -> i32 ---
 }
 
-// The private contact record was checked against a read-only macOS 15.6
-// trackpad probe. It is not an Apple-supported ABI.
 Touch_Point :: struct {
 	x, y: f32,
 }
@@ -1524,7 +1477,6 @@ Stack_Swipe_Tracker :: struct {
 	horizontal_end:                                           bool,
 }
 
-// Counts/positions stay in memory only; the callback does no I/O or AX work.
 stack_swipe_sample :: proc(t: ^Stack_Swipe_Tracker, contacts: []Touch_Contact, now: f64) {
 	if len(contacts) == 0 {
 		if t.active && t.axis == 1 {
@@ -1637,7 +1589,6 @@ Stack_Touch_State :: struct {
 	horizontal_space:                       u64,
 	horizontal_layout:                      layout.Layout,
 	horizontal_active, horizontal_switched: bool,
-	// The swipe began on a tabbed column: it steps tabs, not the camera.
 	horizontal_tabs:                        bool,
 	horizontal_travel:                      f64,
 	horizontal_direction:                   i32,
@@ -1661,9 +1612,6 @@ stack_touch_callback :: proc "c" (
 	}
 }
 
-// Builds where the 96-byte contact layout was checked against a live
-// three-finger capture (26B123: probe 2026-11-07, stable ids and stages,
-// positions in 0..1, velocities matching the swipe direction).
 TOUCH_VALIDATED_BUILDS :: [?]string{"24G84", "26B123"}
 
 touch_build_validated :: proc(build: string) -> bool {
@@ -1677,7 +1625,6 @@ touch_build_validated :: proc(build: string) -> bool {
 
 stack_touch_start :: proc(state: ^State) -> bool {
 	t := &state.stack_touch
-	// Contact structure offsets are validated only on the listed builds.
 	build: [32]u8; length := uintptr(len(build))
 	if sysctlbyname("kern.osversion", &build[0], &length, nil, 0) != 0 ||
 	   length == 0 ||
@@ -1701,7 +1648,6 @@ stack_touch_start :: proc(state: ^State) -> bool {
 		stack_touch_stop(state); return false
 	}
 	t.devices = list()
-	// Only the one-device configuration tested on the host is enabled.
 	if t.devices == nil || CFArrayGetCount(t.devices) != 1 {
 		stack_touch_stop(state); return false
 	}
@@ -1749,8 +1695,6 @@ stack_touch_wake :: proc(state: ^State, now: time.Time = {}) {
 	if (now == time.Time{}) {
 		now = time.now()
 	}
-	// Sleep can leave a registered device silent. Recreate the subscription
-	// after wake, allowing the device a bounded interval to become available.
 	stack_touch_stop(state)
 	if state.manager.mouse.stack_swipe || state.manager.mouse.three_finger_horizontal {
 		state.stack_touch.wake_retries = 10
@@ -1829,7 +1773,6 @@ stack_touch_tick :: proc(
 		t.horizontal_active, t.horizontal_switched, t.horizontal_travel, t.horizontal_direction =
 			false, false, 0, 0
 		t.horizontal_tabs = s != nil && touch_focus_tabbed(m, s)
-		// Require a main-loop observation of the beginning before accepting.
 		if direction != 0 {
 			return
 		}
@@ -1881,9 +1824,6 @@ stack_touch_horizontal :: proc(state: ^State, delta, velocity: f64, ended: bool)
 		return
 	}
 	if t.horizontal_tabs {
-		// Step within the stack for either indicator position. At its
-		// boundary continue into the adjacent column, then into the
-		// adjacent Space past the end of the strip.
 		t.horizontal_travel -= delta
 		if !t.horizontal_switched && math.abs(t.horizontal_travel) >= TOUCH_TAB_STEP_TRAVEL {
 			t.horizontal_switched = true
@@ -1911,8 +1851,6 @@ stack_touch_horizontal :: proc(state: ^State, delta, velocity: f64, ended: bool)
 		if math.abs(delta) >= .001 {
 			t.horizontal_direction = delta > 0 ? -1 : 1
 		}
-		// A swipe that starts at the end of the strip continues into Spaces.
-		// Latch before switching so later samples cannot pan the new Space.
 		direction := t.horizontal_travel > 0 ? "east" : "west"
 		anchor := scroll_focus_anchor(m, s)
 		first := layout.first(s.view.root)
@@ -1950,8 +1888,6 @@ stack_touch_horizontal :: proc(state: ^State, delta, velocity: f64, ended: bool)
 			-s.view.scroll.viewport.w * .75,
 			s.view.scroll.viewport.w * .75,
 		)
-		// A slow lift can report zero velocity after reaching the viewport
-		// boundary. Preserve travel direction when choosing the visible focus.
 		if math.abs(release_velocity) < 120 && t.horizontal_direction != 0 {
 			release_velocity = f64(t.horizontal_direction) * max(.01, math.abs(release_velocity))
 		}
@@ -1965,7 +1901,6 @@ stack_touch_horizontal :: proc(state: ^State, delta, velocity: f64, ended: bool)
 	}
 }
 
-// Normalized trackpad travel that commits one tab step.
 TOUCH_TAB_STEP_TRAVEL :: .08
 
 touch_focus_tabbed :: proc(m: ^Manager, s: ^Space) -> bool {
@@ -2005,9 +1940,6 @@ stack_swipe_apply :: proc(state: ^State, focus: u32, generation: u64, direction:
 	}
 }
 
-// Gesture routing
-// ------------------------------------------------------------------------
-
 Scroll_Sample :: struct {
 	x, y:      f64,
 	modifiers: u64,
@@ -2023,8 +1955,6 @@ Scroll_Gesture :: struct {
 	switched: bool,
 }
 
-// Latch the operation as well as the originating Space. Crossing to a scroll
-// Space must not turn the tail of a BSP swipe into column movement.
 layout_gesture_route :: proc(
 	g: ^Scroll_Gesture,
 	sample: Scroll_Sample,
@@ -2082,8 +2012,6 @@ space_gesture_switch :: proc(
 	if d == nil || d.active_space != origin {
 		return ""
 	}
-	// Native indices are ordered across displays. Filter by the originating
-	// display for both adjacency and cyclic wraparound.
 	target: ^Space
 	wrapped: ^Space
 	for candidate in m.spaces {
@@ -2114,10 +2042,6 @@ space_gesture_switch :: proc(
 	return perform(m, {kind = .Space_Focus, space = target.id})
 }
 
-// Middle-button view movement. Horizontal travel pans immediately. A workspace
-// switch commits on release only when vertical travel reaches the same 80-point
-// threshold as a Space swipe and is the larger component, so a pan or a
-// reversed drag does not switch.
 VIEW_DRAG_SWITCH :: 80.0
 View_Drag :: struct {
 	active, panning:      bool,
@@ -2159,9 +2083,6 @@ view_drag_direction :: proc(d: View_Drag) -> int {
 	}
 	return d.vertical > 0 ? 1 : -1
 }
-// Physical scroll phase is a bitmask; CG momentum phase is a separate enum.
-// Once captured, the tail stays with its original Space, even if the modifier
-// is released. Unclaimed application momentum is never intercepted.
 scroll_gesture_route :: proc(
 	g: ^Scroll_Gesture,
 	sample: Scroll_Sample,
@@ -2222,16 +2143,11 @@ scroll_gesture_pan :: proc(m: ^Manager, space: u64, delta: f64) -> string {
 	if m.scroll_animate {
 		return flush(m, s)
 	}
-	// Input already carries the system's momentum curve. Applying another
-	// window animation per sample would lag behind the pointer.
 	duration := m.animation_duration
 	m.animation_duration = 0
 	defer m.animation_duration = duration
 	return flush(m, s)
 }
-
-// Scroll layout and viewport
-// ------------------------------------------------------------------------
 
 foreign import scroll_cg "system:CoreGraphics.framework"
 foreign scroll_cg {
@@ -2249,8 +2165,6 @@ mouse_scroll_event :: proc(state: ^State, event: Ref, now: time.Time) -> bool {
 			mode = s.view.layout
 		}
 	}
-	// CGEventTypes.h: continuous events report pixel deltas; ordinary wheels
-	// report lines. Use exactly one representation, never sum both fields.
 	continuous := CGEventGetIntegerValueField(event, 88) != 0
 	xfield, yfield := u32(12), u32(11)
 	if continuous {

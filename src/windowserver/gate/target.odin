@@ -12,31 +12,20 @@ Placement_Helper :: struct {
 	signature: [4]u32,
 }
 
-// Exact SkyLight identity of one supported build. Values come from
-// artifacts/macos_versions/<build>/model (`spelunker port build`) and are
-// exact-build gates: the payload refuses when UUID or entry bytes differ.
 Build_Target :: struct {
 	build:                 string,
 	ordering_image_uuid:   [16]u8,
 	ordering_unslid_entry: u64,
 	table_unslid:          u64,
-	// PKGTransactionCommit: adrp x24, table@PAGE; add x24, x24, table@PAGEOFF.
 	dispatch_site_unslid:  u64,
 	dispatch_site_words:   [2]u32,
-	// The dispatcher bounds ops with `cmp w8 (op - 1), #(limit - 1)`.
 	dispatch_op_limit:     u64,
-	// window_by_id, WSCurrentUntransformedWindowBounds,
-	// WSMoveWindowWithGroupByOffset, WSWindowGetOwningPID, CGXWindowIsOrderedIn,
-	// WSWindowGetLevel, CGXWindowIsVisible, WSWindowGetParentID: the model's helpers.
 	placement_helpers:     [8]Placement_Helper,
 }
 
-// Every build one release supports; selected at runtime by OS build (daemon,
-// --ws-attach) or by the loaded SkyLight UUID (payload). Port a new build with
-// spelunker port (spelunker project) and add it here and in gate_expected.odin.
 BUILD_TARGETS :: [?]Build_Target {
 	{
-		build = "26B123", // macOS 27.2
+		build = "26B123",
 		ordering_image_uuid = {
 			0x1a, 0xd2, 0x6a, 0xfb, 0xb3, 0x13, 0x30, 0x86,
 			0x95, 0xf0, 0x43, 0xfc, 0x18, 0xb8, 0xfb, 0xca,
@@ -58,7 +47,7 @@ BUILD_TARGETS :: [?]Build_Target {
 		},
 	},
 	{
-		build = "26A434", // macOS 27.0.1
+		build = "26A434",
 		ordering_image_uuid = {
 			0x8a, 0x3b, 0x34, 0x8e, 0x46, 0x37, 0x36, 0x85,
 			0x92, 0xd0, 0x6c, 0xbc, 0x2f, 0x36, 0xa2, 0x34,
@@ -93,7 +82,6 @@ target_by_uuid :: proc(uuid: [16]u8) -> (Build_Target, bool) {
 	return {}, false
 }
 
-// Comma-separated supported builds, for reports and errors.
 supported_builds :: proc(allocator := context.temp_allocator) -> string {
 	targets := BUILD_TARGETS
 	names := make([dynamic]string, 0, len(targets), allocator)
@@ -101,8 +89,6 @@ supported_builds :: proc(allocator := context.temp_allocator) -> string {
 	return strings.join(names[:], ", ", allocator)
 }
 
-// Files shared by the payload, its controllers and Shoji. They carry no build
-// tag: readers validate the version and the writing WindowServer's pid.
 TGATE_STATUS_PATH :: "/private/tmp/shoji-ws-observer-tgate.bin"
 OBSERVER_STATUS_PATH :: "/private/tmp/shoji-ws-observer-status.bin"
 OBSERVER_STARTED_PATH :: "/private/tmp/shoji-ws-observer-started.bin"
@@ -115,8 +101,6 @@ Ordering_Location :: struct {
 	slide, text_start, text_size, candidate: u64,
 }
 
-// Validate all address arithmetic before the caller reads the entry signature.
-// The caller must obtain these ranges from the loaded image, not a cache file.
 valid_ordering_location :: proc(location: Ordering_Location) -> bool {
 	target, known := target_by_uuid(location.uuid)
 	if !known || location.candidate < location.slide ||

@@ -1,18 +1,5 @@
 package attach
 
-// `shoji --ws-attach`: the only root step of the WindowServer gate, run by
-// the daemon as `sudo -n shoji --ws-attach` (one pinned sudoers rule, no
-// arguments, so the rule cannot be bent toward another payload or process).
-//
-//   1. refuse unless root, not disabled, on the supported build, and the
-//      installed payload is root-owned and not writable by anyone else;
-//   2. inject into the live WindowServer unless it already serves a gate;
-//   3. add this binary's CDHash to the gate's clients allowlist;
-//   4. hand a send right to the gate to the caller's session rendezvous.
-//
-// The send right authorizes nothing by itself: the gate still checks the
-// receiver's audit token against the allowlist on HELLO.
-
 import "core:fmt"
 import "core:os"
 import "core:strings"
@@ -26,7 +13,6 @@ WS_ATTACH_PAYLOAD :: WS_PAYLOAD_DIR + "/shoji-ws.dylib"
 WS_ATTACH_START_WAIT :: 5 * time.Second
 WS_ATTACH_START_POLL :: 50 * time.Millisecond
 WS_ATTACH_DELIVERY_WAIT :: 3 * time.Second
-// Recent Shoji builds stay trusted across a rollback; older ones age out.
 WS_ATTACH_CLIENTS_KEEP :: 16
 WS_ATTACH_PIDS_LIMIT :: 8192
 CDHASH_HEX_LENGTH :: 40
@@ -131,8 +117,6 @@ ws_attach_preflight :: proc(result: ^Ws_Attach_Result) -> Ws_Attach_Error {
 		return .Unsupported_Build
 	}
 	if !ws_attach_payload_installed() {return .Payload_Unsafe}
-	// The sudoers rule names this executable; it and the loader it starts
-	// must be as far out of the user's reach as the payload.
 	binary, binary_error := os.get_executable_path(context.temp_allocator)
 	if binary_error != nil {
 		result.detail = "cannot resolve shoji executable path"
@@ -146,10 +130,6 @@ ws_attach_preflight :: proc(result: ^Ws_Attach_Result) -> Ws_Attach_Error {
 	return .None
 }
 
-// Injects into a WindowServer that has no Shoji payload yet and waits for
-// the gate status. A payload stays until WindowServer exits, and logging out
-// does not restart WindowServer; a resident payload that cannot prove a gate
-// (older format, or failed) needs `sudo killall -9 WindowServer`.
 ws_attach_load :: proc(
 	result: ^Ws_Attach_Result,
 	task: u32,
@@ -167,8 +147,6 @@ ws_attach_load :: proc(
 				install,
 			)
 		} else if refreshed, ready := ws_attach_wait_status(result.windowserver); ready {
-			// A running gate can replace a record removed by tmp cleanup.
-			// Keep the same owner, format and live PID checks as initial attach.
 			return refreshed, .None
 		}
 		return {}, .Stale_Payload
@@ -176,7 +154,6 @@ ws_attach_load :: proc(
 		result.detail = "cannot read WindowServer's image list"
 		return {}, .Inject
 	}
-	// sudo clears the environment; the loader requires the explicit opt-in.
 	posix.setenv(gate.EXPERIMENT_ENV, "1", true)
 	if message := inject.inject_windowserver(WS_ATTACH_PAYLOAD, result.windowserver);
 	   message != "" {
@@ -195,8 +172,6 @@ ws_attach_load :: proc(
 	return {}, .Not_Started
 }
 
-// Root must own the payload and its directory, and nobody else may write
-// either: whoever can replace the file chooses code that runs in WindowServer.
 ws_attach_payload_safe :: proc(file_uid, file_mode, dir_uid, dir_mode: u32) -> bool {
 	return file_uid == 0 &&
 		file_mode & gate.S_IFMT_BITS == gate.S_IFREG_BITS &&
@@ -225,7 +200,6 @@ ws_attach_find_windowserver :: proc() -> i32 {
 	found: i32 = 0
 	for pid in pids[:min(int(count), len(pids))] {
 		if pid <= 0 || !gate.valid_path(inject.windowserver_process_path(pid)) {continue}
-		// Two system WindowServers would make the target ambiguous.
 		if found != 0 {return 0}
 		found = pid
 	}
@@ -239,7 +213,6 @@ ws_attach_read_status :: proc(windowserver: i32) -> (status: gate.Tgate_Status, 
 	st: posix.stat_t
 	if posix.fstat(fd, &st) != .OK || !posix.S_ISREG(st.st_mode) ||
 	   st.st_mode & {.IWGRP, .IWOTH} != {} {return}
-	// One extra byte detects a file longer than the expected status.
 	data: [size_of(gate.Tgate_Status) + 1]u8
 	n := posix.read(fd, &data[0], len(data))
 	if n < 0 {return}
@@ -255,8 +228,6 @@ ws_attach_wait_status :: proc(windowserver: i32) -> (status: gate.Tgate_Status, 
 	}
 }
 
-// Returns the allowlist with `self` as the newest entry, keeping at most
-// `keep` well-formed entries. Malformed entries are dropped: they never match.
 ws_attach_clients_merge :: proc(existing, self: string, keep: int) -> string {
 	assert(len(self) == CDHASH_HEX_LENGTH && keep > 0)
 	entries := make([dynamic]string, 0, keep, context.temp_allocator)
@@ -298,7 +269,6 @@ ws_attach_trust_self :: proc() -> Ws_Attach_Error {
 	return ws_attach_write_clients(merged) ? .None : .Clients_Write
 }
 
-// Writes beside the target and renames, so the gate never reads a partial file.
 ws_attach_write_clients :: proc(content: string) -> bool {
 	temporary :: WS_CLIENTS_PATH + ".tmp"
 	posix.unlink(temporary)
@@ -306,7 +276,6 @@ ws_attach_write_clients :: proc(content: string) -> bool {
 	fd := posix.open(temporary, flags, {.IRUSR, .IWUSR, .IRGRP, .IROTH})
 	if fd < 0 {return false}
 	written := posix.write(fd, raw_data(content), uint(len(content))) == len(content)
-	// fchmod: the creation mode is filtered by the caller's umask.
 	owned := posix.fchmod(fd, {.IRUSR, .IWUSR, .IRGRP, .IROTH}) == .OK
 	synced := posix.fsync(fd) == .OK
 	closed := posix.close(fd) == .OK

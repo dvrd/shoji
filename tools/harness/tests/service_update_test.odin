@@ -61,8 +61,6 @@ update_retains_the_launch_agent_and_recovers_failed_startup :: proc(t: ^testing.
 	after, _ := support.read(path)
 	testing.expect_value(t, after, original)
 	testing.expect(t, r.loaded)
-	// launchctl bootout can return before the job disappears from print.
-	// A terminating job must not satisfy service_start's loaded check.
 	r.unloading_checks = 1
 	testing.expect_value(t, service.update_agent(m, plan, original, revised, success), "")
 	after, _ = support.read(path)

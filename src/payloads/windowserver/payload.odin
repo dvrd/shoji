@@ -1,12 +1,5 @@
 package windowserver_payload
 
-// Exact-build WindowServer payload: ordering hook, transaction-table gate and
-// the authenticated Mach gate that Shoji drives. Loaded by `shoji --ws-attach`
-// (root, pinned sudoers rule); the test harness builds this same source with
-// its gate client's CDHash pinned (SHOJI_GATE_CLIENT_CDHASH). The ordering
-// callback records a bounded in-memory snapshot and forwards immediately; file
-// I/O runs on a separate control thread after installation. There is no live
-// unhook path: the payload stays resident until WindowServer exits.
 import "base:intrinsics"
 import "base:runtime"
 import "core:sys/posix"
@@ -59,8 +52,6 @@ Install_Result :: struct {
 	first_candidate, image_base: u64,
 	entry_bytes: [16]u8,
 	threads: u64,
-	// Last thread the barrier could not park (status 5): Mach run state and
-	// suspend count. Appended so older readers of the prefix still work.
 	barrier_run_state, barrier_suspend_count: i64,
 }
 
@@ -92,23 +83,15 @@ observer_branch: u32
 observer_timebase: Timebase_Info
 observer_events: [OBSERVER_EVENTS]Observer_Event
 
-// ===== Transaction table gate (A2) =====
-// Static model: PKGTransactionCommit dispatches ops through a
-// per-build global table (gate_target.table_unslid), 140 entries of 16 bytes, op
-// types 1..0x8c. Handlers are PAC-signed pointers called via blraaz (key A,
-// discriminator 0) with a shared PKGTransactionContext* argument.
 TGATE_STATUS_PATH :: gate.TGATE_STATUS_PATH
 TABLE_OP_MAX :: 0x8c
-GATE_EVENT_FLAG :: 0x54474154 // 'TGAT'
+GATE_EVENT_FLAG :: 0x54474154
 
 Gate_Expected_Op :: struct {
 	op:     u64,
 	unslid: u64,
 }
-// gate_expected_ops_for (all 139 named ops per build) lives in gate_expected.odin.
 
-// The build this WindowServer runs, chosen from the loaded SkyLight UUID before
-// any table or code is read. Every per-build address comes from it.
 gate_target: gate.Build_Target
 
 Tgate_Status :: gate.Tgate_Status
@@ -116,19 +99,10 @@ Tgate_Status :: gate.Tgate_Status
 gate_originals: [TABLE_OP_MAX + 1]u64
 gate_stubs: u64
 
-// Hold state machine (B2): one bounded slot for both hold scopes. Armed
-// only through the control thread (gate Arm or the file fallback); claims
-// happen on WindowServer threads in the two forwarding callbacks.
 hold: gate.Hold_Slot
 
-// Ordering receipt (C2): once-only completion signal for a watched window's
-// order-in, recorded by the forwarding callback without sleeping.
 watch: gate.Receipt_Slot
 
-// Mach gate service (B1). WindowServer cannot use the bootstrap server, so
-// the root `shoji --ws-attach` helper copies a send right out of this task
-// and hands it to the daemon. Commands are accepted only from the owner
-// process, identified by audit-token pid + pidversion (first HELLO wins).
 gate_mach_port: u32
 gate_mach_register_code: i32
 gate_owner_pid, gate_owner_pidversion: u32
@@ -138,8 +112,6 @@ GATE_CLIENTS_PATH :: GATE_CLIENTS_DIR + "/clients"
 gate_clients: [gate.GATE_CLIENTS_LIMIT]u8
 gate_clients_len: int
 
-// Reread on every HELLO (gate thread only), so a root installer's update
-// takes effect without restarting WindowServer. Any doubt → no runtime list.
 gate_clients_reload :: proc() {
 	gate_clients_len = 0
 	dir: posix.stat_t
@@ -170,8 +142,6 @@ gate_register_service :: proc(task: u32) {
 	gate_mach_register_code = 0
 }
 
-// Reply to a received request. The kernel leaves the send-once right in
-// msgh_remote_port; msgh_local_port is the gate's own receive right.
 gate_reply_capabilities :: proc(buffer: ^Gate_Buffer, command: u32) {
 	reply_right, right_ok := gate.gate_received_reply_right(buffer[:])
 	if !right_ok {return}
@@ -195,8 +165,6 @@ gate_reply :: proc(buffer: ^Gate_Buffer, command: u32, status: i32, data0, data1
 
 Gate_Buffer :: [gate.GATE_RECEIVE_BUFFER_SIZE]u8
 
-// Seal the staged plan and arm the inline hold on the marker window; the
-// ordering callback applies the plan when the marker is ordered in.
 gate_layout_arm :: proc(buffer: ^Gate_Buffer, command: u32, marker, budget_us: u64) {
 	if observer_timebase.numer == 0 || observer_timebase.denom == 0 {gate_reply(buffer, command, 8, 0, 0); return}
 	if !gate.layout_seal(&layout_plan, marker, budget_us) {gate_reply(buffer, command, 1, 0, 0); return}
@@ -226,9 +194,6 @@ gate_handle_message :: proc(buffer: ^Gate_Buffer) {
 		gate_reply(buffer, request.command, 4, 0, 0)
 		return
 	}
-	// Owner-death reclaim: a verified-identity HELLO may take over only when
-	// the registered owner is confirmed gone (ESRCH). The new owner starts
-	// with no armed hold or watch inherited from the dead one.
 	if request.command == u32(gate.Gate_Command.Hello) && gate_owner_pid != 0 &&
 	   gate.gate_should_reclaim(gate_owner_pid, gate_owner_pidversion, pid, pidversion, gate_owner_alive(gate_owner_pid)) {
 		gate_owner_pid, gate_owner_pidversion = 0, 0
@@ -304,9 +269,6 @@ gate_handle_message :: proc(buffer: ^Gate_Buffer) {
 		generation, _ := gate.hold_arm(&hold, arg0, gate.HOLD_SCOPE_INLINE)
 		gate_reply(buffer, command, 0, arg0, u64(generation))
 	case .SpacePlace, .SpaceApply:
-		// Same staged placement, claimed by the transaction-table channel
-		// (space ops). The shim applies it with the context's connection;
-		// SpaceApply applies on claim instead of waiting for Release.
 		x, y := gate.placement_unpack(arg1)
 		if !gate.placement_coordinates_valid(arg0, i64(x), i64(y)) {
 			gate_reply(buffer, command, 1, 0, 0)
@@ -326,8 +288,6 @@ gate_handle_message :: proc(buffer: ^Gate_Buffer) {
 		generation, _ := gate.hold_arm(&hold, arg0, gate.HOLD_SCOPE_TABLE)
 		gate_reply(buffer, command, 0, arg0, u64(generation))
 	case .PresentApply:
-		// The Dock transaction is the commit. Claim only the selected
-		// presentation ops and forward them; do not rewrite the context.
 		mask := u32(arg1)
 		if arg0 == 0 || mask == 0 || mask & ~gate.PRESENT_MASK != 0 {
 			gate_reply(buffer, command, 1, 0, 0)
@@ -355,7 +315,6 @@ gate_handle_message :: proc(buffer: ^Gate_Buffer) {
 		}
 	case .Arm:
 		if arg1 & 3 == 0 {
-			// Scope 0 arms neither hold; ownership probe only.
 			gate_reply(buffer, command, 0, arg0, arg1)
 			return
 		}
@@ -406,7 +365,6 @@ gate_handle_message :: proc(buffer: ^Gate_Buffer) {
 		}
 		generation, armed := gate.receipt_arm(&watch, arg0)
 		if !armed {
-			// A pending watch is busy; cancel it explicitly with Watch 0.
 			gate_reply(buffer, command, 6, u64(watch.target), u64(generation))
 			return
 		}
@@ -419,8 +377,6 @@ gate_handle_message :: proc(buffer: ^Gate_Buffer) {
 	}
 }
 
-// Release by generation (0 = unconditional). An unclaimed placement or
-// layout completes as cancelled (8) so its status never stays pending.
 gate_release :: proc(generation: u32) -> (target: u64, status: i32) {
 	target, status = gate.hold_release(&hold, generation)
 	if _, _, busy := gate.hold_busy(&hold); !busy && status == 0 && placement_generation == hold.generation && intrinsics.atomic_load_explicit(&placement_complete, .Acquire) == 0 {
@@ -442,8 +398,6 @@ gate_cancel_staged :: proc() {
 	gate_release(0)
 }
 
-// kill(pid, 0): ESRCH is the only "gone" answer. EPERM (exists, other user)
-// and PID reuse both read as alive, so reclaim errs toward refusing.
 gate_owner_alive :: proc(pid: u32) -> bool {
 	if pid == 0 || pid > 0x7fffffff {return false}
 	if posix.kill(posix.pid_t(pid), posix.Signal(0)) == .OK {return true}
@@ -477,7 +431,6 @@ write_dump :: proc() {
 	write_file_atomic(RESPONSE_PATH, &response, size_of(response))
 }
 
-// Call a PAC-signed handler (key A, discriminator 0) with the context in x0.
 @(enable_target_feature = "pauth")
 gate_call_handler :: asm(handler: u64, ctx: rawptr) -> (result: u64) [
 	handler = %x8,
@@ -492,17 +445,12 @@ gate_call_handler :: asm(handler: u64, ctx: rawptr) -> (result: u64) [
 	mov result, ctx;
 }
 
-// Authenticate a table pointer the same way blraaz would, yielding the raw
-// address; a bad signature poisons the result and fails verification safely.
 @(enable_target_feature = "pauth")
 auth_ptr :: asm(p: u64) -> (r: u64) {
 	mov r, p;
 	autiza r;
 }
 
-// Peek the first TLV argument (the window id) without touching the context.
-// Mirrors the shared reader at 0x187138bf0: tag <= 0x0f encodes sbfx(tag,0,1);
-// otherwise tag>>4 bytes, big-endian, sign-filled from tag bit 0.
 tlv_peek :: proc "contextless" (ctx: rawptr) -> (value: i64, ok: bool) {
 	if ctx == nil {return}
 	base := uintptr(ctx)
@@ -546,13 +494,10 @@ gate_shim_impl :: proc "c" (ctx: rawptr, op: u64) -> u64 {
 	}
 	claimed := wid_ok && op <= TABLE_OP_MAX && claimable && gate.hold_try_claim(&hold, u64(wid), false)
 	if claimed && present_generation == hold.generation && present_armed {
-		// The transaction's own arguments are the presentation. Forward now.
 		held = 3
 		intrinsics.atomic_store_explicit(&present_complete, 1, .Release)
 		intrinsics.atomic_store_explicit(&present_only, 0, .Release)
 	} else if claimed && placement_generation == hold.generation && intrinsics.atomic_load_explicit(&placement_auto, .Acquire) != 0 {
-		// SpaceApply: frame-scale; the owner's own commit is blocked on us.
-		// held=3 matches the C1 automatic layout callback.
 		held = 3
 		connection := (^rawptr)(uintptr(ctx) + 0x8)^
 		apply_server_placement(connection, u32(wid))
@@ -566,9 +511,6 @@ gate_shim_impl :: proc "c" (ctx: rawptr, op: u64) -> u64 {
 		if !gate.hold_released(&hold, false) {held = 2}
 		if placement_generation == hold.generation {
 			if held == 1 {
-				// The transaction context holds its connection
-				// object at +0x08 (the +0x10/+0x18 stream offsets are already
-				// live-verified through tlv_peek). Nil fails placement closed.
 				connection := (^rawptr)(uintptr(ctx) + 0x8)^
 				apply_server_placement(connection, u32(wid))
 			} else {
@@ -600,16 +542,11 @@ gate_shim_impl :: proc "c" (ctx: rawptr, op: u64) -> u64 {
 	return result
 }
 
-// Per-op entry stubs: set w1 = op id, then branch to the universal shim.
-// Layout per 20-byte slot: movz w1, #op; ldr x16, #8; br x16; .quad impl.
-// The ldr sits at +4, so its literal pool entry is at +12 (PC+8), not +16:
-// a pad there previously made the stub branch to impl_low32<<32 and crashed
-// WindowServer (PID 97568, 2026-11-01 19:30).
 gate_write_stub :: proc(slot: u64, op, impl: u64) {
 	words := ([^]u32)(uintptr(slot))
-	words[0] = 0x52800001 | u32(op << 5) // movz w1, #op
-	words[1] = 0x58000050 // ldr x16, #8 → slot+12
-	words[2] = 0xD61F0200 // br x16
+	words[0] = 0x52800001 | u32(op << 5)
+	words[1] = 0x58000050
+	words[2] = 0xD61F0200
 	(^u64)(uintptr(slot) + 12)^ = impl
 }
 
@@ -625,8 +562,6 @@ install_transaction_gate :: proc(task: u32, slide: u64, allocate: proc "c" (_: u
 	result.slide = slide
 	table_live := gate_target.table_unslid + slide
 	result.table_live = table_live
-	// Runtime gate: authenticate sampled handler pointers and compare with the
-	// static op map. Refuse on any mismatch before touching the table.
 	expected_ops := gate_expected_ops_for(gate_target.build)
 	if len(expected_ops) == 0 || gate_target.dispatch_op_limit < TABLE_OP_MAX {
 		result.status = 10
@@ -643,7 +578,6 @@ install_transaction_gate :: proc(task: u32, slide: u64, allocate: proc "c" (_: u
 			return
 		}
 	}
-	// Exact-build gate for the dispatcher instructions that will be redirected.
 	result.dispatch_site = gate_target.dispatch_site_unslid + slide
 	site_words := ([^]u32)(uintptr(result.dispatch_site))
 	expected_site := gate_target.dispatch_site_words
@@ -671,11 +605,6 @@ install_transaction_gate :: proc(task: u32, slide: u64, allocate: proc "c" (_: u
 		return
 	}
 	result.stubs = stub_page
-	// The table lives in shared-cache __AUTH_CONST, which this kernel refuses
-	// to make writable (R|W and R|W|COPY both fail with KERN_PROTECTION_FAILURE
-	// on a 26B123 M1 Max). PKGTransactionCommit loads the table base with one
-	// adrp/add pair and calls entries with blraaz (zero discriminator), so a
-	// byte copy of the table stays valid. Point that pair at a private copy.
 	copy_page, words, prepared := prepare_table_copy(
 		task,
 		stub_page,
@@ -695,11 +624,6 @@ install_transaction_gate :: proc(task: u32, slide: u64, allocate: proc "c" (_: u
 	result.status = 0
 }
 
-// Copies the dispatch table (op 0 through dispatch_op_limit, as the
-// dispatcher indexes it) into a read-only private page, with gated entries
-// replaced by signed stub pointers, and encodes the adrp/add pair that loads
-// it. Status 4: allocation or protection failed; 9: copy out of adrp range.
-// Status 10 (set by the caller or here): dispatcher code differs from the build.
 prepare_table_copy :: proc(
 	task: u32,
 	stub_page: u64,
@@ -708,7 +632,6 @@ prepare_table_copy :: proc(
 	page_size: u64,
 	result: ^Tgate_Status,
 ) -> (copy_page: u64, words: [2]u32, ok: bool) {
-	// install_transaction_gate refused a limit below TABLE_OP_MAX.
 	table_bytes := (gate_target.dispatch_op_limit + 1) * 16
 	if table_bytes > page_size {
 		result.status = 4
@@ -742,10 +665,6 @@ prepare_table_copy :: proc(
 	return copy_page, encoded, true
 }
 
-// Rewrites the dispatcher's adrp/add pair while no thread sits between the two
-// instructions. A thread already past the pair keeps the original table for the
-// rest of its commit, which is safe: those ops run ungated. Status 6: barrier;
-// 7: the code page could not be privatized (protect_code); 8: write or resume.
 redirect_dispatch_site :: proc(
 	task: u32,
 	words: [2]u32,
@@ -776,11 +695,9 @@ redirect_dispatch_site :: proc(
 		if !gate.leave_execution_barrier(&barrier) {result.protect_code = -1}
 		return false
 	}
-	// Storing the unchanged words forces the private copy, as the ordering hook does.
 	live := ([^]u32)(uintptr(site))
 	for index in 0 ..< 2 {intrinsics.volatile_store(&live[index], expected[index])}
 	if protect(task, page, page_size, 0, initial.protection) != 0 {
-		// Never resume the server into a page that could not be made executable.
 		result.status = 7
 		write_file(TGATE_STATUS_PATH, result, size_of(result^))
 		for {intrinsics.cpu_relax()}
@@ -807,8 +724,6 @@ write_file :: proc(path: cstring, data: rawptr, size: int) {
 	close_fd(i32(fd))
 }
 
-// Publish through a temporary sibling so readers never observe a truncated
-// response; the WindowServer process owns both names in the sticky directory.
 write_file_atomic :: proc(path: cstring, data: rawptr, size: int) {
 	temporary: [128]u8
 	n := 0
@@ -852,18 +767,13 @@ ordering_observer :: proc "c" (connection: rawptr, ids: [^]u32, operations: [^]i
 	before := mach_absolute_time()
 	held := u32(0)
 	windows_order(ids, operations, relative, count)
-	// Claim exactly once: a concurrent matching call must not double-hold.
 	if count > 0 && ids != nil && operations != nil && operations[0] == 1 &&
 	   gate.hold_try_claim(&hold, u64(ids[0]), true) {
 		if layout_generation == hold.generation {
-			// held=3 is an automatic bounded layout callback, distinct from
-			// external release (1) and fail-open timeout (2).
 			held = 3
 			apply_server_layout(connection)
 		} else {
 			held = 1
-			// Bound by the Mach clock, not by usleep iterations; the guest
-			// oversleeps (3,000 ms of requested sleeps measured 4.8 s).
 			deadline := before
 			if observer_timebase.denom != 0 {
 				deadline += 3 * 1_000_000_000 * u64(observer_timebase.denom) / u64(observer_timebase.numer)
@@ -887,7 +797,6 @@ ordering_observer :: proc "c" (connection: rawptr, ids: [^]u32, operations: [^]i
 	}
 	if held != 0 {gate.hold_finish(&hold)}
 	after := mach_absolute_time()
-	// The receipt fires on the forwarded order-in, never delaying it.
 	if count > 0 && ids != nil && operations != nil && operations[0] == 1 {
 		gate.receipt_fire(&watch, u64(ids[0]), result, after)
 	}
@@ -916,11 +825,7 @@ ordering_observer :: proc "c" (connection: rawptr, ids: [^]u32, operations: [^]i
 
 control_thread :: proc "c" (_: rawptr) -> rawptr {
 	context = runtime.default_context()
-	// Control enters only through authenticated Mach messages. The retired
-	// file channel must not bypass the signed-client identity policy.
 	buffer: struct #align(16) {bytes: Gate_Buffer}
-	// Publish only once the receiver exists. An earlier snapshot without a
-	// port could race the attach helper and report Not_Started.
 	published := gate.tgate_publish_status(TGATE_STATUS_PATH, &gate_last_status, false)
 	next_check := gate_deadline(mach_absolute_time())
 	for {
@@ -1054,7 +959,6 @@ install_observer :: proc() {
 		for index in 0 ..< 4 {intrinsics.volatile_store(&entry_words[index], expected[index])}
 		result.execute_code = i64(protect(task, page, page_size, 0, initial.protection))
 		if result.execute_code != 0 {
-			// Never resume the server into a page that could not be made executable.
 			result.status = 7
 			write_file(STATUS_PATH, &result, size_of(result))
 			for {intrinsics.cpu_relax()}

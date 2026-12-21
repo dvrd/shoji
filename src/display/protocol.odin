@@ -1,9 +1,6 @@
 package display
 
 import txn "../txn"
-// Shoji display protocol. Little-endian, explicit offsets. A control message
-// is accepted only when msgh_id is ID_BASE+command AND the body magic matches,
-// so a SkyLight MIG message is forwarded instead of consumed.
 
 HEADER_SIZE :: txn.HEADER_SIZE
 MSG_SIZE :: 72
@@ -17,8 +14,8 @@ OFF_ARG1 :: 48
 OFF_ARG2 :: 56
 OFF_ARG3 :: 64
 
-MAGIC :: u32(0x53484450) // 'SHDP'
-REPLY_MAGIC :: u32(0x53484451) // 'SHDQ'
+MAGIC :: u32(0x53484450)
+REPLY_MAGIC :: u32(0x53484451)
 VERSION :: u32(1)
 ID_BASE :: u32(0x53484400)
 
@@ -64,7 +61,6 @@ store_i32 :: proc "contextless" (buf: []u8, off: int, value: i32) -> bool {
 
 load_i32 :: txn.load_i32
 
-// Low i32 in the low 32 bits so a negative coordinate survives the round trip.
 pack_pair :: proc "contextless" (a, b: i32) -> u64 {
 	return u64(transmute(u32)a) | u64(transmute(u32)b) << 32
 }
@@ -73,8 +69,6 @@ unpack_pair :: proc "contextless" (value: u64) -> (a, b: i32) {
 	return transmute(i32)u32(value), transmute(i32)u32(value >> 32)
 }
 
-// True when this received message is one of our commands. Size is msgh_size,
-// which excludes the audit trailer.
 is_control :: proc "contextless" (buf: []u8) -> (command: u32, ok: bool) {
 	size, size_ok := load_u32(buf, 4)
 	if !size_ok || size < u32(MSG_SIZE) || int(size) > len(buf) {return}

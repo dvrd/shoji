@@ -20,8 +20,6 @@ main :: proc() {
 		)
 		os.exit(r.code)
 	}
-	// Model an interactive root CLI even when this test runs under native validation.
-	// The worker branch above preserves the marker and exercises nested ownership.
 	_ = posix.unsetenv(support.COMMAND_GROUP_ENV)
 	fmt.println("ready")
 	args := []string{"/bin/sleep", "30"}

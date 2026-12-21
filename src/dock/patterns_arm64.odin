@@ -1,12 +1,5 @@
 package dock
 
-// Ported from yabai dd845723; upstream MIT license is in LICENSE.
-// 27.0.1 static profile: AhsanFazal/yabai 49c2d035, checked against build 26A434.
-// Runtime acceptance remains separate in supported(); this table alone does not enable injection.
-// 27.2 (26B123) profile: only targets with a unique static match on the shipped Dock.
-// 27.2 moves Spaces through SkyLight instead (see move_space_by_index), removed the
-// desktop picture manager's moveSpace:toDisplay:displayUUID: and the CoreDockWindows
-// focus message, so move_space, desktop_pictures and focus_window have no target.
 get_dock_spaces_offset :: proc(os_version: Version) -> u64 {
 	if os_version == MACOS27_2 {return 0x20000}
 	if os_version == (Version{27, 0, 1}) {return 0x30000}
@@ -133,12 +126,9 @@ get_set_front_window_offset :: proc(os_version: Version) -> u64 {
 get_dock_spaces_pattern :: proc(os_version: Version) -> string {
 	if os_version == MACOS27_2 {return get_dock_spaces_pattern({27, 0, 1})}
 	if os_version == (Version{27, 0, 1}) {
-		// Include the following conditional test: the upstream prefix also matches
-		// a different global at 0x10006df78 in build 26A434.
 		return "?8 ?? ?? ?? 08 ?? ?? 91 00 01 40 F9 E2 03 13 AA ?? ?? ?? 94 ?8 ?? ?? ?? 08 ?? ?? 91 00 01 40 F9 ?? ?? ?? 94 ?? ?? ?? 34"
 	}
 	if (os_version.major == 26) {
-		// Pulling out of doBindingCommand:display (search decompiled text in ghidra) function.
 		return "?8 ?? ?? ?? 08 ?? ?? 91 00 01 40 F9 E2 03 13 AA ?? ?? ?? 94 ?? ?? ?? ?? 08"
 	} else if (os_version.major == 15) {
 		return "?? 12 00 ?? ?? ?? ?? 91 ?? 02 40 F9 ?? ?? 00 B4 ?? ?? ?? ??"
@@ -165,7 +155,6 @@ get_dock_spaces_pattern :: proc(os_version: Version) -> string {
 get_dppm_pattern :: proc(os_version: Version) -> string {
 	if os_version == (Version{27, 0, 1}) {return get_dppm_pattern({26, 6, 0})}
 	if (os_version.major == 26) {
-		//Pulling from function 'DPRemoteConnection::_handleEvent:'
 		return "?? ?? 00 ?? 08 ?? ?? 91 00 01 40 F9 E2 03 16 AA E3 03 19 AA ?? ?? ?? 94"
 	} else if (os_version.major == 15) {
 		return "?? 0F 00 ?? ?? ?? ?? 91 ?? 0E 00 ?? ?? ?? ?? F8 ?? 03 40 F9 ?? ?? ??"

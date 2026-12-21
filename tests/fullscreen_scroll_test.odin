@@ -91,8 +91,6 @@ video_fullscreen_ordered_out_browser_restores_its_scroll_slot :: proc(t: ^testin
 	defer mac.manager_destroy(&m); defer delete(r.actions)
 	niri_open(&m, 2, 430); niri_open(&m, 3)
 	w := m.windows[2]
-	// A browser may hide/order out its document window while presenting video
-	// in a separate fullscreen surface, without AXFullScreen on the document.
 	w.ordered_in = false
 	testing.expect_value(t, mac.reconcile_window_memberships(&m), "")
 	mac.focus_window(&m, 3); w.ordered_in = true

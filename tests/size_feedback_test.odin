@@ -238,9 +238,6 @@ accepted_row_height_reallocates_other_rows_and_preserves_explicit_height :: proc
 	)
 }
 
-// A BSP tile is a request. An app that settles at another size keeps it: the
-// model reports the frame the window has, and the next flush does not ask
-// again for the size the app refused.
 @(test)
 tiled_window_keeps_the_size_its_app_settled_at :: proc(t: ^testing.T) {
 	m: e.Manager; r: Recorder; fixture(&m, &r)
@@ -265,7 +262,6 @@ tiled_window_keeps_the_size_its_app_settled_at :: proc(t: ^testing.T) {
 	testing.expect_value(t, w.frame, settled)
 	testing.expect_value(t, len(r.actions), sent)
 
-	// A different tile is a new request, so the old answer no longer applies.
 	e.execute(&m, {"window", "1", "--toggle", "zoom-fullscreen"})
 	testing.expect_value(t, e.flush(&m, s), "")
 	testing.expect(t, !w.size_feedback.height_valid)

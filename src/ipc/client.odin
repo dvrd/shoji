@@ -1,7 +1,5 @@
 package ipc
 
-// Client side of the daemon command socket.
-
 import "../native"
 import "core:fmt"
 import "core:strings"
@@ -27,8 +25,6 @@ client :: proc(args: []string) -> int {
 	return 0
 }
 
-// Sends one command and collects the daemon's reply into `out`. `failed` is
-// the daemon's verdict; `err` is a transport error (no reply was received).
 client_exchange :: proc(args: []string, out: ^strings.Builder) -> (failed: bool, err: string) {
 	data, ok := encode_message(args)
 	if !ok {
@@ -48,8 +44,6 @@ client_exchange :: proc(args: []string, out: ^strings.Builder) -> (failed: bool,
 }
 
 client_receive_response :: proc(fd: i32, out: ^strings.Builder) -> (failed: bool, err: string) {
-	// Native desktop actions can exceed the transport's two-second idle limit.
-	// Bound the entire reply instead of resetting a timeout for each fragment.
 	deadline := time.time_add(time.now(), 15 * time.Second)
 	first := true
 	buffer: [8192]u8
@@ -57,7 +51,7 @@ client_receive_response :: proc(fd: i32, out: ^strings.Builder) -> (failed: bool
 		if !native.wait_socket(fd, 1, deadline) {
 			return false, "cannot read daemon response before deadline"
 		}
-		n := native.recv(fd, &buffer[0], len(buffer), 0x80) // MSG_DONTWAIT
+		n := native.recv(fd, &buffer[0], len(buffer), 0x80)
 		if n < 0 && (posix.errno() == .EINTR || posix.errno() == .EAGAIN) {
 			continue
 		}

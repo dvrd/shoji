@@ -1,6 +1,3 @@
-# ld moves __interpose into __DATA_CONST and clears S_INTERPOSER. Put the type back
-# before codesign. dyld skips the tuples otherwise.
-
 import struct
 import sys
 

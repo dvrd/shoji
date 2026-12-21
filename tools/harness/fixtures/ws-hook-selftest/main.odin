@@ -23,7 +23,6 @@ stress_start: u32
 stress_original, stress_hooked, stress_errors: u64
 
 stress_worker :: proc "c" (argument: rawptr) -> rawptr {
-	// No Odin context or allocation on this foreign-created thread.
 	function := transmute(Function)uintptr(argument)
 	for intrinsics.atomic_load_explicit(&stress_start, .Acquire) == 0 {intrinsics.cpu_relax()}
 	for _ in 0 ..< 1_000_000 {
@@ -83,13 +82,12 @@ main :: proc() {
 	target := ([^]u32)(uintptr(entry))
 	target[0] = gate.PACIBSP
 	for index in 1 ..= 5 {target[index] = 0x0b000000 | u32(index << 16)}
-	target[6] = 0x11001c00 // add w0, w0, #7
-	target[7] = 0xd65f0fff // retab
+	target[6] = 0x11001c00
+	target[7] = 0xd65f0fff
 	plan, ok := gate.plan(entry, trampoline, relay, target[0])
 	if !ok {fail("cannot plan verified branch")}
 	trampoline_code := ([^]u32)(uintptr(trampoline))
 	trampoline_code[0], trampoline_code[1] = plan.displaced, plan.resume_branch
-	// ldr x16, [pc, #8]; br x16; followed by the raw replacement address.
 	relay_code := ([^]u32)(uintptr(relay))
 	relay_code[0], relay_code[1] = 0x58000050, 0xd61f0200
 	relay_code[2], relay_code[3] = u32(replacement_address), u32(replacement_address >> 32)
@@ -123,12 +121,9 @@ main :: proc() {
 		if !shared {os.exit(1)}
 		return
 	}
-	// The experimental Odin arm64e target calls raw procedure values with BLR.
 	target_fn := transmute(Function)uintptr(entry)
 	original = transmute(Function)uintptr(trampoline)
 	if target_fn(1, 2, 3, 4, 5, 6) != 28 {fail("baseline result incorrect")}
-	// Patch through the reusable alias installer. The executable mapping never
-	// loses execute permission during the transaction.
 	state: gate.Hook_State
 	if !gate.install_entry_via_alias(&state, entry, relay, gate.PACIBSP, deallocate) {
 		fail("cannot install branch through writable alias")
@@ -139,17 +134,14 @@ main :: proc() {
 		fail("installer accepted an already-patched entry")
 	}
 	alias := state.alias_page
-	// An unrelated writer owns this changed instruction. Teardown must leave it
-	// untouched and keep our alias; never execute this deliberately broken entry.
 	patch := (^u32)(uintptr(alias + entry - state.target_page))
-	patch^ = 0xd503201f // nop
+	patch^ = 0xd503201f
 	sys_icache_invalidate(rawptr(uintptr(entry)), 4)
 	state.deallocate = reject_release
 	if gate.teardown_quiescent(&state) || !state.installed || state.alias_page != alias ||
 	   patch^ != 0xd503201f || target[0] != 0xd503201f || release_attempts != 0 {
 		fail("conflicting instruction was overwritten or ownership lost")
 	}
-	// Only the fixture knows how to remove its simulated conflict.
 	patch^ = state.branch_word
 	sys_icache_invalidate(rawptr(uintptr(entry)), 4)
 	if gate.teardown_quiescent(&state) || state.installed || state.alias_page != alias || release_attempts != 1 {
@@ -163,8 +155,6 @@ main :: proc() {
 	state.deallocate = deallocate
 	if !gate.teardown_quiescent(&state) || state.alias_page != 0 {fail("release retry failed")}
 	if !gate.install_entry_via_alias(&state, entry, relay, gate.PACIBSP, deallocate) {fail("install after cleanup failed")}
-	// Model the already-restored state left by a failed post-write read-back.
-	// Retry must release the retained alias rather than requiring another branch.
 	patch^ = state.original_word
 	sys_icache_invalidate(rawptr(uintptr(entry)), 4)
 	if !gate.teardown_quiescent(&state) || state.installed || state.alias_page != 0 {
@@ -172,8 +162,6 @@ main :: proc() {
 	}
 	if target_fn(1, 2, 3, 4, 5, 6) != 28 {fail("completed-restore retry did not call original")}
 	if !gate.install_entry_via_alias(&state, entry, relay, gate.PACIBSP, deallocate) {fail("install after completed-restore retry failed")}
-	// This fixture has one thread and no outstanding calls: quiescence is known,
-	// not inferred from an active-call counter that could race with a new entry.
 	for cycle in 0 ..< 100 {
 		if !gate.teardown_quiescent(&state) {fail("alias teardown failed")}
 		if state.alias_page != 0 || state.installed {fail("alias ownership not cleared")}
@@ -207,7 +195,6 @@ main :: proc() {
 	   u64(calls - before_stress) != stress_hooked {
 		fail("concurrent callers returned unexpected results")
 	}
-	// Joining every caller establishes the fixture's teardown barrier.
 	if !gate.teardown_quiescent(&state) {fail("post-stress teardown failed")}
 	if target_fn(1, 2, 3, 4, 5, 6) != 28 {fail("post-stress original not restored")}
 	fmt.printf("PASS: 4,000,000 concurrent calls (%d original, %d hooked); conflict/retry and 100 alias lifecycle cycles\n", stress_original, stress_hooked)

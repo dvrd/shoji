@@ -39,7 +39,6 @@ restart_dock :: proc(
 ) -> (
 	err: string,
 ) {
-	// --load-sa takes no path; shoji loads the payload beside itself.
 	exe := tc.binary(c, "shoji")
 	if _, err = tc.run(c, []string{"sudo", "-n", "-l", "--", exe, "--load-sa"});
 	   err != "" {

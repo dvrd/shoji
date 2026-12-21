@@ -11,13 +11,9 @@ import "core:time"
 
 foreign import process_system "system:System"
 
-// Filesystem, options and serialization
-// ------------------------------------------------------------------------
-
 interrupt_requested: i32
 cleanup_depth: int
 
-// CLI entry points install these handlers; the daemon owns its signals.
 configure_signals :: proc() {
 	posix.signal(.SIGINT, interrupt_handler)
 	posix.signal(.SIGTERM, interrupt_handler)
@@ -380,10 +376,6 @@ clone_args :: proc(args: []string) -> []string {
 	for arg, i in args { copy_args[i] = strings.clone(arg) }; return copy_args
 }
 
-// Process execution and cancellation
-// ------------------------------------------------------------------------
-
-// Darwin's opaque spawn objects are pointers; their APIs take pointers to those handles.
 @(default_calling_convention = "c")
 foreign process_system {
 	posix_spawnattr_init :: proc(attr: ^rawptr) -> posix.Errno ---
@@ -396,7 +388,6 @@ foreign process_system {
 	posix_spawn_file_actions_destroy :: proc(actions: ^rawptr) -> posix.Errno ---
 	posix_spawn_file_actions_adddup2 :: proc(actions: ^rawptr, from, to: i32) -> posix.Errno ---
 	posix_spawn_file_actions_addopen :: proc(actions: ^rawptr, fd: i32, path: cstring, flags: i32, mode: u16) -> posix.Errno ---
-	// This spelling supports our macOS 15 target; the replacement requires macOS 26.
 	posix_spawn_file_actions_addchdir_np :: proc(actions: ^rawptr, path: cstring) -> posix.Errno ---
 }
 
@@ -422,12 +413,10 @@ process_start :: proc(
 		return {}, 0, err
 	}
 	defer posix_spawn_file_actions_destroy(&actions)
-	// Nested development commands stay in the top-level command's group. Otherwise
-	// an interrupted Task could kill its wrapper while leaving a compiler in a new group.
 	isolated := os.get_env(COMMAND_GROUP_ENV, context.allocator) != "1"
-	flags: i16 = 0x4000 | 0x0004 | 0x0008 // CLOEXEC_DEFAULT, SETSIGDEF, SETSIGMASK
+	flags: i16 = 0x4000 | 0x0004 | 0x0008
 	if isolated {
-		flags |= 0x0002 // SETPGROUP: group 0 gives the child its own PID as PGID.
+		flags |= 0x0002
 		if err := posix_spawnattr_setpgroup(&attr, 0); err != nil {
 			return {}, 0, err
 		}
@@ -502,9 +491,6 @@ process_start :: proc(
 	child, err := os.process_open(int(pid))
 	group := isolated ? pid : posix.pid_t(0)
 	if err == .Permission_Denied {
-		// A setuid child such as sudo runs as root. Darwin refuses to describe
-		// it to its parent, so it gets no start-time handle; process_wait
-		// reaps it by PID.
 		return os.Process{pid = int(pid)}, group, nil
 	}
 	if err != nil {
@@ -514,9 +500,6 @@ process_start :: proc(
 	return child, group, err
 }
 
-// Waits for a child returned by process_start. core:os identifies a process by
-// its start time, which Darwin hides for a root-owned child; that child has
-// handle 0 and is polled with waitpid instead.
 process_wait :: proc(
 	child: os.Process,
 	timeout: time.Duration,
@@ -552,9 +535,6 @@ process_wait :: proc(
 	}
 }
 
-// Only a group returned by start may be signalled. Never signal the caller's
-// group or discover targets by executable name. Reap the direct child and allow
-// shells to reap their own children before escalating the remaining group.
 stop_tree :: proc(
 	child: os.Process,
 	group: posix.pid_t,

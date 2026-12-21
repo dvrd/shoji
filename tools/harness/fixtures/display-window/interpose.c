@@ -1,9 +1,3 @@
-// Redirect the WindowServer and CARenderServer bootstrap lookups to Shoji.
-// dyld only honors __interpose in a dylib, and dlsym from that dylib re-enters
-// dyld until the stack overflows. The real lookup is the function pointer dyld
-// already bound in the interpose tuple. Each caller gets the send right
-// launchd returned; that right is not copyable with mach_port_mod_refs.
-
 #include <mach/mach.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -36,7 +30,6 @@ static int wants_window_server(const char *name) {
 		|| name_eq(name, "com.apple.windowserver");
 }
 
-// AppKit sends window moves and orders to the render server.
 static const char *shoji_name(const char *name) {
 	if (wants_window_server(name)) {return "com.shoji.display";}
 	if (name_eq(name, "com.apple.CARenderServer")) {return "com.shoji.display.render";}

@@ -17,9 +17,6 @@ foreign import sls "system:SkyLight.framework"
 foreign import sys "system:System"
 foreign import cg "system:CoreGraphics.framework"
 
-// Native declarations
-// ------------------------------------------------------------------------
-
 Object :: ^objc.Object
 send :: intrinsics.objc_send
 Transform :: struct {
@@ -33,14 +30,12 @@ foreign sls {
 	SLSSpaceGetType :: proc(cid: i32, sid: u64) -> i32 ---
 	SLSCopyManagedDisplayForSpace :: proc(cid: i32, sid: u64) -> m.Ref ---
 	SLSCopyManagedDisplaySpaces :: proc(cid: i32) -> m.Ref ---
-	// Dock 27.2's own reorder/insert call; Dock ignores its result.
 	CGSMoveManagedSpaceToDisplayIndex :: proc(cid: i32, sid: u64, display: m.Ref, index: u32) ---
 	SLSManagedDisplaySetCurrentSpace :: proc(cid: i32, display: m.Ref, sid: u64) ---
 	SLSShowSpaces :: proc(cid: i32, spaces: m.Ref) ---
 	SLSHideSpaces :: proc(cid: i32, spaces: m.Ref) ---
 	SLSSetWindowAlpha :: proc(cid: i32, wid: u32, alpha: f32) -> i32 ---
 	SLSMoveWindowWithGroup :: proc(cid: i32, wid: u32, point: ^m.Point) -> i32 ---
-	// This symbol is a bare return on 15.6 and 27.0.1; w0 is not a status.
 	SLSReassociateWindowsSpacesByGeometry :: proc(cid: i32, windows: m.Ref) ---
 	SLSSetWindowSubLevel :: proc(cid: i32, wid: u32, level: i32) -> i32 ---
 	SLSSetWindowTags :: proc(cid: i32, wid: u32, tags: ^u64, size: uint) -> i32 ---
@@ -52,20 +47,13 @@ foreign sls {
 	SLSGetWindowTransform :: proc(cid: i32, wid: u32, transform: ^Transform) -> i32 ---
 	SLSSetWindowTransform :: proc(cid: i32, wid: u32, transform: Transform) -> i32 ---
 	SLSTransactionCreate :: proc(cid: i32) -> m.Ref ---
-	// On 15.6 these enqueue/commit calls leave no defined CGError in w0.
-	// Reading their return register invents errors; see "Transaction return
-	// values" in tools/DOCK_COMPATIBILITY.md.
 	SLSTransactionCommit :: proc(transaction: m.Ref, synchronous: i32) ---
 	SLSTransactionOrderWindowGroup :: proc(transaction: m.Ref, wid: u32, order: i32, relative: u32) ---
 	SLSTransactionSetWindowSystemAlpha :: proc(transaction: m.Ref, wid: u32, alpha: f32) ---
 	SLSTransactionAddWindowToSpace :: proc(transaction: m.Ref, wid: u32, sid: u64) ---
 	SLSTransactionRemoveWindowFromSpace :: proc(transaction: m.Ref, wid: u32, sid: u64) ---
 	SLSTransactionSetWindowEventShape :: proc(transaction: m.Ref, wid: u32, region: m.Ref) ---
-	// Prologue matches EventShape on 26B123 (mov x20, x2; mov x21, x1 at
-	// 0x199bcd6a0). Inferred 2026-11-08, not live-checked. A wrong ABI
-	// crashes Dock; tests never send this.
 	SLSTransactionSetWindowGlobalClipShape :: proc(transaction: m.Ref, wid: u32, region: m.Ref) ---
-	// The two i32s are the caller's extra words. Shoji passes 0, 0.
 	SLSTransactionSetWindowTransform :: proc(transaction: m.Ref, wid: u32, p0, p1: i32, transform: Transform) ---
 	CGSNewEmptyRegion :: proc(region: ^m.Ref) -> i32 ---
 	CGSNewRegionWithRect :: proc(rect: ^m.Rect, region: ^m.Ref) -> i32 ---
@@ -99,7 +87,6 @@ set_ivar :: proc(object: Object, name: cstring, value: Object) {
 array_u64 :: proc(values: []u64) -> m.Ref {
 	refs := make([]m.Ref, len(values), context.temp_allocator)
 	for value, i in values {v := value;refs[i] = m.CFNumberCreate(nil, 4, &v)}
-	// NSArray retains each CFNumber before its temporary owning reference is released.
 	retaining := send(Object, objc.Array, "alloc")
 	retaining = send(Object, retaining, "initWithObjects:count:", raw_data(refs), uint(len(refs)))
 	for ref in refs {m.CFRelease(ref)}
@@ -107,9 +94,6 @@ array_u64 :: proc(values: []u64) -> m.Ref {
 }
 
 dispatch_get_main_queue :: proc() -> rawptr {return &_dispatch_main_q}
-
-// Dock discovery
-// ------------------------------------------------------------------------
 
 Globals :: struct {
 	dock_object, pictures:    Object,
@@ -136,7 +120,6 @@ resolve_global :: proc(address: rawptr) -> Object {
 		decoded, ok := dock.decode_adrp_add(instructions[0], instructions[1], u64(uintptr(address)))
 		if !ok {return nil};value = decoded
 	} else {
-		// Read unaligned RIP displacement without imposing pointer alignment.
 		displacement: i32
 		copy(((^[4]u8)(&displacement))[:], (([^]u8)(address))[:4])
 		value = u64(i64(uintptr(address)) + i64(displacement) + 4)
@@ -163,7 +146,6 @@ discover :: proc() {
 	g.dock_object = resolve_global(dock_symbol)
 	pictures := locate(bytes, dock.get_dppm_offset(g.version), dock.get_dppm_pattern(g.version))
 	g.pictures = resolve_global(pictures)
-	// Sonoma's alternate desktop-picture-manager slot is eight bytes earlier.
 	if g.pictures == nil && pictures != nil {
 		when ODIN_ARCH == .arm64 {
 			ins := ([^]u32)(pictures)
@@ -198,7 +180,6 @@ discover :: proc() {
 	)
 	if patch != nil {
 		page := u64(uintptr(patch)) & ~(vm_page_size - 1)
-		// An eight-byte Intel patch can straddle the page boundary.
 		span := ((u64(uintptr(patch)) + 8 + vm_page_size - 1) & ~(vm_page_size - 1)) - page
 		if mach_vm_protect(mach_task_self(), page, span, 0, 1 | 2 | 16) == 0 {
 			when ODIN_ARCH == .arm64 {(^u32)(patch)^ = 0x2f00e400;sys_icache_invalidate(patch, 4)} else {value: u64 = 0x660fefc0660fefc0;copy((([^]u8)(patch))[:8], ((^[8]u8)(&value))[:])}
@@ -227,9 +208,6 @@ display_object :: proc(uuid: m.Ref) -> Object {
 		if same {return display}
 	};return nil
 }
-
-// Space operations
-// ------------------------------------------------------------------------
 
 @(objc_class = "ManagedSpace")
 Managed_Space :: struct {
@@ -271,7 +249,6 @@ space_action :: proc(op: dock.Opcode, r: ^dock.Reader, created_space: ^u64) -> d
 		   15 {fresh = send(Object, Managed_Space, "alloc")} else {fresh = send(Object, Legacy_Space, "alloc")}
 		fresh = send(Object, fresh, "init")
 		if fresh == nil {return .Operation_Failed}
-		// Preserve upstream ownership at this private Swift boundary.
 		inject.call_add(rawptr(fresh), rawptr(display), g.add)
 		if op == .Space_Create_Tracked {
 			created_space^ = send(u64, fresh, "spid")
@@ -279,7 +256,6 @@ space_action :: proc(op: dock.Opcode, r: ^dock.Reader, created_space: ^u64) -> d
 		}
 	case .Space_Destroy:
 		if g.remove == nil {return .Unsupported}
-		// Never destroy the display's only user space.
 		if SLSSpaceGetType(g.cid, id) != 0 ||
 		   alternate_user_space(uuid, id) == 0 {return .Operation_Failed}
 		function := cast(proc "c" (_: Object, _: Object, _: Object, _: u64, _: u64))g.remove
@@ -326,10 +302,6 @@ space_action :: proc(op: dock.Opcode, r: ^dock.Reader, created_space: ^u64) -> d
 	return .OK
 }
 
-// Index Space `id` must take on `display_uuid` to sit right after `anchor`,
-// counted over WindowServer's current order for that display (Dock's own list
-// lags behind until it applies the SpaceChangeDelta). Moving forward on the
-// same display frees the slot it leaves, so the anchor's own index is final.
 space_index_after :: proc(id, anchor: u64, display_uuid: m.Ref) -> (index: u32, ok: bool) {
 	all := SLSCopyManagedDisplaySpaces(g.cid)
 	if all == nil {return 0, false}
@@ -356,7 +328,6 @@ space_index_after :: proc(id, anchor: u64, display_uuid: m.Ref) -> (index: u32, 
 	return 0, false
 }
 
-// 27.2: WindowServer owns Space order; Dock follows its SpaceChangeDelta.
 move_space_by_index :: proc(id, anchor: u64, display_uuid: m.Ref) -> bool {
 	index, ok := space_index_after(id, anchor, display_uuid)
 	if !ok {return false}
@@ -377,9 +348,6 @@ alternate_user_space :: proc(uuid: m.Ref, excluded: u64) -> u64 {
 	return 0
 }
 
-// Window lifecycle
-// ------------------------------------------------------------------------
-
 Fade :: struct {
 	start, end: f32,
 	began:      time.Time,
@@ -397,8 +365,6 @@ payload_recovery_restore :: proc(user: rawptr, entry: dock.Entry, proxy_valid: b
 	SLSTransactionSetWindowSystemAlpha(transaction, entry.window, 1)
 	if proxy_valid {SLSTransactionOrderWindowGroup(transaction, entry.proxy, 0, entry.window)}
 	SLSTransactionCommit(transaction, 0)
-	// This acknowledges a restoration request, not a pixel-level observation.
-	// Ownership was checked by docklib.restore before this callback.
 	return true
 }
 tick_proxy_recovery :: proc() {
@@ -410,16 +376,11 @@ tick_proxy_recovery :: proc() {
 	}
 	for window in done {delete_key(&hidden_proxies, window)}
 }
-// A concealed window is invisible and lets clicks through, so it must never
-// outlive the Shoji process that concealed it. Each entry remembers that
-// client; tick_concealed reveals the window once the client has exited.
-// The table is also written to the conceal journal. A Dock restart reloads
-// it and advances the boot id; WindowServer keeps the alpha and event shape.
 CONCEALED_LIMIT :: 256
 CONCEALED_CHECK_INTERVAL :: 250 * time.Millisecond
 Concealed :: struct {
-	owner:  i32, // window owner connection, guards against ID reuse
-	client: i32, // concealing process
+	owner:  i32,
+	client: i32,
 }
 concealed: map[u32]Concealed
 concealed_checked: time.Time
@@ -427,7 +388,6 @@ conceal_boot: u64
 
 peer_pid :: proc(fd: i32) -> i32 {
 	pid: i32;size := posix.socklen_t(size_of(pid))
-	// SOL_LOCAL (0), LOCAL_PEERPID (2) from <sys/un.h>.
 	if posix.getsockopt(posix.FD(fd), 0, posix.Sock_Option(2), &pid, &size) != .OK {return 0}
 	return pid
 }
@@ -439,7 +399,6 @@ conceal_request :: proc(id: u32, conceal: bool, client: i32, diagnostic: ^dock.N
 		if result == .OK {conceal_persist()}
 		return result
 	}
-	// Refuse what the watchdog could not undo.
 	if client <= 0 {return .Operation_Failed}
 	owner, exists := payload_recovery_owner(nil, id)
 	if !exists {return .Operation_Failed}
@@ -470,10 +429,6 @@ tick_concealed :: proc() {
 	for id, entry in concealed {
 		owner, exists := payload_recovery_owner(nil, id)
 		if !exists || owner != entry.owner {append(&done, id);continue}
-		// ESRCH: the client is gone. EPERM still means it is alive.
-		// A living client gets alpha 0 and an empty event shape again. Apps
-		// can put the shape back on redraw; this tick is the reapply. A
-		// failed reapply stays in the map.
 		if posix.kill(posix.pid_t(entry.client), posix.Signal(0)) != .OK && posix.errno() == .ESRCH {
 			if conceal_window(id, false, nil) == .OK {append(&done, id)}
 		} else {
@@ -490,8 +445,6 @@ conceal_window :: proc(id: u32, conceal: bool, diagnostic: ^dock.Native_Failure)
 	if conceal {
 		if code := CGSNewEmptyRegion(&region); code != 0 || region == nil {return .Operation_Failed}
 	} else {
-		// No getter exists for the previous event shape; the window's own
-		// rectangle is the shape AppKit installs for an ordinary window.
 		frame: m.Rect
 		if m.SLSGetWindowBounds(g.cid, id, &frame) != 0 {return .Operation_Failed}
 		local := m.Rect{0, 0, frame.w, frame.h}
@@ -507,8 +460,6 @@ conceal_window :: proc(id: u32, conceal: bool, diagnostic: ^dock.Native_Failure)
 	return .OK
 }
 
-// What this process changed, so a dead client can be put back.
-// A Dock restart drops the map; WindowServer keeps the last presentation.
 PRESENTED_LIMIT :: 256
 Presented :: struct {
 	client: i32,
@@ -565,8 +516,6 @@ present_apply :: proc(req: dock.Present_Request, client: i32, diagnostic: ^dock.
 	return .OK
 }
 
-// Covers any window in either coordinate space. GlobalClipShape's space is not
-// live-confirmed: a window-local rect cut windows by their own origin offset.
 CLIP_UNBOUNDED :: m.Rect{-32768, -32768, 65536, 65536}
 
 present_restore :: proc(id: u32, entry: Presented) -> dock.Status {
@@ -643,15 +592,11 @@ window_action :: proc(op: dock.Opcode, r: ^dock.Reader, diagnostic: ^dock.Native
 		defer m.CFRelease(transaction)
 		SLSTransactionAddWindowToSpace(transaction, id, target)
 		if source != 0 {SLSTransactionRemoveWindowFromSpace(transaction, id, source)}
-		// Synchronous: the WindowServer gate applies staged placement inside
-		// this commit, so the caller can read placement status on return.
 		SLSTransactionCommit(transaction, 1)
 		return .OK
 	}
 	if op == .Proxy_In || op == .Proxy_Out || op == .Window_Order_In {
 		count := dock.unpack(r, i32)
-		// Register every window before any transaction can hide it, including
-		// transactions whose commit reports an ambiguous failure.
 		check := r^
 		ids := make([dynamic]u32, context.temp_allocator)
 		for _ in 0..<count {
@@ -761,8 +706,6 @@ window_action :: proc(op: dock.Opcode, r: ^dock.Reader, diagnostic: ^dock.Native
 	case .Window_Order:
 		order := dock.unpack(r, i32);relative := dock.unpack(r, u32)
 		if order < -1 || order > 1 {return .Invalid_Message}
-		// Commit group ordering explicitly; the ordinary setter can acknowledge
-		// without publishing the new order for windows owned by another app.
 		transaction := SLSTransactionCreate(g.cid)
 		if transaction == nil {dock.note_native_failure(diagnostic, .Transaction_Create, -1);return .Operation_Failed}
 		defer m.CFRelease(transaction)
@@ -812,9 +755,6 @@ window_action :: proc(op: dock.Opcode, r: ^dock.Reader, diagnostic: ^dock.Native
 	}
 }
 
-// Payload server
-// ------------------------------------------------------------------------
-
 Request :: struct {
 	op:     dock.Opcode,
 	bytes:  []u8,
@@ -823,7 +763,6 @@ Request :: struct {
 	ctx:    runtime.Context,
 	native_failure: dock.Native_Failure,
 	created_space: u64,
-	// Process ID of the requesting client (LOCAL_PEERPID), 0 if unknown.
 	client: i32,
 }
 main_request :: proc "c" (user: rawptr) {
@@ -927,7 +866,6 @@ load_payload :: proc "c" () {
 	pool := m.pool_push();defer m.pool_pop(pool)
 	path := fmt.tprintf("/tmp/shoji-sa_%d.socket", m.getuid())
 	cpath := strings.clone_to_cstring(path, context.temp_allocator)
-	// A previous loaded copy must not lose its endpoint on repeated dlopen.
 	existing := m.connect_socket(path)
 	if existing >= 0 {m.close(existing);return}
 	fd := m.socket(1, 1, 0);if fd < 0 {return}

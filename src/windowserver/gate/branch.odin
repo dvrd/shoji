@@ -16,11 +16,8 @@ foreign system {
 	hook_sys_icache_invalidate :: proc(address: rawptr, size: uint) ---
 }
 
-// A direct AArch64 B preserves LR. The target is relative to the branch
-// instruction itself, signed in units of four bytes, with a +/-128 MiB range.
 encode_branch :: proc(source, destination: u64) -> (instruction: u32, ok: bool) {
 	if source & 3 != 0 || destination & 3 != 0 {return}
-	// Subtract only after checking the distance to avoid unsigned wraparound.
 	if destination >= source {
 		distance := destination - source
 		if distance >= 0x08000000 {return}
@@ -32,8 +29,6 @@ encode_branch :: proc(source, destination: u64) -> (instruction: u32, ok: bool) 
 	return 0x14000000 | (u32(-words) & 0x03ffffff), true
 }
 
-// Find an aligned candidate on either side of a replacement without wrapping.
-// The whole region stays conservatively within the direct-branch span.
 nearby_region_base :: proc(replacement_page, distance, region_size, page_size: u64, below: bool) -> (candidate: u64, ok: bool) {
 	if page_size == 0 || page_size & (page_size - 1) != 0 ||
 	   replacement_page & (page_size - 1) != 0 ||
@@ -48,12 +43,8 @@ nearby_region_base :: proc(replacement_page, distance, region_size, page_size: u
 	return replacement_page + distance, true
 }
 
-// This is the exact first instruction observed in the guest's 26A434
-// ordering function, not a general-purpose instruction relocator.
 PACIBSP :: u32(0xd503237f)
 
-// Only the explicitly recovered entry instruction can be copied into a
-// forwarding trampoline; unknown prologues fail closed.
 supported_entry :: proc(instruction: u32) -> bool {
 	return instruction == PACIBSP
 }
@@ -62,8 +53,6 @@ Plan :: struct {
 	entry_branch, displaced, resume_branch: u32,
 }
 
-// Pure planning only: it neither allocates nor modifies executable memory.
-// The copied PACIBSP signs the trampoline caller's LR using the unchanged SP.
 plan :: proc(entry, trampoline, replacement: u64, first_instruction: u32) -> (result: Plan, ok: bool) {
 	if !supported_entry(first_instruction) || entry > max(u64) - 4 || trampoline > max(u64) - 4 {return}
 	if trampoline == entry || replacement == entry || replacement == trampoline {return}
@@ -86,9 +75,6 @@ Inline_Plan :: struct {
 	resume_jump: [4]u32,
 }
 
-// An inline absolute jump needs no nearby allocation or code cave. The first
-// four target instructions must be the exact validated prologue; they execute
-// at the start of the trampoline with the unchanged stack.
 plan_inline :: proc(entry, trampoline, replacement: u64, displaced: [4]u32) -> (result: Inline_Plan, ok: bool) {
 	if entry & 3 != 0 || trampoline & 3 != 0 || replacement & 3 != 0 ||
 	   entry > max(u64) - INLINE_PATCH_BYTES ||
@@ -146,9 +132,6 @@ teardown_inline_quiescent :: proc(state: ^Inline_State) -> bool {
 	return true
 }
 
-// Park future callers at the entry while callers already past word zero finish
-// the original prologue. The caller must hold an execution barrier and later
-// resume before installing the complete inline jump.
 write_inline_loop_via_alias :: proc(entry: u64, expected: [4]u32, deallocate: Deallocate) -> bool {
 	if deallocate == nil || entry & 3 != 0 {return false}
 	page_size := mach.vm_page_size
@@ -273,9 +256,6 @@ install_inline_via_alias :: proc(state: ^Inline_State, entry, replacement: u64, 
 	return true
 }
 
-// Non-copyable ownership by convention. Installation/teardown must be serialized.
-// The caller owns executable target/relay/trampoline memory separately and must
-// retain it until all users have stopped and in-flight calls have drained.
 Hook_State :: struct {
 	installed: bool,
 	entry, target_page, alias_page, page_size: u64,
@@ -290,16 +270,12 @@ Restore_Decision :: enum {
 	Restored,
 }
 
-// Do not require a second branch after a successful restore whose read-back
-// verification failed. Partial or unexpected words remain conflicts.
 restore_decision :: proc(alias_word, entry_word, original_word, branch_word: u32) -> Restore_Decision {
 	if alias_word == original_word && entry_word == original_word {return .Restored}
 	if alias_word == branch_word && entry_word == branch_word {return .Write}
 	return .Conflict
 }
 
-// Restore/release only with an externally established quiescence barrier. This
-// function does not create that barrier; it is NOT safe for live unhooking.
 teardown_quiescent :: proc(state: ^Hook_State) -> bool {
 	if state == nil {return false}
 	if state.alias_page == 0 {return !state.installed}
@@ -318,17 +294,11 @@ teardown_quiescent :: proc(state: ^Hook_State) -> bool {
 			return false
 		}
 	}
-	// Preserve ownership on failure so callers can retry without another remap.
 	if state.deallocate(state.task, state.alias_page, state.page_size) != 0 {return false}
 	state^ = {}
 	return true
 }
 
-// Install one verified entry branch through a writable alias. The original
-// executable mapping remains executable. Callers must serialize code writers;
-// this experiment does not establish concurrent instruction-fetch safety.
-// Supply the correctly typed, raw Mach deallocator resolved by the caller,
-// avoiding the incompatible declaration in the current Odin SDK.
 install_entry_via_alias :: proc(state: ^Hook_State, entry, replacement: u64, expected: u32, deallocate: Deallocate) -> bool {
 	if state == nil || state.installed || state.alias_page != 0 || deallocate == nil {return false}
 	page_size := mach.vm_page_size
@@ -356,7 +326,6 @@ install_entry_via_alias :: proc(state: ^Hook_State, entry, replacement: u64, exp
 		return false
 	}
 	patch^ = branch
-	// Conservatively retain ownership even if post-write verification fails.
 	state.installed = true
 	hook_sys_icache_invalidate(rawptr(uintptr(entry)), 4)
 	return (^u32)(uintptr(entry))^ == branch
@@ -364,11 +333,6 @@ install_entry_via_alias :: proc(state: ^Hook_State, entry, replacement: u64, exp
 
 ALIAS_WORDS_LIMIT :: 4
 
-// Replaces up to ALIAS_WORDS_LIMIT consecutive instruction words on one page
-// through a temporary writable alias, as write_inline_loop_via_alias does.
-// The page must already be privatized, and the caller must hold an execution
-// barrier with no thread inside the replaced range. Returns false without
-// writing when the live words differ from expected.
 write_words_via_alias :: proc(
 	address: u64,
 	expected, replacement: []u32,
@@ -388,7 +352,6 @@ write_words_via_alias :: proc(
 	task := hook_mach_task_self()
 	remapped := hook_mach_vm_remap(task, &alias, page_size, 0, 1, task, page, 0, &current, &maximum, 1)
 	if remapped != 0 {return false}
-	// A failed alias release leaks one page mapping; the patch result stands.
 	defer deallocate(task, alias, page_size)
 	if hook_mach_vm_protect(task, alias, page_size, 0, 1 | 2) != 0 {return false}
 	patch := ([^]u32)(uintptr(alias + (address - page)))
@@ -399,8 +362,6 @@ write_words_via_alias :: proc(
 	return true
 }
 
-// Encodes `adrp xd, target@PAGE; add xd, xd, target@PAGEOFF` for an adrp at
-// pc. Fails when the target page is outside adrp's +/-4 GiB range.
 encode_adrp_add :: proc(pc, target: u64, register: u32) -> (words: [2]u32, ok: bool) {
 	if register > 30 {return}
 	pages := i64(target >> 12) - i64(pc >> 12)

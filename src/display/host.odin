@@ -9,12 +9,6 @@ import "core:strings"
 import "core:sync"
 import objc "core:sys/darwin/Foundation"
 
-// The host window is an ordinary NSWindow. WindowServer draws it. Each app
-// window's pixels arrive by setting a CALayerHost's contextId to the id from
-// that window's SetWindowLayerContext. Where the layer sits, and above which
-// others, is what the app's transactions said. This file does not call
-// beginExternalUpdate: or finishExternalUpdate:.
-
 @(objc_class = "NSApplication")
 Host_Application :: struct {using _: objc.Object}
 
@@ -59,7 +53,6 @@ foreign quartz {
 	CACurrentMediaTime :: proc() -> f64 ---
 }
 
-// Four f64s, same layout as CGRect. The guest log quotes this rect.
 Display_Bounds :: struct {x, y, w, h: f64}
 
 @(default_calling_convention = "c")
@@ -73,23 +66,14 @@ foreign cf {
 	CFRunLoopRunInMode :: proc(mode: rawptr, seconds: f64, return_after_source: bool) -> i32 ---
 }
 
-// Shoji's own paint. The guest mark is a green field with a black square,
-// so a capture of only this blue is not the guest.
 HOST_RED :: 0.08
 HOST_GREEN :: 0.12
 HOST_BLUE :: 0.45
 
-// The host view is the whole main display, scaled down to this width. The
-// scene layer inside it is the display's size in points, so a layer's frame
-// is the window's frame.
 HOST_VIEW_W :: 960.0
 
-// I2: when true, the host is a borderless window covering the whole display at
-// 1:1, so each hosted window sits at its true position and size. When false,
-// the host is the small scaled preview used for the first relay bring-up.
 HOST_FULL_DISPLAY :: true
 
-// The scene's transform.scale: 1.0 at full display, else the preview shrink.
 host_scene_scale :: proc "contextless" () -> f64 {
 	if HOST_FULL_DISPLAY {return 1.0}
 	return HOST_VIEW_W / host_display.w
@@ -107,45 +91,27 @@ host_display: Display_Bounds
 host_slots: [CAP]Host_Slot
 host_slot_count: int
 
-// E2 camera: the whole hosted world scrolls as one. Every copy is a sublayer of
-// the scene container, so the camera is the scene's own translation — one value
-// CoreAnimation interpolates on the display link, so panning is GPU-smooth and
-// independent of how often the host loop ticks. The copies keep their absolute
-// positions; moving the camera moves all of them together, Niri/Hyprland-style.
-//
-// SHOJI_DISPLAY_OFFSET_X / _Y seed the camera's starting position (the old I4
-// static offset). At runtime the target is read from a control file
-// (host_camera_path) each loop tick, so a scroll can be scripted or, later,
-// driven by the daemon's scroll model.
 host_offset_x: f64
 host_offset_y: f64
-host_camera_x: f64 // the camera position (scene translation) last committed
+host_camera_x: f64
 host_camera_y: f64
-host_scale_cur: f64 = 1 // the scene scale last committed; see E2 overview
-host_content_width: f64 // the strip's total content width, from the last sync
-host_overview: bool // true while zoomed out to show the whole strip
-host_level: int = 3 // window level of the host surface; see SHOJI_DISPLAY_LEVEL
-HOST_CAMERA_DURATION :: 0.28 // seconds for a camera move to settle
-HOST_OVERVIEW_MARGIN :: 0.9 // overview fits the strip into this fraction of width
+host_scale_cur: f64 = 1
+host_content_width: f64
+host_overview: bool
+host_level: int = 3
+HOST_CAMERA_DURATION :: 0.28
+HOST_OVERVIEW_MARGIN :: 0.9
 
-// E2 strip layout (SHOJI_DISPLAY_STRIP): instead of mirroring each app's own
-// position, the compositor lays the copies out side by side as a horizontal
-// strip of columns, vertically centred, and the camera scrolls across them —
-// the Niri/Hyprland scrollable-strip model. host_cols holds each column's laid
-// rect (in scene points) so a focus can centre it. Gated: the default still
-// mirrors app positions, which is what I5's click-through input routing needs.
 host_strip: bool
 host_cols: [CAP]Host_Rect
 host_col_count: int
-host_focused_col: int = -1 // last column focused, so a steady file does not re-glide
+host_focused_col: int = -1
 HOST_STRIP_GAP :: 40.0
 
 host_camera_path :: proc() -> string {
 	return fmt.tprintf("/tmp/shoji-display-camera_%d", os.get_uid())
 }
 
-// Lay `widths` left to right separated by `gap`, writing each column's left
-// edge into xs; return the strip's total content width (no trailing gap). Pure.
 strip_layout :: proc(widths: []f64, gap: f64, xs: []f64) -> (content_width: f64) {
 	running: f64 = 0
 	for w, i in widths {
@@ -156,25 +122,15 @@ strip_layout :: proc(widths: []f64, gap: f64, xs: []f64) -> (content_width: f64)
 	return running
 }
 
-// The camera x that centres a column (left `col_x`, width `col_w`) on a display
-// of width `display_w` at scale 1. The scene maps world->screen by scale*world +
-// translation, so at scale 1 the centring translation is display_w/2 - centre.
-// Pure.
 focus_camera_x :: proc(col_x, col_w, display_w: f64) -> f64 {
 	return display_w / 2 - (col_x + col_w / 2)
 }
 
-// The scene scale that fits a strip of `content_width` into `display_w` (never
-// magnifying past 1), leaving a HOST_OVERVIEW_MARGIN border. Pure.
 overview_scale :: proc(content_width, display_w: f64) -> f64 {
 	if content_width <= 0 {return 1}
 	return min(1, HOST_OVERVIEW_MARGIN * display_w / content_width)
 }
 
-// The scene translation that centres a strip of `content_width`, scaled by
-// `scale`, on a display of `display_w` x `display_h`. The strip spans world x
-// [0, content_width] and every column shares world vertical centre display_h/2,
-// so centring is a pure function of the geometry. Pure.
 overview_translate_x :: proc(content_width, scale, display_w: f64) -> f64 {
 	return (display_w - scale * content_width) / 2
 }
@@ -188,11 +144,6 @@ host_set_keypath :: proc(path: cstring, value: f64) {
 	if n != nil && p != nil {intrinsics.objc_send(nil, host_scene_obj, "setValue:forKeyPath:", n, p)}
 }
 
-// Apply a whole view — scale and translation — to the scene in one
-// CATransaction. With animation on, CA interpolates every component from its
-// current presentation value over `duration`, so a zoom and a pan glide
-// together. KVC on transform.scale / transform.translation.x/.y sets just those
-// components of the scene's transform; the rest is identity here.
 host_view_apply :: proc(scale, tx, ty: f64, animate: bool, duration: f64) {
 	if host_scene_obj == nil {return}
 	intrinsics.objc_send(nil, Host_Transaction, "begin")
@@ -209,13 +160,10 @@ host_view_apply :: proc(scale, tx, ty: f64, animate: bool, duration: f64) {
 	host_camera_y = ty
 }
 
-// Pan the camera, keeping the current scale. A thin wrapper over host_view_apply.
 host_camera_apply :: proc(x, y: f64, animate: bool, duration: f64) {
 	host_view_apply(host_scale_cur, x, y, animate, duration)
 }
 
-// Zoom out to show the whole strip, centred. Idempotent while already in
-// overview, so a steady control file does not re-glide.
 host_enter_overview :: proc() {
 	if host_overview || host_content_width <= 0 {return}
 	s := overview_scale(host_content_width, host_display.w)
@@ -230,9 +178,6 @@ host_enter_overview :: proc() {
 	)
 }
 
-// Glide to centre column n of the strip at scale 1 — a pan when already at
-// scale 1, a zoom-in when leaving overview. Out-of-range is ignored; repeating
-// the current column (when not in overview) does not re-glide.
 host_focus_column :: proc(n: int) {
 	if n < 0 || n >= host_col_count {return}
 	if !host_overview && n == host_focused_col {return}
@@ -242,8 +187,6 @@ host_focus_column :: proc(n: int) {
 	host_view_apply(1, focus_camera_x(c.x, c.w, host_display.w), 0, true, HOST_CAMERA_DURATION)
 }
 
-// Parse "x y" (display points, whitespace-separated) from text. ok is false
-// unless both numbers are present. Pure, so it is unit-tested.
 host_camera_parse :: proc(text: string) -> (x, y: f64, ok: bool) {
 	fields := strings.fields(text, context.temp_allocator)
 	if len(fields) < 2 {return 0, 0, false}
@@ -253,8 +196,6 @@ host_camera_parse :: proc(text: string) -> (x, y: f64, ok: bool) {
 	return px, py, true
 }
 
-// Parse a column focus: a lone integer ("2") or "col 2". ok is false otherwise,
-// so a raw "x y" camera target falls through to host_camera_parse. Pure.
 host_focus_parse :: proc(text: string) -> (n: int, ok: bool) {
 	fields := strings.fields(text, context.temp_allocator)
 	if len(fields) == 1 {return strconv.parse_int(fields[0])}
@@ -262,8 +203,6 @@ host_focus_parse :: proc(text: string) -> (n: int, ok: bool) {
 	return 0, false
 }
 
-// Read the control file each loop tick. "col N" or a lone "N" focuses a strip
-// column; "x y" sets the raw camera. A missing or malformed file is ignored.
 host_camera_poll :: proc() {
 	buf: [128]u8
 	fd, oerr := os.open(host_camera_path())
@@ -320,8 +259,6 @@ open_host_window :: proc() -> bool {
 	host_offset_x = read_env_f64("SHOJI_DISPLAY_OFFSET_X")
 	host_offset_y = read_env_f64("SHOJI_DISPLAY_OFFSET_Y")
 	if lvl, ok := read_env_int("SHOJI_DISPLAY_LEVEL"); ok {host_level = lvl}
-	// get_env_buf writes the key name into buf, so it must hold the key (not just
-	// the value); the key here is 19 bytes.
 	strip_buf: [64]u8
 	host_strip = os.get_env_buf(strip_buf[:], "SHOJI_DISPLAY_STRIP") != ""
 	scroll_buf: [64]u8
@@ -333,8 +270,6 @@ open_host_window :: proc() -> bool {
 	intrinsics.objc_send(bool, app, "setActivationPolicy:", int(0))
 	intrinsics.objc_send(nil, app, "finishLaunching")
 
-	// styleMask 7 (titled) for the preview; 0 (borderless) for the full-display
-	// surface, so the content rect is the whole display with no title bar.
 	style := uint(7)
 	if HOST_FULL_DISPLAY {style = uint(0)}
 	window := intrinsics.objc_send(^objc.Object, Host_Window, "alloc")
@@ -348,21 +283,10 @@ open_host_window :: proc() -> bool {
 		bool(false),
 	)
 	if window == nil {return false}
-	// A borderless window exactly the size of the display is otherwise promoted
-	// to its own fullscreen Space, where it is off the active Space and not in a
-	// desktop capture. Keep it on every Space, stationary, and never fullscreen.
 	if HOST_FULL_DISPLAY {
-		// canJoinAllSpaces(1<<0) | stationary(1<<4) | fullScreenNone(1<<9), so a
-		// screen-sized window is not promoted to its own fullscreen Space.
 		intrinsics.objc_send(nil, window, "setCollectionBehavior:", uint(1 | 1 << 4 | 1 << 9))
-		// I5: the surface shows the copies but must not eat input. Let clicks
-		// pass through to the windows below, where the suppressed original (I3),
-		// still at its true position when unoffset, catches them for the app.
-		// A transform (I4) that moves the copy still needs the event shape moved
-		// to match (Dock path, I6); plain hosting is click-through here.
 		intrinsics.objc_send(nil, window, "setIgnoresMouseEvents:", bool(true))
 	}
-	// The frame adds the title bar to the content rect the layers are placed in.
 	host_frame_rect = intrinsics.objc_send(Host_Rect, window, "frameRectForContentRect:", host_content())
 	intrinsics.objc_send(nil, window, "setReleasedWhenClosed:", bool(false))
 	title := intrinsics.objc_send(^objc.Object, Host_String, "stringWithUTF8String:", cstring("shoji-host"))
@@ -378,11 +302,6 @@ open_host_window :: proc() -> bool {
 	intrinsics.objc_send(nil, backing, "setBackgroundColor:", cg_color(HOST_RED, HOST_GREEN, HOST_BLUE))
 
 	if HOST_FULL_DISPLAY {
-		// Float above the relayed originals so the composited copies are what
-		// shows. Default level 3 (just above normal windows, below Dock 20 and
-		// menu bar 24). SHOJI_DISPLAY_LEVEL raises it to a covering level so the
-		// opaque surface hides the originals outright — a crash-safe hide: a
-		// dead host closes its window and reveals the untouched originals.
 		intrinsics.objc_send(nil, window, "setLevel:", host_level)
 	}
 	intrinsics.objc_send(nil, window, "setFrame:display:", host_frame_rect, bool(true))
@@ -391,7 +310,6 @@ open_host_window :: proc() -> bool {
 	intrinsics.objc_send(nil, window, "setFrame:display:", host_frame_rect, bool(true))
 
 	host_window_obj = window
-	// The scene: display points, y up, scaled about its bottom-left corner.
 	scene := intrinsics.objc_send(^objc.Object, Host_Layer, "layer")
 	path := intrinsics.objc_send(^objc.Object, Host_String, "stringWithUTF8String:", cstring("transform.scale"))
 	scale := intrinsics.objc_send(^objc.Object, Host_Number, "numberWithDouble:", host_scene_scale())
@@ -403,8 +321,6 @@ open_host_window :: proc() -> bool {
 	intrinsics.objc_send(nil, backing, "setMasksToBounds:", bool(true))
 	intrinsics.objc_send(nil, backing, "addSublayer:", scene)
 	host_scene_obj = scene
-	// Seed the view: the scene's open scale, at the SHOJI_DISPLAY_OFFSET start
-	// position, no animation.
 	host_scale_cur = host_scene_scale()
 	host_camera_apply(host_offset_x, host_offset_y, false, 0)
 	if host_scroll {host_scroll_start()}
@@ -416,8 +332,6 @@ write_line :: proc(text: string) {
 	_, _ = os.write(os.stdout, transmute([]u8)text)
 }
 
-// Fixed size. A resizable standard window is tiled over the whole display,
-// which puts the guest's own window inside the capture.
 host_content :: proc() -> Host_Rect {
 	if HOST_FULL_DISPLAY {
 		return Host_Rect{host_display.x, host_display.y, host_display.w, host_display.h}
@@ -435,9 +349,6 @@ new_layer_host :: proc() -> ^objc.Object {
 	return host
 }
 
-// Make the host's layers match the wire table: one CALayerHost per shown
-// window, framed where the app put the window and stacked in the app's order.
-// changed is false when the table shows what the host already has.
 host_sync :: proc(endpoint: ^Endpoint) -> (changed: bool) {
 	if host_scene_obj == nil {return}
 	layers: [CAP]txn.Wire_Layer
@@ -454,9 +365,6 @@ host_sync :: proc(endpoint: ^Endpoint) -> (changed: bool) {
 	}
 	if !changed {return}
 
-	// In strip mode the layout animates: columns glide to their new positions
-	// when the set changes and new columns fade in, the Niri/Hyprland feel. The
-	// default (app-position) path stays instant, so I5 input routing is unchanged.
 	intrinsics.objc_send(nil, Host_Transaction, "begin")
 	intrinsics.objc_send(nil, Host_Transaction, "setDisableActions:", bool(!host_strip))
 	if host_strip {
@@ -465,8 +373,6 @@ host_sync :: proc(endpoint: ^Endpoint) -> (changed: bool) {
 	next: [CAP]Host_Slot
 	kept := 0
 
-	// In strip mode, lay the columns out left to right before placing them, so
-	// each copy's frame comes from the strip geometry rather than the app.
 	strip_x: [CAP]f64
 	if host_strip {
 		widths: [CAP]f64
@@ -494,10 +400,6 @@ host_sync :: proc(endpoint: ^Endpoint) -> (changed: bool) {
 			intrinsics.objc_send(nil, slot.layer, "setContextId:", place.ctx)
 			write_line(fmt.tprintf("hosted_context: %d\n", place.ctx))
 		}
-		// Default: copies sit at the app's absolute positions, and the camera
-		// (the scene's translation, E2) moves them on screen. Strip mode instead
-		// places each copy in its laid-out column, vertically centred, and
-		// records the column rect so a focus can centre it.
 		frame := Host_Rect{f64(place.x), f64(place.y), f64(place.w), f64(place.h)}
 		if host_strip {
 			frame.x = strip_x[index]
@@ -505,9 +407,6 @@ host_sync :: proc(endpoint: ^Endpoint) -> (changed: bool) {
 			host_cols[index] = frame
 		}
 		if host_strip && is_new {
-			// Place a new column at its spot instantly (so it does not slide in
-			// from the origin), transparent, then fade it in on the outer
-			// animated transaction.
 			intrinsics.objc_send(nil, Host_Transaction, "begin")
 			intrinsics.objc_send(nil, Host_Transaction, "setDisableActions:", bool(true))
 			intrinsics.objc_send(nil, slot.layer, "setFrame:", frame)
@@ -515,7 +414,6 @@ host_sync :: proc(endpoint: ^Endpoint) -> (changed: bool) {
 			intrinsics.objc_send(nil, Host_Transaction, "commit")
 			intrinsics.objc_send(nil, slot.layer, "setOpacity:", f32(1))
 		} else {
-			// Existing column: the frame change glides on the outer transaction.
 			intrinsics.objc_send(nil, slot.layer, "setFrame:", frame)
 		}
 		intrinsics.objc_send(nil, slot.layer, "setZPosition:", f64(index))
@@ -536,13 +434,10 @@ host_sync :: proc(endpoint: ^Endpoint) -> (changed: bool) {
 	intrinsics.objc_send(nil, Host_Transaction, "commit")
 	host_slots = next
 	host_slot_count = kept
-	// The log lines above are the only temporary allocations of the host loop.
 	free_all(context.temp_allocator)
 	return true
 }
 
-// kCFRunLoopDefaultMode. The main package declares that symbol too, and a
-// second foreign declaration of one symbol does not link, so it is looked up.
 host_run_loop_mode :: proc() -> rawptr {
 	RTLD_DEFAULT :: ~uintptr(1)
 	symbol := mach_dlsym(rawptr(RTLD_DEFAULT), "kCFRunLoopDefaultMode")
@@ -555,7 +450,6 @@ host_until_quit :: proc(endpoint: ^Endpoint) {
 	if mode == nil {return}
 	described := false
 	for !endpoint.quit {
-		// The loop never returns to AppKit, so nothing else drains its objects.
 		pool := intrinsics.objc_send(^Host_Pool, Host_Pool, "new")
 		defer intrinsics.objc_send(nil, pool, "drain")
 		CFRunLoopRunInMode(mode, 0.05, true)

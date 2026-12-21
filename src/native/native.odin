@@ -18,8 +18,6 @@ Point :: struct {x, y: f64}
 @(default_calling_convention = "c")
 foreign cf {
  CFRelease :: proc(ref: Ref) ---
- // Declared once for every package: Odin renames a foreign variable
- // declared in two packages (`_kCFBooleanTrue.1`), which fails to link.
  kCFBooleanTrue, kCFBooleanFalse: Ref
  CFGetTypeID :: proc(ref: Ref) -> uint ---
  CFStringGetTypeID :: proc() -> uint ---
@@ -126,8 +124,8 @@ prepare_socket :: proc(fd: i32) {
 	one: i32 = 1
 	setsockopt(fd, 0xffff, 0x1006, &timeout, size_of(timeout))
 	setsockopt(fd, 0xffff, 0x1005, &timeout, size_of(timeout))
-	setsockopt(fd, 0xffff, 0x1022, &one, size_of(one)) // SO_NOSIGPIPE
-	posix.fcntl(posix.FD(fd), .SETFD, i32(1)) // FD_CLOEXEC
+	setsockopt(fd, 0xffff, 0x1022, &one, size_of(one))
+	posix.fcntl(posix.FD(fd), .SETFD, i32(1))
 }
 
 connect_socket :: proc(path: string) -> i32 {

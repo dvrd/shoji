@@ -9,9 +9,6 @@ import "core:time"
 import dock "dock"
 import layout "layout"
 
-// Window commands
-// ------------------------------------------------------------------------
-
 window_toggle_float :: proc(m: ^Manager, w: ^Window) -> string {
 	s := space_by_id(m, w.space)
 	if s == nil {
@@ -46,8 +43,6 @@ window_command :: proc(m: ^Manager, args: []string) -> Response {
 		return window_command_one(m, args)
 	}
 	append(&parts, args[start:])
-	// Check the command framing before applying any operation. Backend failures
-	// stop the chain; earlier successful operations retain their normal effects.
 	for part in parts {
 		if len(part) < 1 || len(part) > 2 {
 			return failure("expected window operation and optional operand")
@@ -90,9 +85,6 @@ window_command :: proc(m: ^Manager, args: []string) -> Response {
 	return success()
 }
 
-// Show the new tab before waiting on the application's Accessibility thread.
-// Ordering is optional. Without the Dock payload a normal AX focus still
-// raises the target, and a rejected focus must not change tab history.
 window_focus :: proc(m: ^Manager, w: ^Window, s: ^Space, n: ^layout.Node) -> Response {
 	tabbed := n != nil && s.view.layout == .Scroll && n.column_tabbed && n.count > 1 &&
 	          s.visible && managed(w) && !m.suspended && !m.gesture_active
@@ -154,7 +146,6 @@ window_command_one :: proc(m: ^Manager, args: []string) -> Response {
 		}
 	}
 	w := select_window(m, selector)
-	// These operations accept a selector either before the command or as its operand.
 	if (args[0] == "--focus" ||
 		   args[0] == "--close" ||
 		   args[0] == "--minimize" ||
@@ -271,7 +262,6 @@ window_command_one :: proc(m: ^Manager, args: []string) -> Response {
 	case "--focus":
 		return window_focus(m, w, s, n)
 	case "--restore":
-		// A menu may stay open while a window closes and its ID is reused.
 		generation, ok := strconv.parse_u64(operand)
 		if !ok || generation != w.generation || !minimized_candidate(w) {
 			return failure("the selected window is no longer minimized or has closed")
@@ -279,8 +269,6 @@ window_command_one :: proc(m: ^Manager, args: []string) -> Response {
 		if err := perform(m, {kind = .Deminimize, window = w.id}); err != "" {
 			return failure(err)
 		}
-		// Let the next AX observation restore the saved layout slot. The
-		// window may still be ordered out during its Dock animation.
 		if err := perform(m, {kind = .Focus, window = w.id}); err != "" {
 			return failure(err)
 		}
@@ -698,8 +686,6 @@ window_command_one :: proc(m: ^Manager, args: []string) -> Response {
 		   !layout.can_add(&target.view) {
 			return failure("target stack is full")
 		}
-		// Tile in the destination first so the move can carry its landing
-		// position (WindowServer adapter, C4); undone if the move fails.
 		landing, staged := space_landing(w, s, target)
 		if err := perform(
 			m,
@@ -831,9 +817,6 @@ resize_window :: proc(m: ^Manager, w: ^Window, handle: string, dx, dy: f64) -> s
 	return mouse_update(m, &d, {x, y})
 }
 
-// Window admission
-// ------------------------------------------------------------------------
-
 Opening_Phase :: enum {
 	Admitted,
 	Pending,
@@ -864,7 +847,6 @@ Opening_Backend :: struct {
 	conceal: proc(m: ^Manager, w: ^Window) -> string,
 }
 
-// Discovery records intent; admission alone changes layout membership.
 discover_window :: proc(m: ^Manager, value: Window) -> ^Window {
 	if old := m.windows[value.id]; old != nil {
 		return old
@@ -901,8 +883,6 @@ opening_apply_seed :: proc(m: ^Manager, w: ^Window, seed: Rect) -> (Rect, bool, 
 	return seed, err == "", err
 }
 
-// Conceal during discovery, before a desktop scan can block on another app.
-// Planning and membership changes remain deferred until collection completes.
 stage_opening :: proc(m: ^Manager, w: ^Window, backend: Opening_Backend = {}) -> (bool, string) {
 	if w == nil || w.opening.phase != .Pending || m.suspended || m.gesture_active {
 		return false, ""
@@ -934,8 +914,6 @@ stage_opening :: proc(m: ^Manager, w: ^Window, backend: Opening_Backend = {}) ->
 	return true, ""
 }
 
-// All discovery sources call this same admission boundary. A candidate view is
-// private until preparation succeeds, so existing tiles keep their geometry.
 admit_window :: proc(m: ^Manager, w: ^Window, backend: Opening_Backend = {}) -> (bool, string) {
 	staged, stage_error := stage_opening(m, w, backend)
 	if !staged {
@@ -984,21 +962,14 @@ admit_window :: proc(m: ^Manager, w: ^Window, backend: Opening_Backend = {}) -> 
 	if v.layout == .Scroll && target.h > v.scroll.viewport.h {
 		o.wait = .Space; return false, ""
 	}
-	// A new column grows in from half size at its trailing edge. A new tab
-	// covers its column's existing frame, so it is prepared at that final frame
-	// and revealed already sized, with nothing to animate.
 	joins_tabs := v.layout == .Scroll && n.column_tabbed && n.count > 1
 	if joins_tabs && o.focus_superseded {
-		// stack_push promoted the newcomer. Keep the tab the user chose
-		// while this application was still preparing its window visible.
 		layout.focus_order(n, n.order[1])
 	}
 	vertical := v.layout == .Scroll || n.parent == nil || n.parent.split == .Vertical
 	trailing := !joins_tabs && (v.layout == .Scroll || n.parent == nil || n == n.parent.right)
 	seed := target
 	if joins_tabs || m.compositor_hosting {
-		// A hosted window has no conceal guard to animate the grow-in, so it is
-		// placed at its final frame directly, like a window joining a tab stack.
 	} else if vertical {
 		seed.w = max(1, target.w * 0.5)
 	} else {
@@ -1047,8 +1018,6 @@ admit_window :: proc(m: ^Manager, w: ^Window, backend: Opening_Backend = {}) -> 
 	placement := aligned
 	parked := v.layout == .Scroll && layout.scroll_park_frame(&v, aligned).x != aligned.x
 	if parked {
-		// AppKit clamps wholly off-screen AX moves to a visible edge. Keep
-		// that stable native position while retaining the strip's world frame.
 		placement.x = accepted.x
 	}
 	if !scroll_rect_near(placement, accepted, 1) {
@@ -1128,9 +1097,6 @@ finish_opening :: proc(m: ^Manager, w: ^Window) -> string {
 }
 
 
-// Opening readiness
-// ------------------------------------------------------------------------
-
 Opening_Guard :: struct {
 	proxy:             Animation_Proxy,
 	hidden:            bool,
@@ -1140,8 +1106,6 @@ Opening_Guard :: struct {
 	checked:           time.Time,
 }
 
-// Diagnostic builds arm on discovery so a human-triggered opening cannot miss
-// the bounded capture interval. Only geometry and native operation status enter it.
 opening_trace_begin :: proc(state: ^State) {
 	when #config(SHOJI_OPENING_TRACE, false) {
 		if !state.manager.motion_trace.active {
@@ -1162,7 +1126,6 @@ opening_trace_native :: proc(state: ^State, kind: string, id: u32, requested: Re
 	)
 }
 
-// Both native notifications and enumeration use this admission boundary.
 opening_observe :: proc(
 	state: ^State,
 	app: Application,
@@ -1177,7 +1140,6 @@ opening_observe :: proc(
 		known && !value.minimized && old.scroll_return == nil &&
 		(old.minimized || (old.subrole == "AXDialog" && value.subrole == "AXStandardWindow"))
 	if value.minimized && known && !old.minimized {
-		// Capture the stack before reconciliation removes the minimized row.
 		minimized_focus_begin(state, old)
 	}
 	if tracking && !known {
@@ -1194,8 +1156,6 @@ opening_observe :: proc(
 	} else {
 		w, _ = reconcile_window_model(&state.manager, value)
 	}
-	// A window discovered already minimized has no saved place to return to.
-	// Admit it once on restore, even if AX reports it before it orders in.
 	if tracking && first_restore && opening_intended(w) {
 		if s := space_by_id(&state.manager, w.space);
 		   s != nil && s.view.layout == .Scroll && layout.find(s.view.root, w.id) == nil {
@@ -1255,8 +1215,6 @@ opening_created :: proc(state: ^State, observer, element: Ref) {
 	}
 }
 
-// The transparent owned surface is a liveness token, not a screenshot. Dock's
-// orphan recovery restores the real window if the token owner crashes.
 opening_conceal :: proc(m: ^Manager, w: ^Window) -> string {
 	state := (^State)(m.backend_user)
 	guard, exists := state.opening_guards[w.id]
@@ -1264,10 +1222,6 @@ opening_conceal :: proc(m: ^Manager, w: ^Window) -> string {
 		owner, known := animation_recovery_query_owner(state.connection, w.id)
 		pid: i32
 		if !known || SLSConnectionGetPID(owner, &pid) != 0 || pid != w.pid {
-			// A window the display relay composites is owned by the relay, not its
-			// app, so the daemon cannot take it over to run the open animation.
-			// Skip the conceal and let admission tile it for app-position hosting;
-			// the reveal path no-ops cleanly when no guard was created.
 			if m.compositor_hosting {
 				return ""
 			}
@@ -1348,10 +1302,6 @@ opening_native_prepare :: proc(m: ^Manager, w: ^Window, seed: Rect) -> (Rect, bo
 	element := state.windows[w.id]
 	guard, exists := state.opening_guards[w.id]
 	if m.compositor_hosting && !exists {
-		// A hosted window had no conceal taken (the relay owns its surface), so
-		// there is no guard to drive the grow-in. Accept its seed at once — the
-		// seed is already the final frame for hosted windows — and let the layout
-		// flush place it, so admission tiles it rather than waiting forever.
 		return seed, true, ""
 	}
 	if element == nil || !exists || !guard.hidden {
@@ -1370,8 +1320,6 @@ opening_native_prepare :: proc(m: ^Manager, w: ^Window, seed: Rect) -> (Rect, bo
 	if time.diff(guard.checked, now) < 8 * time.Millisecond {
 		return {}, false, ""
 	}
-	// Both discovery and the opening tick read this frame immediately
-	// before admission. Do not ask the app for the same sample twice.
 	accepted := w.frame
 	if !(w.frame_valid.? or_else true) || !valid_frame(accepted) {
 		return {}, false, ""
@@ -1420,9 +1368,6 @@ opening_destroyed :: proc(state: ^State, element: Ref) {
 		return
 	}
 	w := state.manager.windows[id]
-	// Remove the decoration before AX unsubscription, recovery or reflow can
-	// block. Its generation still names the real owner when ordered above a
-	// proxy, and focus may already have moved to another window.
 	if state.focus_ring.window == id || (w != nil && state.focus_ring.generation == w.generation) {
 		focus_ring_stop(state)
 	}
@@ -1475,8 +1420,6 @@ opening_tick :: proc(state: ^State) {
 				if observed, valid := window_frame(element).?; valid {
 					w.frame = observed
 				} else {
-					// Let the next native observation refresh this window.
-					// Other windows in the same app can still be responsive.
 					w.frame_valid = false
 					continue
 				}
@@ -1524,11 +1467,6 @@ opening_stop :: proc(state: ^State) {
 
 foreign import window_sls "system:SkyLight.framework"
 
-// Window observations
-// ------------------------------------------------------------------------
-
-// A single native read, with unknown values retained explicitly. Borrowed
-// strings remain valid for the refresh tick; reconciliation owns model strings.
 Window_Appearance :: struct {
 	sub_level:  Maybe(i32),
 	ordered_in: Maybe(bool),
@@ -1585,9 +1523,6 @@ collect_window :: proc(
 		opacity               = 1,
 		layer                 = "normal",
 	}
-	// AppKit can expose an already minimized standard window as AXDialog.
-	// AXMinimized can clear before order-in, so recheck at both transitions
-	// without an extra synchronous AX read on every scan.
 	if old := state.manager.windows[id];
 	   old == nil || old.pid != pid || old.role == "" || old.subrole == "" {
 		w.role = attribute_text(element, "AXRole")
@@ -1631,8 +1566,6 @@ reconcile_window :: proc(
 	return reconcile_window_model(m, value)
 }
 
-// Native queries stay in collection. Unknown capabilities and spaces preserve
-// the previous observation; a failed query must not revoke a known capability.
 reconcile_window_model :: proc(m: ^Manager, value: Window) -> (^Window, bool) {
 	w := m.windows[value.id]
 	created := w == nil
@@ -1706,9 +1639,6 @@ refresh_window_rules :: proc(m: ^Manager, w: ^Window) {
 	}
 }
 
-// Visibility and reference retention
-// ------------------------------------------------------------------------
-
 Window_Presence :: enum {
 	Unknown,
 	Present,
@@ -1773,16 +1703,12 @@ retain_unlisted_windows :: proc(state: ^State, seen: ^map[u32]bool, seen_apps: m
 		if seen[id] {
 			continue
 		}
-		// A server-held window has no reference, and its app may be one
-		// Accessibility does not observe; the WindowServer query below decides.
 		if state.windows[id] != nil {
 			window.server_held = false
 		}
 		if !window.server_held && (!seen_apps[window.pid] || state.windows[id] == nil) {
 			continue
 		}
-		// Native inactive tabs can disappear from AXWindows without destruction.
-		// A failed WindowServer query is inconclusive; retain the last observation.
 		observation := probe(state.window_probe.user, state, window)
 		if observation.presence == .Missing || observation.presence == .Reused {
 			continue
@@ -1836,9 +1762,6 @@ window_reference_update :: proc(state: ^State, id: u32, element, observer: Ref) 
 foreign import sls "system:SkyLight.framework"
 foreign import libc "system:c"
 
-// Iterator getters and the sublevel RPC follow yabai's macOS 27 port:
-// https://github.com/LCS-Dev-Ergos/yabai/blob/9da3923176d88e6c44a7802fa7d6374ae40414f4/src/window.c
-// Unlike the exported getters, these read windows owned by other connections.
 @(default_calling_convention = "c")
 foreign sls {
 	SLSWindowIteratorGetTags :: proc(iterator: Ref) -> u64 ---
@@ -1876,8 +1799,6 @@ window_query_appearance :: proc(cid: i32, wid: u32) -> (tags: Maybe(u64), level:
 	return SLSWindowIteratorGetTags(iterator), SLSWindowIteratorGetLevel(iterator)
 }
 
-// All fields have four-byte alignment, matching the MIG wire layout. Extra
-// storage accepts a receive trailer without letting it overlap the payload.
 Sublevel_Message :: struct {
 	bits, size, remote, local, voucher: u32,
 	id:                                 i32,
@@ -1934,8 +1855,6 @@ Readback_Symbol :: struct {
 	value:         u64,
 }
 
-// Restrict lookup to bounded tables in the already loaded SkyLight image.
-// No scanning for machine-code patterns or dependency on a fixed address.
 readback_image_symbol :: proc(base: rawptr, slide: uintptr, name: string) -> rawptr {
 	if base == nil {
 		return nil
@@ -2083,8 +2002,6 @@ window_sublevel :: proc(cid: i32, wid: u32) -> Maybe(i32) {
 	if reply == 0 {
 		return nil
 	}
-	// A private receive right avoids stale replies after a timeout. Destroy it on
-	// every exit, including send failure and invalid/error replies.
 	defer mach_port_destroy(mach_task_self(), reply)
 	message := Sublevel_Message {
 		bits   = 0x1513,
@@ -2095,7 +2012,6 @@ window_sublevel :: proc(cid: i32, wid: u32) -> Maybe(i32) {
 		ndr    = SUBLEVEL_NDR,
 		code   = wid,
 	}
-	// SEND_MSG | RCV_MSG | SEND_TIMEOUT | RCV_TIMEOUT; milliseconds, bounded.
 	if mach_msg(&message, 0x113, 36, size_of(Sublevel_Message), reply, 100, 0) != 0 {
 		return nil
 	}

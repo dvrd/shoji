@@ -25,19 +25,10 @@ Opcode :: enum u8 {
 	Window_List_To_Space,
 	Window_To_Space,
 	Space_Create_Tracked,
-	// Target Space, window, source Space. Uses the transaction table (ops
-	// 0x18/0x19) so the experimental WindowServer gate can stage placement;
-	// SLSMoveWindowsToManagedSpace bypasses that table (managed-move-20261105).
 	Window_To_Space_Transaction,
-	// Window, u8 conceal. One transaction sets system alpha and the event
-	// shape, so a concealed window is neither drawn nor hit-tested. Alpha
-	// alone leaves the window catching clicks (live, 26B123).
 	Window_Conceal,
-	// One Dock transaction: system alpha, event shape, transform, global clip,
-	// any subset. Clip reuses the event rect. Fixed 82-byte body.
 	Window_Present,
 }
-// Window_Present mask bits. Clip and event share x,y,w,h.
 PRESENT_ALPHA :: u8(1)
 PRESENT_EVENT :: u8(2)
 PRESENT_TRANSFORM :: u8(4)
@@ -155,7 +146,7 @@ validate :: proc(op: Opcode, data: []u8) -> bool {
 Present_Request :: struct {
 	window:     u32,
 	mask:       u8,
-	event_kind: u8, // 0 empty, 1 rectangle
+	event_kind: u8,
 	alpha:      f32,
 	x, y, w, h: i32,
 	p0, p1:     i32,
@@ -195,8 +186,6 @@ present_valid :: proc(req: Present_Request) -> bool {
 	if req.mask & PRESENT_ALPHA != 0 {
 		if math.is_nan(req.alpha) || req.alpha < 0 || req.alpha > 1 {return false}
 	}
-	// Event and clip share one rect. Kind 0 is an empty region. Kind 1 needs
-	// a positive size; a zero rect is not sent.
 	if req.mask & (PRESENT_EVENT | PRESENT_CLIP) != 0 {
 		if req.event_kind > 1 {return false}
 		if req.event_kind == 1 && (req.w <= 0 || req.h <= 0) {return false}
@@ -216,15 +205,12 @@ handshake :: proc(data: []u8) -> (caps: Capabilities, ok: bool) {
 	r := reader(data[at + 1:]);caps = unpack(&r, Capabilities);ok = complete(r);return
 }
 
-// These are CGWindowLevelKey values, not native sublevels. MinimumWindow (1)
-// wraps to a positive sublevel on macOS 15; BackstopMenu (3) is the below level.
 window_layer_key :: proc(value: f64, caps: Capabilities) -> i32 {
 	if value < 0 {return .Window_Layer_Keys in caps ? 3 : 4}
 	if value > 0 {return .Window_Layer_Keys in caps ? 5 : 6}
 	return 4
 }
 
-// Preserve old clients while correcting the formerly emitted below/above keys.
 normalize_window_layer_key :: proc(key: i32) -> (i32, bool) {
 	switch key {
 	case 1, 3:

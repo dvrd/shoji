@@ -11,8 +11,6 @@ layout_result: i32
 layout_elapsed_us: u32
 layout_applied: u32
 
-// All pointers/bounds are validated before the first mutation. No allocation,
-// external IPC or intentional waiting is permitted on this callback path.
 apply_server_layout :: proc "contextless" (connection: rawptr) {
 	started := mach_absolute_time()
 	status := i32(0)
@@ -40,8 +38,6 @@ apply_server_layout :: proc "contextless" (connection: rawptr) {
 		}
 	}
 	elapsed := (mach_absolute_time() - started) * u64(observer_timebase.numer) / u64(observer_timebase.denom) / 1000
-	// Timing failure reports the overrun; it must not stop halfway through a
-	// prevalidated layout. This is a measured budget, not a hard preemption.
 	if status == 0 && elapsed > layout_budget_us {status = 11}
 	layout_result = status
 	layout_elapsed_us = u32(min(elapsed, u64(max(u32))))

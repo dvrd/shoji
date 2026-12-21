@@ -5,11 +5,6 @@ import "core:math"
 import "core:strconv"
 import "core:strings"
 
-// Scroll layout and viewport
-// ------------------------------------------------------------------------
-
-// One camera trajectory drives the strip; column geometry stays in target
-// coordinates and presentation translates every row by the same displacement.
 Scroll_Motion :: struct {
 	initialized, active:           bool,
 	position, target, velocity:    f64,
@@ -17,8 +12,6 @@ Scroll_Motion :: struct {
 	anchor:                        u32,
 }
 
-// The tree supplies column membership and ordering. Split ratios are unused:
-// widths and viewport position are independent of BSP partition geometry.
 Scroll_State :: struct {
 	motion:                            Scroll_Motion,
 	dragging, fill_after_removal:      bool,
@@ -29,14 +22,11 @@ Scroll_State :: struct {
 	focused:                           u32,
 	reveal:                            bool,
 	centered:                          bool,
-	// Anchor by window identity, so resizing or removing earlier columns does
-	// not move the active column on screen. offset remains the queryable camera.
 	anchor:                            u32,
 	anchor_x:                          f64,
 	initialized:                       bool,
 	opened, return_to:                 u32,
 	return_x:                          f64,
-	// Full output, including the area under system bars. Zero uses the viewport.
 	output:                            Rect,
 }
 
@@ -67,7 +57,6 @@ scroll_update :: proc(v: ^View) {
 		if n.count == 0 {
 			continue
 		}
-		// Existing drag/warp callers may assign a pixel width directly.
 		previous := n.column_resolved
 		if n.column_width > 0 && n.column_width != n.column_resolved {
 			n.column_size = {.Fixed, n.column_width}
@@ -80,8 +69,6 @@ scroll_update :: proc(v: ^View) {
 			max(1, n.column_min),
 			max(max(1, n.column_min), n.column_max > 0 ? n.column_max : 100000),
 		)
-		// An accepted size can differ from the request. The anchored column
-		// still has to be fitted, or its new edge stays off screen.
 		if n.column_observed > 0 {
 			n.column_width = n.column_observed
 		}
@@ -92,8 +79,6 @@ scroll_update :: proc(v: ^View) {
 		total += n.column_width + gap
 	}
 	if v.scroll.fill_after_removal {
-		// Fill only space left by a removed column; retain each requested size
-		// so adding a new column restores the user's original proportions.
 		remaining := max(0, width - gap - total)
 		for remaining > 0.01 {
 			eligible := 0
@@ -196,11 +181,6 @@ scroll_before_remove :: proc(v: ^View, id: u32) {
 		return
 	}
 	if n.count > 1 {
-		// Removing one row of a stacked column; the column survives. Move the
-		// anchor and the layout focus off the row that is about to vanish, onto a
-		// surviving sibling, so neither keeps pointing at a dead window.
-		// A tabbed column exposes the most recent surviving tab, which
-		// can differ from the first remaining row in display order.
 		rows := n.column_tabbed ? &n.order : &n.windows
 		sibling := rows[0] == id ? rows[1] : rows[0]
 		if v.scroll.anchor == id {
@@ -212,8 +192,6 @@ scroll_before_remove :: proc(v: ^View, id: u32) {
 		if v.scroll.opened == id || v.scroll.return_to == id {
 			v.scroll.opened, v.scroll.return_to = 0, 0
 		}
-		// The raised-tab id would otherwise dangle at the removed row until the
-		// next flush re-raises the active one; clear it so no id outlives its row.
 		if n.column_raised == id {
 			n.column_raised = 0
 		}
@@ -235,10 +213,6 @@ scroll_before_remove :: proc(v: ^View, id: u32) {
 			scroll_anchor(v, target.order[0])
 		}
 	}
-	// The whole column is about to vanish; never leave the layout focus pointing
-	// at it. If the restore branch did not already re-home the focus, move it to
-	// the surviving neighbour (0 when the strip becomes empty), so no reader —
-	// anchoring, size-feedback's "preferred", a later id reuse — sees a dead id.
 	if v.scroll.focused == id {
 		target := next(n)
 		if target == nil {
@@ -300,8 +274,6 @@ scroll_window_frame :: proc(
 	camera: Maybe(f64) = nil,
 ) -> Rect {
 	r := frame_for(n)
-	// Maximize fills the usable viewport. Cover fills the output, bars included.
-	// Neither keeps the column gap or the tab gutter. Full-width still does.
 	if n.column_cover || n.column_maximize {
 		return n.frame
 	}
@@ -311,8 +283,6 @@ scroll_window_frame :: proc(
 	if n.zoom != nil {
 		return v.scroll.viewport
 	}
-	// Retain a visible edge to avoid requesting entirely off-screen placement.
-	// This is parking, not clipping: horizontal adjacent displays may show it.
 	if park {
 		r = scroll_park_frame(v, r)
 	}
@@ -349,9 +319,6 @@ scroll_park_frame :: proc(v: ^View, frame: Rect) -> Rect {
 	return r
 }
 
-// Window-local intersection of a parked frame with the viewport. partial is
-// false when the frame sits inside (half a pixel of slack). No overlap is an
-// empty clip. A zero-size input is not a clip.
 viewport_clip :: proc(frame, viewport: Rect) -> (x, y, w, h: i32, partial: bool) {
 	if frame.w <= 0 || frame.h <= 0 || viewport.w <= 0 || viewport.h <= 0 {
 		return
@@ -425,9 +392,6 @@ column_span_clear :: proc(n: ^Node) {
 	n.column_maximize = false
 	n.column_cover = false
 }
-
-// Column and row sizing
-// ------------------------------------------------------------------------
 
 Scroll_Size :: struct {
 	kind:  enum {
@@ -514,13 +478,11 @@ scroll_cycle_width :: proc(v: ^View, n: ^Node, reverse: bool) {
 }
 
 scroll_append_row :: proc(n: ^Node, id: u32) {
-	// Consume appends after the last row, independently of the active row.
 	n.windows[n.count] = id
 	n.order[n.count] = id
 	n.count += 1
 }
 
-// Inserts a visible row. `order[0]` stays the active window.
 scroll_insert_row :: proc(n: ^Node, id: u32, index: int) -> bool {
 	if n == nil || id == 0 || n.count >= MAX_STACK {
 		return false

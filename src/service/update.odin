@@ -7,9 +7,6 @@ import "core:fmt"
 import "core:strings"
 import "core:time"
 
-// A service update changes only the executable and the obsolete --sa path.
-// Preserve custom config, environment, log paths and launchd settings. Replace
-// the array as a whole because plutil inserts at an array index on macOS.
 update_plist :: proc(
 	m: Service_Manager,
 	original, current, candidate: string,
@@ -73,8 +70,6 @@ Update_Plan :: struct {
 	before:             health.Health_JSON,
 }
 
-// An already degraded gate must never prevent a native update. A previously
-// working gate, Dock or compositor must come back before we declare success.
 update_ready :: proc(
 	plan: Update_Plan,
 	launchd: Launchd_Status,
@@ -151,8 +146,6 @@ update_wait :: proc(m: Service_Manager, plan: Update_Plan) -> string {
 	return "timed out waiting for the replacement daemon and its previously working services"
 }
 
-// bootout allows Shoji to save the final layout and release its resources.
-// Never kickstart the Dock, WindowServer or any other job.
 update_agent :: proc(
 	m: Service_Manager,
 	plan: Update_Plan,

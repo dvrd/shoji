@@ -7,9 +7,6 @@ import "core:path/filepath"
 import "core:strings"
 import support "../../../src/support"
 
-// Build artifact management
-// ------------------------------------------------------------------------
-
 CLEAN_KEEP := []string {
 	"shoji",
 	"shoji-loader",
@@ -59,7 +56,6 @@ generated_directory :: proc(path, name: string) -> (bool, string) {
 		)
 	}
 	for entry in entries {
-		// A backup, evidence file, subdirectory or symlink makes this a retained input.
 		if entry.type != .Regular || !tc.contains(allowed, entry.name) {
 			return false, ""
 		}

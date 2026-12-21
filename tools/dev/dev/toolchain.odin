@@ -43,7 +43,6 @@ patch_assembly :: proc(c: tc.Context, source: string) -> string {
 	}
 	return ""
 }
-// A directory that contains ODIN_REVISION. An ordinary library root does not.
 has_revision :: proc(c: tc.Context, source: string) -> bool {
 	if source == "" {return false}
 	_, err := tc.run(
@@ -52,9 +51,6 @@ has_revision :: proc(c: tc.Context, source: string) -> bool {
 	)
 	return err == ""
 }
-// Puts the pinned commit into an empty directory. A local git checkout that
-// already has it is archived from there. Otherwise the commit is fetched.
-// src and vendor exist only inside this directory; the caller deletes it.
 fetch_revision :: proc(c: tc.Context, into, source: string) -> string {
 	if err := support.mkdir(into); err != "" {return err}
 	if has_revision(c, source) {
@@ -91,7 +87,6 @@ fetch_revision :: proc(c: tc.Context, into, source: string) -> string {
 	_, e := tc.run(c, []string{"git", "-C", into, "checkout", "--detach", "--quiet", "FETCH_HEAD"})
 	return e
 }
-// The running compiler reads core and base. src and vendor are build inputs.
 install_libraries :: proc(c: tc.Context, from, destination: string) -> string {
 	if err := support.mkdir(destination); err != "" {return err}
 	for name in ([]string{"core", "base"}) {
@@ -113,8 +108,6 @@ install_compiler :: proc(c: tc.Context, from, destination: string) -> string {
 	if support.exists(lib) {return ""}
 	return tc.copy_tree(c, lib, support.join(from, "lib"))
 }
-// src is the compiler's own code. vendor's packages are unused. The compiler
-// still requires a vendor directory to exist, so an empty one is put back.
 discard_sources :: proc(destination: string) -> string {
 	for name in ([]string{"src", "vendor"}) {
 		path := support.join(destination, name)

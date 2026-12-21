@@ -1,8 +1,5 @@
 package inject
 
-// Explicit register reads keep implicit ABI inputs visible to the template checker.
-// All volatile registers are clobbered, including SIMD registers.
-// Dock's Swift entry points receive their implicit context in x20.
 call_add :: asm(object, owner, function: rawptr) [
 	object = %x0, owner = %x20, function = %x16,
 	#clobber %x30,
@@ -140,7 +137,6 @@ strip_function :: asm(p: u64) -> (r: u64) { mov r, p;
 	xpaci r;
 }
 
-// Calls an entry point inside the target from the copied bootstrap.
 @(link_section = "__TEXT,__shoji_boot,regular,pure_instructions", no_instrumentation)
 @(enable_target_feature = "pauth")
 remote_call_function :: asm(function, key: u64) [

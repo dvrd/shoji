@@ -4,11 +4,6 @@ import "core:strings"
 
 foreign import libc "system:c"
 
-// Darwin regular expressions
-// ------------------------------------------------------------------------
-
-// Darwin regex_t's public ABI; compiled expressions remain owned by libSystem.
-// Matching uses the same REG_EXTENDED grammar as yabai.
 POSIX_Regex :: struct {
 	magic: i32,
 	subexpressions: uint,

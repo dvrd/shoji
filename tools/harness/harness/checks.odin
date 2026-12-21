@@ -8,9 +8,6 @@ import "core:time"
 import i "../../inspector/inspect"
 import support "../../../src/support"
 
-// Compiler regression checks
-// ------------------------------------------------------------------------
-
 Asm_Case :: struct {
 	name, source, diagnostic: string,
 }
@@ -155,9 +152,6 @@ check_asm :: proc(c: tc.Context, args: []string) -> string {
 	}
 	return failed ? "compiler regression checks failed" : ""
 }
-
-// Target validation
-// ------------------------------------------------------------------------
 
 Validation_Check :: struct {
 	command: []string,

@@ -99,11 +99,6 @@ main :: proc() {
 		os.exit(2)
 	}
 	if os.args[1] == "memory-check" {
-		// The nano allocator keeps freed small blocks in per-CPU bands that
-		// malloc_zone_statistics counts as live, so its totals rise with no
-		// leak: thousands of blocks on a four-core guest, none on a ten-core
-		// Mac. The zone is chosen at process start, so run the check again
-		// under the scalable allocator, whose counts are exact.
 		if os.get_env("MallocNanoZone", context.temp_allocator) != "0" {
 			path, path_error := os.get_executable_path(context.allocator)
 			if path_error != nil || os.set_env("MallocNanoZone", "0") != nil {
@@ -354,9 +349,6 @@ main :: proc() {
 		os.exit(3)
 	}
 	defer intrinsics.objc_send(nil, window, "close")
-	// The harness reads the display to tell whether the real window is drawn:
-	// the real window is flat magenta, and the proxy is green and stands beside
-	// it so that it never covers the place the harness samples.
 	marker := intrinsics.objc_send(
 		^objc.Object,
 		Color,
@@ -412,15 +404,12 @@ main :: proc() {
 		}
 	}
 	fmt.println(id)
-	// Bound fixture lifetime even if the test driver is interrupted.
 	began := time.now()
 	for time.diff(began, time.now()) < 120 * time.Second {
 		mac.CFRunLoopRunInMode(mac.kCFRunLoopDefaultMode, 0.016, true)
 	}
 }
 
-// Native malloc accounting complements Odin's tracking allocator. This mode
-// queries Dock's process identity only; it never creates or rearranges windows.
 Malloc_Statistics :: struct {
 	blocks_in_use: u32,
 	size_in_use, max_size_in_use, size_allocated: uint,
@@ -443,14 +432,12 @@ memory_statistics :: proc() -> Malloc_Statistics {
 
 menu_on_screen: bool
 
-// Render only this fixture's own content view. No desktop capture.
 menu_preview :: proc(window: ^objc.Window, path: string, layered := false) -> bool {
 	view := objc.Window_contentView(window)
 	bounds := intrinsics.objc_send(objc.Rect, view, "bounds")
 	bitmap := intrinsics.objc_send(^objc.Object, view, "bitmapImageRepForCachingDisplayInRect:", bounds)
 	if bitmap == nil {return false}
 	if layered {
-		// The tracking menu draws its rows in layers, outside the view's drawRect:.
 		graphics := (^objc.Object)(objc.objc_lookUpClass("NSGraphicsContext"))
 		native := intrinsics.objc_send(^objc.Object, graphics, "graphicsContextWithBitmapImageRep:", bitmap)
 		ctx := intrinsics.objc_send(mac.Ref, native, "CGContext")
@@ -488,7 +475,6 @@ check_tracking_menu :: proc "c" (_: ^objc.Object, _: objc.SEL, menu: ^objc.Menu)
 				menu_on_screen = true
 				return
 			}
-			// AppKit can also list a separate backdrop behind the menu.
 			menu_on_screen = len(os.args) < 4 || menu_preview(w, os.args[3], layered = true)
 			return
 		} else {
@@ -497,7 +483,6 @@ check_tracking_menu :: proc "c" (_: ^objc.Object, _: objc.SEL, menu: ^objc.Menu)
 	}
 }
 
-// Dismiss the fixture's own menu from within AppKit's tracking loop.
 present_test_menu :: proc(app: ^objc.Application, menu: ^objc.Menu) {
 	menu_on_screen = false
 	selector := objc.sel_registerName("checkTrackingMenu:")
@@ -551,7 +536,6 @@ menu_check :: proc() -> bool {
 		fmt.eprintln("menu selection failed", err, index)
 		return false
 	}
-	// Check the selection during real tracking, with more than one app.
 	sample := [4]mac.Minimized_Window{
 		{id = 3, app = "Video", title = "Trailer"},
 		{id = 4, app = "editor", title = "Document 10"},
@@ -587,8 +571,6 @@ menu_check :: proc() -> bool {
 	return true
 }
 
-// This uses only fixture-owned WindowServer surfaces. It never captures,
-// moves, focuses or changes the opacity of a foreign application window.
 focus_ring_check :: proc(state: ^mac.State) -> bool {
 	mac.manager_init(&state.manager); defer mac.manager_destroy(&state.manager)
 	defer mac.callback_scratch_destroy(&state.callback_scratch)
@@ -663,8 +645,6 @@ focus_ring_check :: proc(state: ^mac.State) -> bool {
 			); return false
 		}
 	}
-	// Opening completion restores the owner's sublevel after the ring exists.
-	// A focus notification can name the same owner with unchanged geometry.
 	if mac.SLSSetWindowSubLevel(state.connection, background.id, 1) != 0 {
 		return false
 	}
@@ -680,7 +660,6 @@ focus_ring_check :: proc(state: ^mac.State) -> bool {
 		}
 	}
 	for i in 0 ..< 100 {
-		// AppKit can raise an already-key window without another focus event.
 		if mac.SLSOrderWindow(state.connection, background.id, 1, 0) != 0 {
 			return false
 		}
@@ -719,8 +698,6 @@ focus_ring_check :: proc(state: ^mac.State) -> bool {
 		}
 		mac.CFRunLoopRunInMode(mac.kCFRunLoopDefaultMode, .002, false)
 	}
-	// Repaint the same two native indicators through repeated focus changes
-	// without activating any application or touching another process's windows.
 	mac.set_layout(&state.manager, s, .Scroll)
 	layout.remove(&s.view, companion.id)
 	column := layout.find(s.view.root, background.id)
@@ -746,8 +723,6 @@ focus_ring_check :: proc(state: ^mac.State) -> bool {
 	mac.focus_window(&state.manager, background.id)
 	mac.set_layout(&state.manager, s, .Float)
 	mac.tab_indicator_stop(state)
-	// Retained native windows close by ordering out, without being destroyed.
-	// Their ring must disappear in the notification callback, before a tick.
 	if mac.SLSOrderWindow(state.connection, background.id, 0, 0) != 0 {
 		return false
 	}
@@ -814,7 +789,6 @@ memory_check :: proc(args: []string) -> bool {
 		) - i64(before.blocks_in_use),
 		native_bytes_delta  = i64(after.size_in_use) - i64(before.size_in_use),
 	}
-	// Allow bounded native cache variation, but fail sustained per-poll retention.
 	report.passed =
 		report.native_bytes_delta <= 16 * 1024 &&
 		report.native_blocks_delta <= 128

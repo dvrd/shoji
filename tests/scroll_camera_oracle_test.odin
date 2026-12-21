@@ -4,10 +4,6 @@ import e "../src"
 import layout "../src/layout"
 import "core:testing"
 
-// Pinned camera numbers from docs/NIRI_PORT_REFERENCE.md. Assertions are the
-// settled screen positions and the absolute camera, checked independently of
-// upstream tests.
-
 column_x :: proc(m: ^e.Manager, id: u32) -> f64 {
 	return layout.find(m.spaces[0].view.root, id).frame.x
 }
@@ -58,47 +54,30 @@ scroll_camera_never_tracks_insert_close_and_active_neighbor :: proc(t: ^testing.
 	expect_xs(t, &m, []u32{1, 2, 4, 3}, []f64{-616, 16, 648, 1280})
 }
 
-// docs/NIRI_PORT_REFERENCE.md (minimal scroll illustration): opening a column
-// right of the active one saves a close-and-return offset, so closing it
-// immediately restores the prior view — covered by
-// scroll_camera_never_tracks_insert_close_and_active_neighbor (remove 3 returns
-// the camera to -16). But an intervening focus change clears that saved state,
-// so a later close of the same column does NOT return: the camera holds where it
-// is. This intentionally differs from the immediate close.
 @(test)
 scroll_camera_intervening_focus_clears_close_return :: proc(t: ^testing.T) {
 	m: e.Manager; r: Recorder; niri_fixture(&m, &r)
 	defer e.manager_destroy(&m); defer delete(r.actions)
-	niri_open(&m, 2); niri_open(&m, 3) // A,B,C with C active; the camera parks C
+	niri_open(&m, 2); niri_open(&m, 3)
 	testing.expect_value(t, camera(&m), f64(616))
-	// Focus away to B and back to C: the detour clears the close-return offset.
 	e.focus_window(&m, 2); e.flush(&m, m.spaces[0])
 	e.focus_window(&m, 3); e.flush(&m, m.spaces[0])
 	testing.expect_value(t, m.spaces[0].view.scroll.opened, u32(0))
-	// Closing C now holds the camera at 616 instead of returning it to -16,
-	// leaving B at screen X 16 with A scrolled off to -616.
 	e.remove_window(&m, 3); e.flush(&m, m.spaces[0])
 	testing.expect_value(t, camera(&m), f64(616))
 	expect_xs(t, &m, []u32{1, 2}, []f64{-616, 16})
-	// The removed column is gone: the layout focus moved to the surviving
-	// neighbour, never left dangling at the dead window id.
 	testing.expect_value(t, m.spaces[0].view.scroll.focused, u32(2))
 }
 
-// Removing a window must never leave the layout's scroll focus pointing at a
-// window that no longer exists — a stale id silently breaks re-anchoring and
-// size-feedback's "preferred" check, and would mis-flag a window if its id were
-// reused. Focus re-homes to a surviving neighbour, a surviving row of a stacked
-// column, or 0 when the strip empties.
 @(test)
 scroll_removal_never_leaves_focus_on_a_dead_window :: proc(t: ^testing.T) {
-	{ 	// Removing the only window clears the focus to 0, not a dead id.
+	{
 		m: e.Manager; r: Recorder; niri_fixture(&m, &r)
 		defer e.manager_destroy(&m); defer delete(r.actions)
 		e.remove_window(&m, 1); e.flush(&m, m.spaces[0])
 		testing.expect_value(t, m.spaces[0].view.scroll.focused, u32(0))
 	}
-	{ 	// Removing the focused row of a stacked column re-homes onto its sibling.
+	{
 		m: e.Manager; r: Recorder; niri_fixture(&m, &r)
 		defer e.manager_destroy(&m); defer delete(r.actions)
 		niri_open(&m, 2)
@@ -246,8 +225,6 @@ scroll_snap_on_overflow_uses_the_arrival_side :: proc(t: ^testing.T) {
 	niri_open(&m, 2, 400)
 	niri_open(&m, 3, 200)
 	testing.expect_value(t, m.spaces[0].view.scroll.focused, u32(3))
-	// B's right-edge fit is camera 52. Centering B because A overflows would
-	// clamp that candidate to the strip end and miss 52.
 	snap := e.scroll_snap_target(&m.spaces[0].view, 52, 0)
 	testing.expect_value(t, snap.offset, f64(52))
 	testing.expect_value(t, snap.window, u32(2))

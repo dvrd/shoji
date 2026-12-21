@@ -9,11 +9,6 @@ import "core:strings"
 import "core:time"
 import layout "layout"
 
-// BSP constraints
-// ------------------------------------------------------------------------
-
-// Cache constraints on a candidate tree. The requested ratio is retained;
-// node_update derives the closest feasible partition for the current bounds.
 bsp_measure :: proc(m: ^Manager, n: ^layout.Node, gap: f64) {
 	if n == nil {
 		return
@@ -50,9 +45,6 @@ bsp_constraints :: proc(m: ^Manager, v: ^layout.View) -> bool {
 }
 
 
-// A floating or still-opening app can own focus. The strip remembers which tab
-// was visible. Only navigation uses that anchor. Move, close, swap and the
-// other selectors must still act on the actual focused window.
 scroll_focus_anchor :: proc(m: ^Manager, s: ^Space) -> ^Window {
 	w := m.windows[m.focused]
 	if w == nil || s == nil || !s.visible || s.view.layout != .Scroll ||
@@ -63,8 +55,6 @@ scroll_focus_anchor :: proc(m: ^Manager, s: ^Space) -> ^Window {
 	if layout.find(s.view.root, w.id) != nil {return w}
 	if layout_admitted(w) || w.role != "AXWindow" || !(w.root_window.? or_else true) {return nil}
 	n := layout.find(s.view.root, s.view.scroll.focused)
-	// At startup or after closing a tab the remembered window may be
-	// gone. Pick the largest visible tile using the close recovery policy.
 	if n == nil || n.count == 0 {return m.windows[close_focus_candidate(m, s)]}
 	active := m.windows[n.order[0]]
 	if active == nil || active.space != s.id || !managed(active) {return nil}
@@ -111,13 +101,6 @@ scroll_direction :: proc(m: ^Manager, s: ^Space, w: ^Window, direction: string) 
 }
 
 
-// I-motion/strip: the 0-based index, among the visible scrolling space's columns
-// left to right, of the column holding the focused window — the same order the
-// relay lays its strip in. ok is false when no visible scroll space holds the
-// focus. In strip mode the relay centres this column in its own coordinates, so
-// the daemon drives the camera by column index instead of the raw scroll offset,
-// whose coordinate system the relay's own strip layout does not share. Mirrors
-// compositor_visible_offset's choice of space. Pure, so it is unit tested.
 compositor_focus_column :: proc(m: ^Manager) -> (col: int, ok: bool) {
 	for s in m.spaces {
 		if !s.visible || s.view.layout != .Scroll {continue}
@@ -220,7 +203,6 @@ scroll_config :: proc(m: ^Manager, s: ^Space, name, value: string, setting: bool
 		if space.overrides[name] {
 			continue
 		}
-		// Copy only the changed option so unrelated per-Space settings survive.
 		switch name {
 		case "scroll_default_column_display":
 			space.view.scroll_options.default_tabbed = o.default_tabbed
@@ -282,8 +264,6 @@ scroll_constraints :: proc(m: ^Manager, v: ^layout.View) {
 	}
 }
 
-// Allocate fixed rows first, then water-fill automatic rows around their
-// minimums. Round cumulative edges, rather than each height independently.
 scroll_rows :: proc(m: ^Manager, v: ^layout.View, use_feedback: bool = false) {
 	for n := layout.first(v.root); n != nil; n = layout.next(n) {
 		if n.count == 0 {
@@ -397,8 +377,6 @@ scroll_set_row :: proc(m: ^Manager, v: ^layout.View, w: ^Window, operand: string
 	if value <= 0 || value > 100000 {
 		return "row height must be positive and at most 100000"
 	}
-	// Only one fixed row per column; previous fixed rows become automatic,
-	// retaining their apparent height as a weight relative to other auto rows.
 	unit_height := f64(1)
 	for i in 0 ..< n.count {
 		if other := m.windows[n.windows[i]]; other != nil && other.row_fixed == 0 {
@@ -449,10 +427,6 @@ scroll_cycle_height :: proc(m: ^Manager, v: ^layout.View, w: ^Window, reverse: b
 	w.row_preset = index
 	return ""
 }
-
-// Column transfers
-// ------------------------------------------------------------------------
-
 
 scroll_transfer :: proc(
 	m: ^Manager,
@@ -519,9 +493,6 @@ scroll_transfer :: proc(
 	v.scroll.reveal = true
 	return flush(m, s)
 }
-
-// Window animation
-// ------------------------------------------------------------------------
 
 Easing :: enum {
 	Linear,
@@ -631,11 +602,8 @@ interpolate_frame :: proc(from, to: Rect, progress: f64, kind: Easing) -> Rect {
 	}
 }
 
-// Viewport springs
-// ------------------------------------------------------------------------
-
-SCROLL_SPRING_OMEGA :: 28.2842712474619 // sqrt(800), unit mass, critical damping
-SCROLL_SPRING_DURATION :: 0.3256347067030293 // -ln(0.0001) / sqrt(800)
+SCROLL_SPRING_OMEGA :: 28.2842712474619
+SCROLL_SPRING_DURATION :: 0.3256347067030293
 
 scroll_motion_sample :: proc(motion: ^layout.Scroll_Motion, now: f64) {
 	if !motion.active {
@@ -747,8 +715,6 @@ scroll_snap_target :: proc(v: ^layout.View, position, velocity: f64) -> Scroll_S
 		center :=
 			v.scroll_options.center == .Always ||
 			(v.scroll_options.center_single && leading == trailing)
-		// On overflow, center only against the neighbor on the side we came
-		// from. The other side can overflow without pulling this column center.
 		rest_center := false
 		if v.scroll_options.center == .On_Overflow {
 			left, right := layout.previous(n), layout.next(n)
@@ -822,7 +788,6 @@ scroll_finish_pan :: proc(
 		current := layout.find(v.root, m.focused)
 		neighbor := step > 0 ? layout.next(current) : layout.previous(current)
 		if neighbor != nil && neighbor.count > 0 {
-			// Reveal only the adjacent column, independently of fling speed.
 			before := v.scroll.offset
 			layout.scroll_reveal(v, neighbor.order[0])
 			snap = {
@@ -898,9 +863,6 @@ pointer_follows_focus :: proc(m: ^Manager, w: ^Window) -> bool {
 	return m.mouse.follows_focus
 }
 
-// Animated geometry
-// ------------------------------------------------------------------------
-
 Scroll_Frame :: struct {
 	valid:                                             bool,
 	snap_width, snap_height:                           bool,
@@ -921,8 +883,6 @@ scroll_small_resize :: proc(current, target, velocity, limit: f64) -> bool {
 	if math.abs(delta) > limit {
 		return false
 	}
-	// Only cancel slow motion already heading toward the new size. A fast
-	// reversal retains its velocity rather than popping into a nearby target.
 	if delta == 0 {
 		return math.abs(velocity) < .001
 	}
@@ -936,8 +896,6 @@ scroll_frame_sample :: proc(frame: ^Scroll_Frame, elapsed: f64) {
 	t := max(0, elapsed)
 	decay := math.exp(-SCROLL_SPRING_OMEGA * t)
 	a, b := (1 + SCROLL_SPRING_OMEGA * t) * decay, t * decay
-	// Content blending follows the animation clock, independent of retained
-	// geometry velocity (which can move through the target before settling).
 	frame.progress = clamp(1 - a, 0, 1)
 	c, d :=
 		-SCROLL_SPRING_OMEGA *
@@ -1015,9 +973,6 @@ scroll_geometry_prepare :: proc(m: ^Manager, s: ^Space) {
 				scroll_frame_sample(f, m.scroll_time - v.scroll.geometry_began)
 			}
 			if changed {
-				// A small resize can resolve in one content update while existing
-				// position motion continues. Cap the cutoff to the gap so a growing
-				// body uses only the available spacing during catch-up motion.
 				cutoff := min(10.0, layout.scroll_gap(v))
 				if f.target.w != target.w {
 					f.snap_width = scroll_small_resize(f.current.w, target.w, f.velocity.w, cutoff)
@@ -1061,21 +1016,10 @@ scroll_geometry_finish :: proc(m: ^Manager, s: ^Space) {
 	}
 }
 
-// Scroll layout persistence
-// ------------------------------------------------------------------------
-// Column membership, row order, the active tab and each column's width,
-// full-width and tabbed state survive a daemon restart. Window IDs live as
-// long as their app's WindowServer connection, so the snapshot sits in /tmp
-// (gone after a reboot, when the IDs are too) and every window must match its
-// saved ID and owning PID before it is placed. Windows that are gone are
-// skipped; windows the snapshot does not know keep the place they opened in.
-
 LAYOUT_SNAPSHOT_VERSION :: 1
 LAYOUT_SNAPSHOT_BYTES :: 1 << 20
 LAYOUT_SNAPSHOT_SPACES :: 64
 LAYOUT_SNAPSHOT_SAVE_INTERVAL :: 2 * time.Second
-// shojirc sets Space layouts, so restore waits for it, bounded like the ring
-// hold so a hung config cannot keep the snapshot from ever applying.
 LAYOUT_SNAPSHOT_RESTORE_WAIT :: 20 * time.Second
 
 Snapshot_Window :: struct {
@@ -1083,12 +1027,12 @@ Snapshot_Window :: struct {
 	pid: i32,
 }
 Snapshot_Column :: struct {
-	windows:    []Snapshot_Window, // row order
-	order:      []u32, // most recent first; order[0] is the active tab
+	windows:    []Snapshot_Window,
+	order:      []u32,
 	size_kind:  int,
 	size_value: f64,
 	width:      f64,
-	preset:     int, // -1 when unset
+	preset:     int,
 	full:       bool,
 	tabbed:     bool,
 }
@@ -1106,7 +1050,7 @@ Layout_Snapshot :: struct {
 	restored:  bool,
 	started:   time.Time,
 	next_save: time.Time,
-	saved:     []u8, // last bytes written, heap-owned
+	saved:     []u8,
 }
 
 layout_snapshot_open :: proc(snap: ^Layout_Snapshot, path: string, now: time.Time) {
@@ -1116,8 +1060,6 @@ layout_snapshot_open :: proc(snap: ^Layout_Snapshot, path: string, now: time.Tim
 	}
 }
 
-// Saves a final snapshot, but only once the startup restore has run: before
-// that the layout is the unrestored one and would overwrite the saved state.
 layout_snapshot_close :: proc(snap: ^Layout_Snapshot, m: ^Manager) {
 	if snap.path != "" && snap.restored {
 		layout_snapshot_save(snap, m)
@@ -1245,8 +1187,6 @@ layout_snapshot_restore :: proc(m: ^Manager, data: Snapshot_Data) {
 	}
 }
 
-// Restored columns are rebuilt left to right in front of the windows the
-// snapshot does not know, each one after the previously restored column.
 snapshot_restore_space :: proc(m: ^Manager, s: ^Space, space: Snapshot_Space) -> (columns: int) {
 	v := &s.view
 	anchor: u32
@@ -1266,8 +1206,6 @@ snapshot_restore_space :: proc(m: ^Manager, s: ^Space, space: Snapshot_Space) ->
 	return
 }
 
-// Saved windows that still exist, are owned by the same process and are tiled
-// on this Space, in saved row order (temp allocator).
 snapshot_live_windows :: proc(m: ^Manager, s: ^Space, column: Snapshot_Column) -> []u32 {
 	ids := make([dynamic]u32, 0, len(column.windows), context.temp_allocator)
 	for saved in column.windows {
@@ -1294,7 +1232,6 @@ snapshot_place_column :: proc(v: ^layout.View, ids: []u32, anchor: u32) -> bool 
 		before = true
 	}
 	if target != nil && target.count > 0 {
-		// Same insertion as a returning column (scroll_return_restore).
 		anchor_id := target.windows[0]
 		insert_first, insert_stack, insertion :=
 			target.insert_first, target.insert_stack, v.insertion
@@ -1312,7 +1249,6 @@ snapshot_place_column :: proc(v: ^layout.View, ids: []u32, anchor: u32) -> bool 
 	}
 	n := layout.find(v.root, ids[0])
 	for id in ids[1:] {
-		// Cannot overflow: ids holds at most MAX_STACK windows.
 		pushed := layout.stack_push(n, id)
 		assert(pushed)
 	}

@@ -185,8 +185,6 @@ stack_swipe_focuses_only_valid_bsp_stack_members :: proc(t: ^testing.T) {
 desktop_swipe_suppresses_tiling_until_settled :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder; fixture(&state.manager, &r)
 	defer mac.manager_destroy(&state.manager); defer delete(r.actions)
-	// Public CGEvent setters cannot fabricate the private Dock-swipe fields.
-	// Exercise the extracted record path without posting a real gesture.
 	now := time.now()
 	mac.mouse_gesture_record(&state, 23, 1, 1, now)
 	testing.expect(t, state.manager.gesture_active)
@@ -385,7 +383,6 @@ scroll_double_click_resize_edge_toggles_width_and_resets_row :: proc(t: ^testing
 	defer mac.CFRelease(right_up)
 	testing.expect(t, mac.mouse_callback(nil, 4, right_up, &state) == nil)
 }
-// These synthetic events are passed directly to our callback, never posted to macOS.
 @(test)
 mouse_event_capture_coalesces_drag_and_releases_up :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder; fixture(&state.manager, &r)
@@ -470,7 +467,6 @@ three_finger_swipe_on_tabbed_column_steps_tabs_then_columns :: proc(t: ^testing.
 		state.stack_touch.horizontal_layout = .Scroll
 		state.stack_touch.horizontal_travel, state.stack_touch.horizontal_switched = 0, false
 		state.stack_touch.horizontal_tabs = mac.touch_focus_tabbed(&state.manager, s)
-		// Long travel still commits a single step.
 		for _ in 0 ..< 4 {mac.stack_touch_horizontal(state, delta, 0, false)}
 		mac.stack_touch_horizontal(state, 0, 0, true)
 	}
@@ -478,10 +474,8 @@ three_finger_swipe_on_tabbed_column_steps_tabs_then_columns :: proc(t: ^testing.
 	swipe(&state, s, -.1)
 	testing.expect_value(t, m.focused, u32(3))
 	testing.expect(t, !s.view.scroll.dragging)
-	// Past the last tab the swipe continues into the next column.
 	swipe(&state, s, -.1)
 	testing.expect_value(t, m.focused, u32(4))
-	// Window 4 is a normal column: the swipe pans the camera again.
 	swipe(&state, s, .1)
 	testing.expect(t, m.focused != 4 || s.view.scroll.offset != offset)
 	testing.expect(t, !state.stack_touch.horizontal_tabs)
@@ -526,7 +520,6 @@ middle_drag_pans_the_strip_and_ignores_an_unmodified_click :: proc(t: ^testing.T
 	testing.expect_value(t, s.view.scroll.offset, f64(200))
 	plain := CGEventCreateMouseEvent(nil, 25, {400, 400}, 2)
 	defer mac.CFRelease(plain)
-	// A new event takes the keys held on this machine right now; "plain" must not.
 	CGEventSetFlags(plain, 0)
 	CGEventSetIntegerValueField(plain, 3, 2)
 	testing.expect(t, mac.mouse_callback(nil, 25, plain, &state) == plain)

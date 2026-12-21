@@ -17,9 +17,6 @@ import ipc "ipc"
 import layout "layout"
 import n "native"
 
-// Command dispatch
-// ------------------------------------------------------------------------
-
 Response :: struct {
 	text:   string,
 	failed: bool,
@@ -128,8 +125,6 @@ select_display :: proc(m: ^Manager, text: string) -> ^Display {
 			if major <= 0 {
 				continue
 			}
-			// Prefer the closest display in the requested direction, then the
-			// one most aligned with that direction.
 			score := major * 10000 + math.abs(minor)
 			if score < best_score {
 				best, best_score = &candidate, score
@@ -184,9 +179,6 @@ execute :: proc(m: ^Manager, args: []string) -> Response {
 	}
 	return failure(errorf("unknown command domain '%s'", args[0]))
 }
-
-// Queries
-// ------------------------------------------------------------------------
 
 Window_JSON :: struct {
 	opening_state:             string `json:"opening-state"`,
@@ -597,9 +589,6 @@ query_full :: proc(m: ^Manager, args: []string) -> Response {
 	return failure(strings.concatenate({"unknown query '", kind, "'"}, context.temp_allocator))
 }
 
-// Space commands
-// ------------------------------------------------------------------------
-
 space_command :: proc(m: ^Manager, args: []string) -> Response {
 	args := args
 	selector := ""
@@ -874,8 +863,6 @@ move_space_pair :: proc(
 		return err
 	}
 	if err := move_space_after(m, second, second_anchor); err != "" {
-		// Rebuild the original adjacency through real backend moves. Updating only
-		// the array would conceal the partial reorder that already reached Dock.
 		for i in 1 ..< len(original) {
 			space, anchor := original[i], original[i - 1]
 			if previous_space_on_display(m, space) == anchor {
@@ -977,8 +964,6 @@ swap_space_windows :: proc(m: ^Manager, a, b: ^Space) -> string {
 	if err != "" {
 		return err
 	}
-	// The windows and their complete virtual desktop move together. Keep native
-	// Space identity and destination geometry, including when one side is empty.
 	a_frame, b_frame := a.view.frame, b.view.frame
 	a.view, b.view = b.view, a.view
 	a.view.frame, b.view.frame = a_frame, b_frame
@@ -989,9 +974,6 @@ swap_space_windows :: proc(m: ^Manager, a, b: ^Space) -> string {
 	}
 	return flush(m, b)
 }
-
-// Display commands
-// ------------------------------------------------------------------------
 
 display_command :: proc(m: ^Manager, args: []string) -> Response {
 	args := args
@@ -1058,9 +1040,6 @@ wait_socket :: n.wait_socket
 read_exact :: n.read_exact
 write_all :: n.write_all
 
-// Nonblocking command server
-// ------------------------------------------------------------------------
-
 MAX_COMMAND_CLIENTS :: 32
 COMMAND_BYTE_BUDGET :: 64 * 1024
 Pending_Command :: struct {
@@ -1122,8 +1101,6 @@ command_server_stop :: proc(server: ^Command_Server) {
 }
 
 command_reply :: proc(client: ^Pending_Command, response: Response, now: time.Time) {
-	// Query/error text can borrow the tick arena; responses must own their bytes
-	// until a slow reader has drained them or its fixed deadline expires.
 	client.output = fmt.aprintf("%s%s\n", response.failed ? "\a" : "", response.text)
 	client.deadline = time.time_add(now, 2 * time.Second)
 }
@@ -1141,7 +1118,7 @@ command_tick :: proc(client: ^Pending_Command, manager: ^Manager, now: time.Time
 			buffer = client.data[client.received:]
 		}
 		buffer = buffer[:min(len(buffer), budget)]
-		n := recv(client.fd, raw_data(buffer), uint(len(buffer)), 0x80) // MSG_DONTWAIT
+		n := recv(client.fd, raw_data(buffer), uint(len(buffer)), 0x80)
 		if n < 0 && (__error()^ == 35 || __error()^ == 4) {
 			return false
 		}
@@ -1162,9 +1139,6 @@ command_tick :: proc(client: ^Pending_Command, manager: ^Manager, now: time.Time
 		if client.data != nil && client.received == len(client.data) {
 			args, valid := ipc.decode_message(client.data)
 			defer delete(args)
-			// Discovery or another client can block after the loop was sampled.
-			// Start this action now, otherwise its first animation frame may
-			// already be past the settling deadline.
 			if valid {
 				manager.scroll_time = time.duration_seconds(time.diff(time.Time{}, time.now()))
 				motion_trace_record(&manager.motion_trace, {kind = "command"})
@@ -1195,7 +1169,6 @@ command_server_tick :: proc(server: ^Command_Server, manager: ^Manager, now: tim
 		now = time.now()
 	}
 	if server.event_driven {
-		// Nonblocking and bounded even if the backlog refills while it is drained.
 		for _ in 0 ..< MAX_COMMAND_CLIENTS {
 			fd := accept(server.listener_fd, nil, nil)
 			if fd < 0 {
@@ -1216,8 +1189,6 @@ command_server_tick :: proc(server: ^Command_Server, manager: ^Manager, now: tim
 	}
 }
 
-// Native callbacks carry no pointers into the movable client array. They only
-// wake CFRunLoopRunInMode; command execution stays in the outer daemon tick.
 Socket_Watch :: struct {
 	descriptor, source, loop: Ref,
 }
@@ -1288,9 +1259,6 @@ command_server_start :: proc(server: ^Command_Server, fd: i32) -> string {
 	server.listener_flags = flags
 	return ""
 }
-
-// Configuration
-// ------------------------------------------------------------------------
 
 config :: proc(m: ^Manager, args: []string) -> Response {
 	args := args
@@ -1865,9 +1833,6 @@ config :: proc(m: ^Manager, args: []string) -> Response {
 	case:
 		return failure(errorf("unsupported setting '%s'", name))
 	}
-	// The setting is stored by now. A window refusing its frame write (an
-	// app busy at startup) is a layout problem, not a config one: failing
-	// here would stop a `set -e` shojirc and skip every later setting.
 	if s != nil {
 		mark_space_override(s, name)
 		if err := flush(m, s); err != "" {
@@ -1886,7 +1851,6 @@ config :: proc(m: ^Manager, args: []string) -> Response {
 }
 
 mark_space_override :: proc(s: ^Space, name: string) {
-	// IPC setting names borrow the request buffer; retain only static keys.
 	for key in ([]string {
 			"layout",
 			"scroll_center_focused_column",
@@ -1932,9 +1896,6 @@ apply_window_opacity :: proc(m: ^Manager) -> string {
 	}
 	return ""
 }
-
-// Display and window appearance settings
-// ------------------------------------------------------------------------
 
 usable_frame :: proc(m: ^Manager, d: ^Display) -> Rect {
 	r := d.usable
@@ -1988,7 +1949,6 @@ apply_window_layers :: proc(m: ^Manager) -> string {
 			continue
 		}
 		below := managed(w)
-		// Accessory system panels must remain visible above document windows.
 		above := !below && w.application_accessory && w.role == "AXWindow"
 		desired := below ? "below" : (above ? "above" : "normal")
 		if w.layer == desired {
@@ -2002,9 +1962,6 @@ apply_window_layers :: proc(m: ^Manager) -> string {
 	}
 	return ""
 }
-
-// Rules and signals
-// ------------------------------------------------------------------------
 
 Filter :: struct {
 	pattern:          string,
@@ -2074,7 +2031,6 @@ apply_rules :: proc(
 	previous_space := w.space
 	was_pending := w.rules_pending
 	defer {
-		// Explicit reapply excludes one-shots and must not cancel a creation retry.
 		if !existing {
 			w.rules_pending = err != ""
 		}
@@ -2082,8 +2038,6 @@ apply_rules :: proc(
 			delete(w.rule_error); w.rule_error = strings.clone(err)
 		}
 	}
-	// Resolve precedence before issuing operations. A failed earlier destination
-	// must not prevent a later management rule from taking effect.
 	effects: Rule
 	one_shots := make([dynamic]int, context.temp_allocator)
 	matched := false
@@ -2154,8 +2108,6 @@ apply_rules :: proc(
 		w.mouse_follows_focus = value
 	}
 	err = apply_rule_effects(m, w, effects)
-	// Even a partial backend failure can change management or destination.
-	// Reconcile only those changes; unchanged membership keeps its original node.
 	if !initial {
 		if membership_error := sync_window_membership(m, w, previous_space);
 		   membership_error != "" && membership_error != err {
@@ -2184,8 +2136,6 @@ scroll_rule_store :: proc(w: ^Window, effects: Rule) {
 	w.rule_column_display = strings.clone(effects.column_display)
 }
 
-// Column width, display, and maximize wait until the window is in a scrolling
-// column. A floating window keeps the request until it joins the strip.
 scroll_rule_realize :: proc(m: ^Manager, w: ^Window) -> string {
 	if w == nil || w.floating {
 		return ""
@@ -2225,8 +2175,6 @@ scroll_rule_realize :: proc(m: ^Manager, w: ^Window) -> string {
 }
 
 apply_rule_effects :: proc(m: ^Manager, w: ^Window, r: Rule) -> string {
-	// open-floating starts the window out of the strip. It does not change
-	// manage, so a later float toggle can tile it again.
 	if value, ok := r.open_floating.?; ok {
 		w.floating = value
 		if !value && w.opening.phase == .Excluded {
@@ -2571,9 +2519,6 @@ remove_signal :: proc(m: ^Manager, selector: string) -> bool {
 	return false
 }
 
-// Rule and signal commands
-// ------------------------------------------------------------------------
-
 rule_command :: proc(m: ^Manager, args: []string) -> Response {
 	if len(args) == 0 {
 		return failure("missing rule operation")
@@ -2742,23 +2687,12 @@ signal_command :: proc(m: ^Manager, args: []string) -> Response {
 	return failure("unknown signal operation")
 }
 
-// User notifications
-// ------------------------------------------------------------------------
-// Shoji runs as a background agent, so failures are posted through the
-// Notification Center like any other app. Posting is opt-in by macOS: the
-// first use asks for permission. Without an app bundle, permission, or the
-// framework, messages stay in the log only. Admission is bounded: identical
-// messages are suppressed for NOTIFY_DEDUPE_WINDOW and at most
-// NOTIFY_RATE_LIMIT messages are posted per NOTIFY_RATE_WINDOW.
-
-
 NOTIFY_RATE_LIMIT :: 5
 NOTIFY_RATE_WINDOW :: 10 * time.Minute
 NOTIFY_DEDUPE_SLOTS :: 16
 NOTIFY_DEDUPE_WINDOW :: time.Hour
 NOTIFY_TEXT_LIMIT :: 400
 USER_NOTIFICATIONS_PATH :: "/System/Library/Frameworks/UserNotifications.framework/UserNotifications"
-// UNAuthorizationOptionSound | UNAuthorizationOptionAlert.
 UN_AUTHORIZATION_SOUND_ALERT :: 2 | 4
 
 Notify_Authorization :: enum i32 {
@@ -2773,15 +2707,15 @@ Notify_Key :: struct {
 }
 
 Notifier :: struct {
-	available:           bool, // App bundle and framework present.
-	authorization:       Notify_Authorization, // Written by the framework callback.
+	available:           bool,
+	authorization:       Notify_Authorization,
 	center:              ^objc.Object,
 	authorization_block: ^objc.Block,
 	sent:                [NOTIFY_RATE_LIMIT]time.Time,
 	sent_count:          int,
 	recent:              [NOTIFY_DEDUPE_SLOTS]Notify_Key,
 	recent_next:         int,
-	suppressed:          int, // Messages kept out of Notification Center by the bounds.
+	suppressed:          int,
 	sequence:            u64,
 }
 
@@ -2794,7 +2728,6 @@ notify_key :: proc(title, body: string) -> u64 {
 	return hash.fnv64a(transmute([]u8)title) ~ hash.fnv64a(transmute([]u8)body)
 }
 
-// Pure admission policy, separate from native posting for tests.
 notifier_admit :: proc(n: ^Notifier, key: u64, now: time.Time) -> bool {
 	for entry in n.recent {
 		if entry.key == key && time.diff(entry.at, now) < NOTIFY_DEDUPE_WINDOW {
@@ -2832,8 +2765,6 @@ notify_authorization_result :: proc "c" (user: rawptr, granted: bool) {
 	sync.atomic_store((^Notify_Authorization)(user), value)
 }
 
-// Requests permission once. Only an app bundle has a notification identity;
-// the framework raises an exception for a bare executable, so check first.
 notifier_start :: proc(n: ^Notifier) {
 	bundle := objc.Bundle_mainBundle()
 	if bundle == nil || bundle->bundleIdentifier() == nil {
@@ -2874,8 +2805,6 @@ notifier_start :: proc(n: ^Notifier) {
 }
 
 notifier_stop :: proc(n: ^Notifier) {
-	// The center may still invoke the authorization block; it is global and
-	// points into the notifier, which lives for the daemon's lifetime.
 	n.available = false
 	n.center = nil
 }
@@ -2887,7 +2816,6 @@ notify_string :: proc(text: string) -> ^objc.String {
 	return text_object
 }
 
-// Logs the message and, when admitted and permitted, posts it.
 notify :: proc(n: ^Notifier, title, body: string, now: time.Time) {
 	fmt.eprintf("shoji: %s: %s\n", title, body)
 	if !n.available || sync.atomic_load(&n.authorization) == .Denied {
@@ -2930,7 +2858,6 @@ notify :: proc(n: ^Notifier, title, body: string, now: time.Time) {
 	)
 }
 
-// Turns recorded transitions into notifications. Each is consumed once.
 notify_payload_transition :: proc(n: ^Notifier, r: ^Addition_Reload, now: time.Time) {
 	transition := r.transition
 	r.transition = .None
@@ -2956,9 +2883,6 @@ notify_config_failures :: proc(n: ^Notifier, run: ^Config_Run, now: time.Time) {
 		run.notified += 1
 	}
 }
-
-// Native application notifications
-// ------------------------------------------------------------------------
 
 Workspace_Event :: enum {
 	Wake,
@@ -3129,7 +3053,6 @@ mission_callback :: proc "c" (observer, element, notification: Ref, user: rawptr
 	workspace_record((^State)(user), text(notification))
 }
 
-// Keep the last live PID across a poll that observes Dock absent.
 workspace_set_dock_pid :: proc(state: ^State, pid: i32) {
 	w := &state.workspace_events
 	if pid == w.dock_pid {
@@ -3147,7 +3070,6 @@ workspace_set_dock_pid :: proc(state: ^State, pid: i32) {
 }
 
 workspace_poll_dock :: proc() -> i32 {
-	// Also safe when called by startup diagnostics outside the daemon loop.
 	pool := pool_push(); defer pool_pop(pool)
 	identifier := cf_string("com.apple.dock")
 	defer CFRelease(identifier)
@@ -3213,18 +3135,12 @@ workspace_tick :: proc(state: ^State, detect_dock: bool = true) {
 	}
 	for event in pending {
 		state.dirty = true
-		// Display IDs are only known after refresh reconciles the active Space.
 		if event != .Refresh && event != .Display {
 			emit(state, Event{name = names[event]})
 		}
 	}
 }
 
-// Application polling policy
-// ------------------------------------------------------------------------
-
-// Query WindowServer once, rather than sending AXWindows to every menu-bar helper.
-// Occluded windows are included; desktop elements and non-document levels are not.
 accessory_window_owners :: proc() -> (owners: map[i32]bool, known: bool) {
 	list := CGWindowListCopyWindowInfo(1 | 16, 0)
 	if list == nil {
@@ -3261,17 +3177,11 @@ poll_application_windows :: proc(
 	return !owners_known || pid == frontmost_pid || owners[pid]
 }
 
-// Opening notices
-// ------------------------------------------------------------------------
-
-// A space-blocked newcomer remains managed. The notice explains why no new
-// tile has appeared, without changing another window's position or focus.
 opening_notice_space :: proc(m: ^Manager, frontmost_pid: i32) -> ^Space {
 	if frontmost_pid <= 0 {
 		return nil
 	}
 	for _, w in m.windows {
-		// A blocked background app must not leave its warning over another app.
 		if w.pid != frontmost_pid {
 			continue
 		}

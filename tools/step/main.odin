@@ -1,18 +1,5 @@
 package step
 
-// Build step runner for the Taskfile: one readable line per step.
-//
-//   bin/step [--show] COMPONENT ACTION DETAIL -- COMMAND [ARGS...]
-//
-// Runs COMMAND with stdout and stderr captured in a temporary file. On
-// success prints one line with the component, action, detail and elapsed
-// time; --show also prints the captured output (for steps whose output is the
-// point, such as the signing identity). On failure prints the command and its
-// full output and exits with its code, so nothing is lost compared to running
-// the command directly. Output is captured on disk, so memory stays bounded
-// regardless of how much the command prints. Colors only on a terminal, and
-// never with NO_COLOR set.
-
 import "core:bytes"
 import "core:fmt"
 import "core:os"
@@ -22,7 +9,6 @@ import "core:time"
 
 COMPONENT_WIDTH :: 13
 ACTION_WIDTH :: 10
-// "  ✓ " occupies four columns before the component.
 DETAIL_COLUMN :: 4 + COMPONENT_WIDTH + 1 + ACTION_WIDTH
 COPY_CHUNK_BYTES :: 4096
 EXIT_USAGE :: 2
@@ -55,9 +41,6 @@ main :: proc() {
 		fmt.eprintln("step: cannot create output file")
 		os.exit(1)
 	}
-	// The file is reached only through the descriptor; unlinking at once means
-	// no exit path can leave it behind.
-	// The process exits right after reporting, which closes the descriptor.
 	posix.unlink(template)
 	start := time.tick_now()
 	code := run_captured(step.command, log)
@@ -84,8 +67,6 @@ parse_arguments :: proc(args: []string) -> (step: Step, ok: bool) {
 	return step, true
 }
 
-// Returns the command's exit code, 128 + signal when it was killed, and
-// EXIT_NOT_EXECUTED when it could not be started.
 run_captured :: proc(command: []string, log: posix.FD) -> i32 {
 	assert(len(command) > 0)
 	argv := make([]cstring, len(command) + 1, context.temp_allocator)
@@ -132,7 +113,6 @@ report_success :: proc(step: Step, style: Style, elapsed: f64, log: posix.FD) {
 	fmt.sbprintf(&b, "  %s✓%s ", style.green, style.reset)
 	fmt.sbprintf(&b, "%s%s%s", style.bold, step_heading(step), style.reset)
 	fmt.sbprintf(&b, "%s%s  %.1fs%s\n", style.dim, step.detail, elapsed, style.reset)
-	// Parallel tasks share the terminal: the step line is one write.
 	write_all(posix.STDOUT_FILENO, strings.to_string(b))
 	if step.show {
 		indent := fmt.tprintf("%*s%s", DETAIL_COLUMN, "", style.dim)
@@ -154,7 +134,6 @@ report_failure :: proc(step: Step, style: Style, elapsed: f64, log: posix.FD) {
 	copy_output(log, posix.STDERR_FILENO, "    ", "")
 }
 
-// Streams the captured output in fixed chunks, decorating each line.
 copy_output :: proc(log, out: posix.FD, prefix, suffix: string) {
 	if posix.lseek(log, 0, .SET) < 0 {
 		return

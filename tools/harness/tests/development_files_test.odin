@@ -36,7 +36,6 @@ native_cleanup_recognizes_generated_directories_and_preserves_mixed_inputs :: pr
 	testing.expect(t, support.exists(tc.binary(c, "universal")))
 	testing.expect_value(t, d.clean(c, false), "")
 	testing.expect(t, !support.exists(tc.binary(c, "universal")))
-	// Only bin/universal is a known output; any other directory is retained.
 	testing.expect(t, support.regular(tc.binary(c, "macos27/shoji-sa.dylib")))
 	testing.expect(t, support.regular(evidence))
 	testing.expect(t, support.regular(tc.binary(c, "transaction-fix/shoji-sa.dylib")))

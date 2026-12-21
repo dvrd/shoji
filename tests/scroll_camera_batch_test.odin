@@ -31,12 +31,10 @@ scroll_camera_frames_land_through_one_batch_and_resync_once_settled :: proc(t: ^
 		testing.expect_value(t, mac.scroll_motion_tick(&m, at), "")
 	}
 	testing.expect_value(t, batch_recorder.calls, 3)
-	// The camera moved the strip without a single Accessibility write.
 	testing.expect_value(t, frame_writes(&r), 0)
 	moved := 0
 	for _, w in m.windows {if w.ax_stale {moved += 1; testing.expect(t, w.server_placed)}}
 	testing.expect(t, moved > 0)
-	// Settling sends each stale window its final frame exactly once.
 	testing.expect_value(t, mac.scroll_motion_tick(&m, 0.4), "")
 	testing.expect(t, !m.spaces[0].view.scroll.motion.active)
 	testing.expect_value(t, frame_writes(&r), moved)
@@ -100,12 +98,10 @@ scroll_drag_batches_every_pan_and_spring_off_release_resyncs :: proc(t: ^testing
 	for delta in ([3]f64{-100, -150, -200}) {
 		testing.expect_value(t, mac.scroll_gesture_pan(&m, s.id, delta), "")
 	}
-	// The strip followed the fingers with no Accessibility write.
 	testing.expect_value(t, batch_recorder.calls, 3)
 	testing.expect_value(t, frame_writes(&r), 0)
 	moved := stale_windows(&m)
 	testing.expect(t, moved > 0)
-	// Scroll animation is off: the release snaps and resyncs in one flush.
 	testing.expect_value(t, mac.scroll_finish_pan(&m, s, 0), "")
 	testing.expect_value(t, stale_windows(&m), 0)
 	testing.expect(t, frame_writes(&r) >= moved)

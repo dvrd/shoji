@@ -18,30 +18,17 @@ import support "support"
 import attach "windowserver/attach"
 import gate "windowserver/gate"
 
-// WindowServer gate adapter (C4): Shoji's own direct-Mach client. The daemon
-// connects it only through `--ws-attach` (ws_attach_runtime.odin, opted in by
-// `windowserver_gate on`). Every operation returns `handled`, and an
-// unhandled result means "do today's behavior".
-// Any transport failure, identity mismatch or ownership loss latches the
-// adapter to .Lost so later calls short-circuit to the fallback path until
-// the daemon's attach loop gets a fresh connection.
-
 WS_TGATE_STATUS_PATH :: gate.TGATE_STATUS_PATH
 WS_HELLO_NONCE :: 0x53484f4a
 
-// ------------------------------------------------------------------------
-// Adapter
-// ------------------------------------------------------------------------
-
 Ws_Adapter_State :: enum {
-	Disabled, // not attached (gate off, or kill switch present)
-	Absent, // no payload, or no send right handed off
-	Refused, // payload answered but did not accept Shoji as owner
-	Serving, // Shoji owns the gate
-	Lost, // was serving; transport or ownership failed (latched)
+	Disabled,
+	Absent,
+	Refused,
+	Serving,
+	Lost,
 }
 
-// Transport seam: the real one is Mach, tests inject replies.
 Ws_Exchange :: #type proc(
 	user: rawptr,
 	command: gate.Gate_Command,
@@ -56,26 +43,19 @@ Ws_Adapter :: struct {
 	state:          Ws_Adapter_State,
 	exchange:       Ws_Exchange,
 	user:           rawptr,
-	owner:          u32, // owner pid reported by a refusing gate
-	status:         i32, // last nonzero gate status
+	owner:          u32,
+	status:         i32,
 	mach:           Ws_Mach,
 	marker:         Ws_Marker,
 	focus:          Ws_Focus_Receipt,
-	// From Capabilities after the claim; zero means a payload that predates
-	// it (one LayoutAdd per item, GATE_LEGACY_LAYOUT_LIMIT items).
 	features:       u64,
 	layout_limit:   int,
-	// Set when the trailer names this build's SkyLight UUID and gated ops.
-	// A payload that predates the trailer leaves this false and is still used.
 	identity_ok:    bool,
 	build_uuid:     [16]u8,
 	gated_ops:      [gate.GATE_OP_REPORT_MAX]u32,
 	gated_op_count: int,
 }
 
-// C2: AXRaise is handled by the owning app after the call returns; on the
-// 26A434 guest the order-in landed 15–37 ms later (daemon run 2026-11-05).
-// The watch stays armed and is resolved on later loop ticks.
 WS_FOCUS_RECEIPT_WINDOW :: 100 * time.Millisecond
 
 Ws_Focus_Receipt :: struct {
@@ -88,14 +68,11 @@ Ws_Mach :: struct {
 	task, service: u32,
 }
 
-// Shoji-owned 1×1 transparent trigger window for staged layouts (C1);
-// created on first use with the daemon's connection, released on close.
 Ws_Marker :: struct {
 	connection: i32,
 	window:     u32,
 }
 
-// Gate status codes shared with the payload.
 WS_STATUS_OK :: 0
 WS_STATUS_MALFORMED :: 1
 WS_STATUS_OWNED :: 3
@@ -104,9 +81,6 @@ WS_STATUS_BUSY :: 6
 WS_STATUS_STALE :: 7
 WS_STATUS_IDLE :: 8
 
-// Claim the gate with HELLO through `exchange`. The caller has already
-// established the transport (or injected a fake). Never raises above the
-// evidence: only an accepted HELLO yields .Serving.
 ws_adapter_claim :: proc(a: ^Ws_Adapter) {
 	reply, ok := ws_adapter_raw(a, .Hello, WS_HELLO_NONCE, 0)
 	if !ok {
@@ -122,8 +96,6 @@ ws_adapter_claim :: proc(a: ^Ws_Adapter) {
 	a.state = .Serving
 }
 
-// Validate identity, version and command echo; a mismatched reply means the
-// peer is not the gate we built against and is treated as transport failure.
 ws_adapter_raw :: proc(
 	a: ^Ws_Adapter,
 	command: gate.Gate_Command,
@@ -148,8 +120,6 @@ ws_adapter_raw :: proc(
 	return reply, true
 }
 
-// One gate call while serving. Transport failure or "not owner" latches
-// .Lost; every other status is returned to the typed operation.
 ws_adapter_call :: proc(
 	a: ^Ws_Adapter,
 	command: gate.Gate_Command,
@@ -174,8 +144,6 @@ ws_adapter_call :: proc(
 	return reply, true
 }
 
-// Arm PresentApply when this payload advertises it. A payload that does not
-// is left unstaged; the Dock transaction still runs, just ungated.
 ws_present_stage :: proc(
 	a: ^Ws_Adapter,
 	wid: u32,
@@ -198,10 +166,6 @@ ws_present_stage :: proc(
 	return u32(reply.data1), true
 }
 
-// Stage the presentation, run `send` (the synchronous Dock transaction), then
-// release the hold. The shim finishes a claimed op itself; this release frees
-// a hold that nothing claimed, which would otherwise block layout. `staged`
-// is false when the payload has no PresentApply; the send still runs.
 ws_present :: proc(
 	a: ^Ws_Adapter,
 	wid: u32,
@@ -223,8 +187,6 @@ ws_present :: proc(
 	return staged, err
 }
 
-// Stage a placement that the payload applies when `wid` next passes the
-// transaction-table (space) channel. Busy/invalid → unhandled, still serving.
 ws_space_place :: proc(a: ^Ws_Adapter, wid: u32, x, y: i32) -> (generation: u32, handled: bool) {
 	if !gate.placement_coordinates_valid(u64(wid), i64(x), i64(y)) {
 		return
@@ -236,9 +198,6 @@ ws_space_place :: proc(a: ^Ws_Adapter, wid: u32, x, y: i32) -> (generation: u32,
 	return u32(reply.data1), true
 }
 
-// SpaceApply: like SpacePlace but applied inside the claiming commit, with
-// no Release round trip. For a single-threaded owner whose own (Dock)
-// transaction is the trigger.
 ws_space_apply :: proc(a: ^Ws_Adapter, wid: u32, x, y: i32) -> (generation: u32, handled: bool) {
 	if !gate.placement_coordinates_valid(u64(wid), i64(x), i64(y)) {
 		return
@@ -250,18 +209,13 @@ ws_space_apply :: proc(a: ^Ws_Adapter, wid: u32, x, y: i32) -> (generation: u32,
 	return u32(reply.data1), true
 }
 
-// Synchronous transaction move (Dock Window_To_Space_Transaction). Returns
-// "" when the commit returned; the gate applies staged placement inside it.
 Ws_Space_Send :: #type proc(user: rawptr, target: u64, wid: u32, source: u64) -> string
 
 Ws_Space_Move :: struct {
-	moved:  bool, // the transaction move ran; caller must not move again
-	placed: bool, // landing applied inside the move's commit
+	moved:  bool,
+	placed: bool,
 }
 
-// Stage the landing, move through the gated transaction, then read the
-// placement. Never leaves a hold armed: an unclaimed stage is released.
-// Unhandled (moved=false) means the caller performs today's move.
 ws_space_move :: proc(
 	a: ^Ws_Adapter,
 	wid: u32,
@@ -289,14 +243,12 @@ ws_space_move :: proc(
 		result.placed = true
 		return
 	}
-	// Not claimed inside the commit (or a different generation): cancel so
-	// the hold cannot catch an unrelated later Space op for this window.
 	ws_release(a, generation)
 	return
 }
 
 Ws_Placement :: struct {
-	status:     i32, // 0 applied, 6 pending, 8 idle/timed out
+	status:     i32,
 	generation: u32,
 	x, y:       i32,
 }
@@ -317,9 +269,6 @@ Ws_Layout_Move :: struct {
 	x, y: i32,
 }
 
-// Stage a frame-atomic, position-only layout and arm it on `marker`'s next
-// ordering. Any rejected step leaves the plan unsealed (never armed) and the
-// caller applies the moves itself.
 ws_layout_stage :: proc(
 	a: ^Ws_Adapter,
 	moves: []Ws_Layout_Move,
@@ -375,7 +324,7 @@ ws_layout_stage :: proc(
 }
 
 Ws_Layout_Result :: struct {
-	status:     i32, // 0 applied, 6 pending, 8 idle/cancelled, other = partial failure
+	status:     i32,
 	generation: u32,
 	applied:    u32,
 	elapsed_us: u32,
@@ -389,14 +338,11 @@ ws_layout_status :: proc(a: ^Ws_Adapter) -> (result: Ws_Layout_Result, handled: 
 	return {reply.status, u32(reply.data0), u32(reply.data1), u32(reply.data1 >> 32)}, true
 }
 
-// Release a hold by generation (0 = unconditional). Used to cancel a staged
-// placement/layout the caller no longer wants.
 ws_release :: proc(a: ^Ws_Adapter, generation: u32) -> bool {
 	reply, ok := ws_adapter_call(a, .Release, u64(generation), 0)
 	return ok && reply.status == WS_STATUS_OK
 }
 
-// Arm a once-only ordering receipt for `wid` (C2). 0 cancels.
 ws_watch :: proc(a: ^Ws_Adapter, wid: u32) -> (generation: u32, handled: bool) {
 	reply, ok := ws_adapter_call(a, .Watch, u64(wid), 0)
 	if !ok || reply.status != WS_STATUS_OK {
@@ -427,8 +373,6 @@ ws_receipt_kind :: proc(status: i32) -> Ws_Receipt {
 	return .Unknown
 }
 
-// Consume a fired receipt bound to `generation`. Unhandled means the caller
-// must fall back to its own readback (today's AX polling).
 ws_receipt :: proc(a: ^Ws_Adapter, generation: u32) -> (receipt: Ws_Receipt, handled: bool) {
 	reply, ok := ws_adapter_call(a, .WatchStatus, u64(generation), 0)
 	if !ok {
@@ -436,10 +380,6 @@ ws_receipt :: proc(a: ^Ws_Adapter, generation: u32) -> (receipt: Ws_Receipt, han
 	}
 	return ws_receipt_kind(reply.status), true
 }
-
-// ------------------------------------------------------------------------
-// Mach transport
-// ------------------------------------------------------------------------
 
 Ws_Mach_Buffer :: struct #align (16) {
 	bytes: [gate.GATE_RECEIVE_BUFFER_SIZE]u8,
@@ -476,10 +416,7 @@ ws_mach_exchange :: proc(
 	if !gate.gate_store_u32(msg.bytes[:], 12, reply_port) {
 		return
 	}
-	// A full request queue can also stall the daemon before the receive starts.
 	options := u32(gate.MACH_MSG_SEND | gate.MACH_SEND_TIMEOUT | gate.MACH_MSG_RECEIVE | gate.MACH_RCV_TIMEOUT)
-	// A hold serializes all transaction dispatch, so production holds are
-	// frame-scale; 250 ms bounds a stuck gate.
 	if gate.gate_mach_msg(&msg.bytes[0], options, u32(n), len(msg.bytes), reply_port, 250, 0) !=
 	   0 {
 		return
@@ -487,7 +424,6 @@ ws_mach_exchange :: proc(
 	return gate.gate_unpack_reply(msg.bytes[:])
 }
 
-// Takes ownership of `service` (a send right to the gate) and claims it.
 ws_adapter_connect :: proc(a: ^Ws_Adapter, task, service: u32) {
 	a.mach.task = task
 	a.mach.service = service
@@ -497,12 +433,6 @@ ws_adapter_connect :: proc(a: ^Ws_Adapter, task, service: u32) {
 	ws_adapter_capabilities(a)
 }
 
-// Ask a serving gate what it supports. A payload that predates the command
-// answers status 1; that, or any failure, keeps the legacy protocol. It does
-// not mark the adapter Lost or record a status: legacy is a normal state.
-// A trailer whose SkyLight UUID or gated-op set is not this build turns the
-// gate features off. Dock capabilities stay on the Dock handshake; a caller
-// that needs both (a transactional Space move) checks that handshake itself.
 ws_adapter_capabilities :: proc(a: ^Ws_Adapter) {
 	a.features, a.layout_limit = 0, 0
 	a.identity_ok = false
@@ -514,8 +444,6 @@ ws_adapter_capabilities :: proc(a: ^Ws_Adapter) {
 	if !ok || reply.status != WS_STATUS_OK {
 		return
 	}
-	// The payload reports the SkyLight UUID it validated in the loaded image;
-	// it must name a build this release supports.
 	_, known := gate.target_by_uuid(reply.uuid)
 	if reply.rejected ||
 	   (reply.identity && (!known || !gate.gated_ops_match(reply.ops[:reply.op_count]))) {
@@ -531,7 +459,6 @@ ws_adapter_capabilities :: proc(a: ^Ws_Adapter) {
 	a.layout_limit = int(min(reply.data1, u64(gate.LAYOUT_LIMIT)))
 }
 
-// Items one staged layout may hold with this payload.
 ws_layout_limit :: proc(a: ^Ws_Adapter) -> int {
 	return a.layout_limit > 0 ? a.layout_limit : gate.GATE_LEGACY_LAYOUT_LIMIT
 }
@@ -584,12 +511,6 @@ ws_adapter_describe :: proc(a: ^Ws_Adapter) -> string {
 	return ""
 }
 
-// ------------------------------------------------------------------------
-// Engine hooks (C1 layout batch, C2 focus receipt)
-// ------------------------------------------------------------------------
-
-// Created like motion.odin surface_create, minus the drawing context: a raw
-// SkyLight window at alpha 0. Proven as a C1 trigger (c1c2-foreign-20261105).
 ws_marker :: proc(a: ^Ws_Adapter, connection: i32) -> u32 {
 	if a.marker.window != 0 {
 		return a.marker.window
@@ -629,9 +550,6 @@ ws_marker :: proc(a: ^Ws_Adapter, connection: i32) -> u32 {
 	return id
 }
 
-// Layout_Batch for the daemon (user = ^State). Stage, order the marker in
-// (SLSOrderWindow returns after WindowServer ran the claim), read the result.
-// An unclaimed plan is released so it cannot fire on a later order-in.
 ws_layout_batch :: proc(user: rawptr, moves: []Layout_Move) -> bool {
 	state := (^State)(user)
 	a := &state.ws
@@ -665,8 +583,6 @@ ws_layout_batch :: proc(user: rawptr, moves: []Layout_Move) -> bool {
 	return applied
 }
 
-// The Dock send does not close over the request: Odin nested procs do not
-// capture locals. Clip sync calls this only when the rect changes.
 @(thread_local)
 present_req: dock.Present_Request
 
@@ -719,10 +635,6 @@ ws_layout_run :: proc(
 
 Ws_Order_Item :: gate.Order_Item
 
-// Order windows of any app inside WindowServer: stage the plan, order the
-// marker in so the server's ordering thread runs it, read the result.
-// status is what the server's ordering returned; handled is false when the
-// plan was refused or never ran, and nothing was ordered.
 ws_order_run :: proc(
 	a: ^Ws_Adapter,
 	items: []Ws_Order_Item,
@@ -752,12 +664,10 @@ ws_order_run :: proc(
 	if ok && reply.data0 == generation && reply.status != WS_STATUS_BUSY && reply.data1 == u64(len(items)) {
 		return reply.status, true
 	}
-	// Not run: withdraw it so a later order-in of the marker cannot fire it.
 	if ok {ws_adapter_call(a, .OrderAdd, 0, 0)}
 	return reply.status, false
 }
 
-// Daemon side of `debug ws order`.
 ws_order_debug :: proc(user: rawptr, window: u32, operation: i32, relative: u32) -> string {
 	state := (^State)(user)
 	a := &state.ws
@@ -767,8 +677,6 @@ ws_order_debug :: proc(user: rawptr, window: u32, operation: i32, relative: u32)
 	return fmt.tprintf("order window=%d operation=%d relative=%d handled=%v status=%d", window, operation, relative, handled, status)
 }
 
-// Daemon side of `debug ws move`: place any window, held by the manager or
-// not, through the server.
 ws_move_debug :: proc(user: rawptr, window: u32, x, y: i32) -> string {
 	state := (^State)(user)
 	a := &state.ws
@@ -778,8 +686,6 @@ ws_move_debug :: proc(user: rawptr, window: u32, x, y: i32) -> string {
 	return fmt.tprintf("move window=%d x=%d y=%d applied=%v", window, x, y, applied)
 }
 
-// C2: after a raise whose native status was an error, wait briefly for the
-// ordering receipt bound to `generation`. Fired → the window was ordered in.
 ws_receipt_wait :: proc(a: ^Ws_Adapter, generation: u32, timeout: time.Duration) -> bool {
 	deadline := time.time_add(time.now(), timeout)
 	for {
@@ -801,7 +707,6 @@ ws_focus_pending :: proc(a: ^Ws_Adapter, generation, window: u32, now: time.Time
 	a.focus = {generation, window, now}
 }
 
-// Drop an unresolved focus receipt; returns its window (0 when none).
 ws_focus_cancel :: proc(a: ^Ws_Adapter) -> (window: u32) {
 	if a.focus.generation == 0 {
 		return 0
@@ -812,8 +717,6 @@ ws_focus_cancel :: proc(a: ^Ws_Adapter) -> (window: u32) {
 	return
 }
 
-// Non-blocking: resolved once the receipt fired, the gate stopped answering
-// Pending, or the window elapsed. Unresolved receipts stay armed.
 ws_focus_tick :: proc(
 	a: ^Ws_Adapter,
 	now: time.Time,
@@ -840,7 +743,6 @@ ws_focus_tick :: proc(
 	return f.window, receipt, waited, true
 }
 
-// D2: ask the payload to write its event-ring snapshot (WS_RING_PATH).
 ws_dump :: proc(a: ^Ws_Adapter) -> (calls: u64, ok: bool) {
 	reply, sent := ws_adapter_call(a, .Dump, 0, 0)
 	if !sent || reply.status != WS_STATUS_OK {
@@ -849,8 +751,6 @@ ws_dump :: proc(a: ^Ws_Adapter) -> (calls: u64, ok: bool) {
 	return reply.data0, true
 }
 
-// Daemon side of `debug ws status|dump`: the daemon may own the gate, so
-// diagnostics go through it instead of a second claimant.
 ws_debug :: proc(user: rawptr, dump: bool) -> string {
 	state := (^State)(user)
 	text := ws_adapter_describe(&state.ws)
@@ -868,13 +768,11 @@ Ws_Window :: struct {
 	x, y, w, h: i32,
 	flags:      u32,
 	parent:     u32,
-	owner:      u32, // pid of the owning app; 0 when the payload does not report it
-	level:      i32, // 0 for an ordinary app window
-	attached:   u32, // the server's parent window: a sheet or panel moves with it
+	owner:      u32,
+	level:      i32,
+	attached:   u32,
 }
 
-// One window of the payload's table. ok is false past the last window, on a
-// transport failure, and when the table changed between the two calls.
 ws_window_at :: proc(a: ^Ws_Adapter, index: int) -> (window: Ws_Window, ok: bool) {
 	place, place_ok := ws_adapter_call(a, .Windows, u64(index), 1)
 	if !place_ok || place.status != WS_STATUS_OK {return}
@@ -883,7 +781,6 @@ ws_window_at :: proc(a: ^Ws_Adapter, index: int) -> (window: Ws_Window, ok: bool
 	window.id, window.flags = u32(place.data0), u32(place.data0 >> 32)
 	window.x, window.y = gate.placement_unpack(place.data1)
 	window.w, window.h = gate.placement_unpack(size.data1)
-	// A payload from before part 3 answers status 1: no parent is reported.
 	if parent, parent_ok := ws_adapter_call(a, .Windows, u64(index), 3);
 	   parent_ok && parent.status == WS_STATUS_OK && parent.data0 == place.data0 {
 		window.parent = u32(parent.data1)
@@ -903,10 +800,6 @@ ws_window_at :: proc(a: ^Ws_Adapter, index: int) -> (window: Ws_Window, ok: bool
 	return window, true
 }
 
-// Bring the whole table in line with WindowServer before reading it: ask for
-// a full pass and order the marker, whose order-in runs the pass on the
-// server's thread. False when the pass did not run; the table is then as
-// fresh as the last op that touched each window.
 ws_windows_sync :: proc(a: ^Ws_Adapter, marker: u32, connection: i32, order: Ws_Order = SLSOrderWindow) -> bool {
 	if a.state != .Serving || a.features & gate.GATE_FEATURE_WINDOWS == 0 || marker == 0 {return false}
 	before, ok := ws_adapter_call(a, .Windows, 0, 6)
@@ -917,8 +810,6 @@ ws_windows_sync :: proc(a: ^Ws_Adapter, marker: u32, connection: i32, order: Ws_
 	return after_ok && after.status == WS_STATUS_OK && u32(after.data1) != u32(before.data1)
 }
 
-// Daemon side of `debug ws windows`: the table the payload reads from every
-// app's transactions, one window per line.
 ws_windows :: proc(user: rawptr) -> string {
 	state := (^State)(user)
 	a := &state.ws
@@ -949,18 +840,15 @@ ws_windows :: proc(user: rawptr) -> string {
 }
 
 Ws_Coverage :: enum {
-	Skipped, // not an app window on screen, or one of the daemon's own
-	Attached, // a sheet or panel: the server moves it with its parent window
-	Agrees, // the manager knows it and holds the server's frame
-	Differs, // the manager knows it with another frame
-	Unknown, // on screen and the manager has no record of it
+	Skipped,
+	Attached,
+	Agrees,
+	Differs,
+	Unknown,
 }
 
 WS_COVERAGE_MIN_SIZE :: 64
 
-// Where one table window stands against the manager's record of it. A window
-// counts when the server has it visible and in the stack at the ordinary level, not
-// miniaturized and at least WS_COVERAGE_MIN_SIZE on each side. known is false when the manager has no record.
 ws_coverage :: proc(window: Ws_Window, self: u32, known: bool, frame: Rect) -> Ws_Coverage {
 	shown := gate.GATE_WINDOW_PLACED | gate.GATE_WINDOW_SHAPED | gate.GATE_WINDOW_VISIBLE | gate.GATE_WINDOW_ORDERED_IN
 	if window.flags & shown != shown || window.flags & gate.GATE_WINDOW_MINIATURIZED != 0 || window.level != 0 {return .Skipped}
@@ -975,9 +863,6 @@ ws_coverage :: proc(window: Ws_Window, self: u32, known: bool, frame: Rect) -> W
 	return same ? .Agrees : .Differs
 }
 
-// Daemon side of `debug ws coverage`: every app window WindowServer shows,
-// against what the manager holds. The windows the manager does not control
-// are the ones listed as unknown.
 ws_coverage_report :: proc(user: rawptr) -> string {
 	state := (^State)(user)
 	a := &state.ws
@@ -1011,24 +896,18 @@ WS_WATCH_POLL :: 250 * time.Millisecond
 WS_WATCH_FOLLOW :: 300 * time.Millisecond
 WS_WATCH_START :: 10 * time.Second
 WS_WATCH_LIMIT :: 16
-// Looks in a row before a window is taken in. An app Accessibility observes
-// can be slow to list a new window, so its windows wait longer.
 WS_WATCH_LOOKS :: 2
 WS_WATCH_LOOKS_OBSERVED :: 6
 
-// Windows on screen that the manager has no record of, looked for while the
-// daemon runs.
 Ws_Watch :: struct {
 	next:       time.Time,
 	poll:       time.Time,
-	changes:    u32, // the payload's count at the last poll
+	changes:    u32,
 	seen:       [WS_WATCH_LIMIT]u32,
 	looks:      [WS_WATCH_LIMIT]u8,
 	seen_count: int,
 }
 
-// Take this look's ids; observed[i] says Accessibility observes the app of
-// current[i]. out gets the ids that have now been seen often enough.
 ws_watch_confirm :: proc(w: ^Ws_Watch, current: []u32, observed: []bool, out: []u32) -> (count: int) {
 	seen: [WS_WATCH_LIMIT]u32
 	looks: [WS_WATCH_LIMIT]u8
@@ -1048,9 +927,6 @@ ws_watch_confirm :: proc(w: ^Ws_Watch, current: []u32, observed: []bool, out: []
 	return
 }
 
-// The on-screen app windows of the server's table that the manager has no
-// record of. The payload names the on-screen app windows one by one, so the
-// calls grow with those and not with the whole table.
 ws_unheld :: proc(state: ^State, out: []Ws_Window) -> (count: int, ok: bool) {
 	a := &state.ws
 	if a.state != .Serving || a.features & gate.GATE_FEATURE_WINDOWS == 0 {return}
@@ -1072,18 +948,12 @@ ws_unheld :: proc(state: ^State, out: []Ws_Window) -> (count: int, ok: bool) {
 		if brief.status != WS_STATUS_OK || brief.data0 != candidate.data0 {continue}
 		id, flags := u32(brief.data0), u32(brief.data0 >> 32)
 		if held := state.manager.windows[id]; held != nil {
-			// Its app moves it with no notice to the daemon: take the server's frame.
 			if held.server_held && flags & (gate.GATE_WINDOW_PLACED | gate.GATE_WINDOW_SHAPED) != 0 {
 				if size, size_ok := ws_adapter_call(a, .Windows, u64(index), 2);
 				   size_ok && size.status == WS_STATUS_OK && size.data0 == brief.data0 {
 					x, y := gate.placement_unpack(brief.data1)
 					w, h := gate.placement_unpack(size.data1)
 					frame := Rect{f64(x), f64(y), f64(w), f64(h)}
-					// When a tiled layout owns this window, its position comes from
-					// the layout, not the app: keep the laid-out x/y and take only
-					// the size, which the daemon cannot change through WindowServer.
-					// A floating window (or one in a float space) is owned by its
-					// app, so take the whole frame as before.
 					tiled := false
 					if s := space_by_id(&state.manager, held.space);
 					   s != nil && s.view.layout != .Float {
@@ -1112,13 +982,9 @@ ws_unheld :: proc(state: ^State, out: []Ws_Window) -> (count: int, ok: bool) {
 	return count, true
 }
 
-// Take a window Accessibility does not list into the manager. It cannot be
-// resized from outside its app, so it floats; the manager places and orders
-// it through the server like any other window it holds.
 ws_adopt :: proc(state: ^State, window: Ws_Window) {
 	m := &state.manager
 	if m.windows[window.id] != nil || state.read_only {return}
-	// A validation daemon manages its fixture only, whichever path finds a window.
 	if state.validation_pid != 0 && i32(window.owner) != state.validation_pid {return}
 	name := running_application_name(i32(window.owner))
 	if name == "" {name = fmt.tprintf("pid %d", window.owner)}
@@ -1155,13 +1021,10 @@ ws_adopt :: proc(state: ^State, window: Ws_Window) {
 }
 
 ws_watch_tick :: proc(w: ^Ws_Watch, state: ^State, now: time.Time) {
-	// The first refresh has to list what Accessibility can before a look means anything.
 	if w.next == {} {
 		w.next = time.time_add(now, WS_WATCH_START)
 		return
 	}
-	// One cheap call says whether a window came on or went off screen; a
-	// look then follows at once instead of at the next interval.
 	if a := &state.ws;
 	   a.state == .Serving && a.features & gate.GATE_FEATURE_WINDOWS != 0 && time.diff(now, w.poll) <= 0 {
 		w.poll = time.time_add(now, WS_WATCH_POLL)
@@ -1173,7 +1036,6 @@ ws_watch_tick :: proc(w: ^Ws_Watch, state: ^State, now: time.Time) {
 	}
 	if time.diff(now, w.next) > 0 {return}
 	w.next = time.time_add(now, WS_WATCH_INTERVAL)
-	// A look orders the marker window; leave the server alone mid-motion.
 	if state.manager.suspended || state.manager.gesture_active || motion_active(state) {return}
 	windows: [WS_WATCH_LIMIT]Ws_Window
 	count, ok := ws_unheld(state, windows[:])
@@ -1182,11 +1044,8 @@ ws_watch_tick :: proc(w: ^Ws_Watch, state: ^State, now: time.Time) {
 	observed: [WS_WATCH_LIMIT]bool
 	for window, index in windows[:count] {
 		ids[index] = window.id
-		// A newly launched app is not observed yet, and its window is on
-		// screen before Accessibility lists it.
 		_, observed[index] = state.applications[i32(window.owner)]
 		observed[index] ||= running_application_listed(i32(window.owner))
-		// Accessibility will never list this one: do not wait an interval to be sure.
 		if !observed[index] {w.next = time.time_add(now, WS_WATCH_FOLLOW)}
 	}
 	for id in confirmed[:ws_watch_confirm(w, ids[:count], observed[:count], confirmed[:])] {
@@ -1196,28 +1055,17 @@ ws_watch_tick :: proc(w: ^Ws_Watch, state: ^State, now: time.Time) {
 	}
 }
 
-// Daemon side of the WindowServer gate. `config windowserver_gate on`
-// (normally from shojirc) only records the request; the main loop then runs
-// `sudo -n shoji --ws-attach` in the background and receives the gate's send
-// right on the session rendezvous, so the config run is never blocked.
-//
-// Lifetime: the rendezvous receive right is registered on the first attempt
-// and kept until shutdown. A lost connection gets a fresh send right and
-// HELLO through the same helper. The interrupted operation is never replayed.
-
-
 WS_ATTACH_ATTEMPTS :: 5
 WS_ATTACH_RETRY_FIRST :: 2 * time.Second
 WS_ATTACH_RETRY_MAX :: 30 * time.Second
-// Covers injection (≤5 s), delivery (≤3 s) and sudo itself.
 WS_ATTACH_CHILD_LIMIT :: 15 * time.Second
 
 Ws_Attach_State :: enum {
 	Off,
-	Waiting, // requested; next attempt pending
-	Attaching, // child running
+	Waiting,
+	Attaching,
 	Serving,
-	Failed, // attempts exhausted or refused; `config windowserver_gate on` retries
+	Failed,
 }
 
 Ws_Attach_Runtime :: struct {
@@ -1235,7 +1083,7 @@ Ws_Attach_Runtime :: struct {
 	retry_delay:  time.Duration,
 	next_attempt: time.Time,
 	cause:        health.Bounded_Text(health.HEALTH_TEXT_BYTES),
-	failed_event: bool, // Failed transition not yet notified.
+	failed_event: bool,
 }
 
 Ws_Attach_Outcome :: enum {
@@ -1318,8 +1166,6 @@ ws_attach_tick :: proc(r: ^Ws_Attach_Runtime, now: time.Time) {
 		ws_attach_disconnect(r)
 		ws_attach_failed_attempt(r, cause, false, now)
 	}
-	// Delivery can precede the helper's exit. Never overwrite an unreaped
-	// child on loss or a quick off/on, and keep its timeout active.
 	if r.child != 0 {
 		if r.state == .Attaching {ws_attach_receive(r)}
 		if !r.killed && time.diff(r.child_start, now) > WS_ATTACH_CHILD_LIMIT {
@@ -1331,7 +1177,6 @@ ws_attach_tick :: proc(r: ^Ws_Attach_Runtime, now: time.Time) {
 	if r.state != .Waiting || time.diff(now, r.next_attempt) > 0 {
 		return
 	}
-	// Count failures before spawn too, including rendezvous registration.
 	r.attempts += 1
 	if err := ws_attach_spawn(r, now); err != "" {
 		ws_attach_failed_attempt(r, err, false, now)
@@ -1366,7 +1211,6 @@ ws_attach_spawn :: proc(r: ^Ws_Attach_Runtime, now: time.Time) -> string {
 	return ""
 }
 
-// The receive right lives as long as the daemon, so the name is registered once.
 ws_attach_register :: proc(r: ^Ws_Attach_Runtime) -> string {
 	bootstrap, ok := gate.gate_process_bootstrap_port()
 	if !ok {
@@ -1386,7 +1230,6 @@ ws_attach_register :: proc(r: ^Ws_Attach_Runtime) -> string {
 	return ""
 }
 
-// Non-blocking: takes a delivered gate right if one is queued.
 ws_attach_receive :: proc(r: ^Ws_Attach_Runtime) -> bool {
 	if r.rendezvous == 0 {
 		return false
@@ -1424,7 +1267,6 @@ ws_attach_serving :: proc(r: ^Ws_Attach_Runtime) {
 	health.bounded_set(&r.cause, "")
 }
 
-// Pure retry policy, unit-tested.
 ws_attach_exit_outcome :: proc(
 	exit: health.Child_Exit,
 	connected: bool,
@@ -1442,7 +1284,6 @@ ws_attach_exit_outcome :: proc(
 	return .Retry
 }
 
-// Routes a reaped child; false when `pid` is not the attach child.
 ws_attach_child_finished :: proc(r: ^Ws_Attach_Runtime, pid, status: i32, now: time.Time) -> bool {
 	if r.child == 0 || pid != r.child {
 		return false
@@ -1461,7 +1302,6 @@ ws_attach_child_finished :: proc(r: ^Ws_Attach_Runtime, pid, status: i32, now: t
 	}
 	cause := health.output_tail_last_line(&r.output)
 	if exit.kind == .Exited && exit.code == 0 {
-		// A successful delivery doesn't imply a successful HELLO.
 		cause = "gate helper exited without a usable connection"
 		if r.ws.state == .Refused || r.ws.state == .Absent {
 			cause = ws_adapter_describe(r.ws)
@@ -1481,7 +1321,6 @@ ws_attach_failed_attempt :: proc(
 	now: time.Time,
 ) {
 	health.bounded_set(&r.cause, cause)
-	// The child already prefixes its own message; spawn errors are bare.
 	fmt.eprintf("shoji: gate: %s\n", cause)
 	if give_up || r.attempts >= WS_ATTACH_ATTEMPTS {
 		r.state = .Failed
@@ -1500,17 +1339,7 @@ ws_attach_close_output :: proc(r: ^Ws_Attach_Runtime) {
 	r.output_fd, r.output_open = -1, false
 }
 
-// D2: user-facing WindowServer diagnostics. `shoji --ws-report [DIR]` prints
-// an install report and, when the gate can be reached, exports the
-// observer's event ring (raw + decoded JSON) for bug reports. Read-only
-// except for the gate's own Dump, which only writes the ring snapshot.
-
-
 WS_RING_PATH :: gate.OBSERVER_RESPONSE_PATH
-
-// ------------------------------------------------------------------------
-// Event ring (observer V3 snapshot; mirrors lifecycle/report.py)
-// ------------------------------------------------------------------------
 
 WS_RING_EVENTS :: 256
 WS_RING_HEADER :: 56
@@ -1545,7 +1374,6 @@ le :: proc(data: []u8, offset: int, $T: typeid) -> T {
 	return value
 }
 
-// Refuses anything but a complete, untorn, internally consistent snapshot.
 ws_ring_decode :: proc(
 	data: []u8,
 	allocator := context.temp_allocator,
@@ -1594,7 +1422,6 @@ ws_ring_decode :: proc(
 		}
 		append(&events, event)
 	}
-	// Ring slots are reused modulo 256: order by sequence.
 	for i in 1 ..< len(events) {
 		for j := i; j > 0 && events[j - 1].sequence > events[j].sequence; j -= 1 {
 			events[j - 1], events[j] = events[j], events[j - 1]
@@ -1602,10 +1429,6 @@ ws_ring_decode :: proc(
 	}
 	return {1, version, calls, len(events), events[:]}, ""
 }
-
-// ------------------------------------------------------------------------
-// Runtime allowlist evaluation (same predicate as the payload)
-// ------------------------------------------------------------------------
 
 Ws_Clients_Report :: struct {
 	present, trusted, listed: bool,
@@ -1639,12 +1462,6 @@ ws_clients_evaluate :: proc(
 	return r
 }
 
-// ------------------------------------------------------------------------
-// CLI
-// ------------------------------------------------------------------------
-
-
-// Ask a running daemon (which may own the gate) before claiming directly.
 @(private = "file")
 daemon_request :: proc(args: []string) -> (text: string, reached: bool) {
 	data, ok := ipc.encode_message(args)
@@ -1674,7 +1491,7 @@ daemon_request :: proc(args: []string) -> (text: string, reached: bool) {
 	text = strings.to_string(b)
 	if len(text) > 0 && text[0] == 7 {
 		text = text[1:]
-	} // failure marker
+	}
 	return strings.trim_space(text), true
 }
 
@@ -1702,8 +1519,6 @@ ws_report_cli :: proc(args: []string) -> int {
 	} else {
 		fmt.println("payload: not installed")
 	}
-	// A missing record cannot distinguish an absent payload from a failed
-	// install. Only the privileged helper can check the loaded images.
 	_, resident := attach.ws_attach_read_status(attach.ws_attach_find_windowserver())
 	if resident {
 		fmt.printf("payload resident: true (status file %s)\n", WS_TGATE_STATUS_PATH)
@@ -1747,8 +1562,6 @@ ws_report_cli :: proc(args: []string) -> int {
 		fmt.printf("daemon: %s\n", text)
 		dumped = strings.contains(text, "ring=")
 	} else {
-		// Only the daemon holds the gate (through --ws-attach); the report never
-		// claims it, so it cannot disturb a later attach.
 		fmt.println("gate: not contacted (no running daemon)")
 	}
 
@@ -1760,7 +1573,6 @@ ws_report_cli :: proc(args: []string) -> int {
 		return 1
 	}
 	raw, st, ok := attach.read_limited(WS_RING_PATH, WS_RING_SIZE)
-	// The Dump above rewrote the snapshot; an older file is a previous run's.
 	written_ns := i64(st.st_mtim.tv_sec) * 1_000_000_000 + i64(st.st_mtim.tv_nsec)
 	if !ok || written_ns < time.to_unix_nanoseconds(started) - 1_000_000_000 {
 		fmt.println("event ring: snapshot missing or stale")
@@ -1790,9 +1602,6 @@ ws_report_cli :: proc(args: []string) -> int {
 	)
 	return 0
 }
-
-// Scripting-addition protocol client
-// ------------------------------------------------------------------------
 
 addition_connect :: proc() -> i32 {
 	return connect_socket(fmt.tprintf("/tmp/shoji-sa_%d.socket", getuid()))
@@ -1892,9 +1701,6 @@ addition_check :: proc() -> (dock.Capabilities, string) {
 	return addition_exchange(&packet, true)
 }
 
-// Gated Space move (C4): Window_To_Space_Transaction commits synchronously
-// through the transaction table so the WindowServer gate can apply a staged
-// landing. Matches Ws_Space_Send; refuses payloads without the capability.
 addition_space_transaction :: proc(_: rawptr, target: u64, wid: u32, source: u64) -> string {
 	caps, err := addition_check()
 	if err != "" {
@@ -1911,7 +1717,6 @@ addition_space_transaction :: proc(_: rawptr, target: u64, wid: u32, source: u64
 	return err
 }
 
-// One Dock transaction for the subset of presentation fields in `req`.
 addition_present :: proc(req: dock.Present_Request) -> string {
 	caps, err := addition_check()
 	if err != "" {
@@ -2017,9 +1822,6 @@ addition_action :: proc(action: Action) -> string {
 	return err
 }
 
-// Scripting-addition reload
-// ------------------------------------------------------------------------
-
 Addition_Reload_Phase :: enum {
 	Check,
 	Load,
@@ -2031,7 +1833,7 @@ Addition_Reload_Spawn :: proc(
 ) -> (
 	pid: i32,
 	output_fd: i32,
-	err: string, // Nonblocking read end of the child's stderr, or -1.
+	err: string,
 )
 Addition_Reload :: struct {
 	binary, payload:         string,
@@ -2042,21 +1844,17 @@ Addition_Reload :: struct {
 	retry_delay:             time.Duration,
 	spawn:                   Addition_Reload_Spawn,
 	user:                    rawptr,
-	// The child's stderr is captured so failures report their real cause.
 	output_fd:               i32,
-	output_open:             bool, // output_fd is owned only while this is set.
+	output_open:             bool,
 	output:                  health.Output_Tail,
 	spawned_at:              time.Time,
 	payload_health:          health.Payload_Health,
-	// Set by a state change; consumed once by the notification owner.
 	transition:              health.Health_Transition,
-	crash_directory:         string, // Overrides the user's crash reports for tests.
+	crash_directory:         string,
 }
 
 ADDITION_PAYLOAD_NAME :: "shoji-sa.dylib"
 
-// The Dock payload ships beside the executable: Contents/Resources in the app
-// bundle, or the same directory in a development build (bin/).
 addition_payload_path :: proc() -> (path: string, err: string) {
 	binary, binary_err := os.get_executable_path(context.temp_allocator)
 	if binary_err != nil {
@@ -2093,8 +1891,6 @@ addition_reload_init :: proc(r: ^Addition_Reload, payload: string) -> string {
 	return ""
 }
 addition_reload_destroy :: proc(r: ^Addition_Reload) {
-	// The standalone loader owns its remote operation and completion cleanup.
-	// Do not interrupt an in-flight injection when the daemon shuts down.
 	addition_reload_close_output(r)
 	delete(r.payload); delete(r.binary)
 	r^ = {}
@@ -2107,14 +1903,11 @@ addition_reload_close_output :: proc(r: ^Addition_Reload) {
 	r.output_fd = -1
 }
 
-// The other file-action bindings are declared with the process helpers.
 @(default_calling_convention = "c")
 foreign _ {
 	posix_spawn_file_actions_addclose :: proc(actions: ^rawptr, fd: i32) -> posix.Errno ---
 }
 
-// Starts argv with stderr redirected to a new pipe. The read end is
-// nonblocking and close-on-exec; the caller owns it.
 spawn_with_stderr_pipe :: proc(argv: []cstring) -> (pid: i32, output_fd: i32, err: string) {
 	assert(len(argv) > 0 && argv[len(argv) - 1] == nil)
 	fds: [2]posix.FD
@@ -2153,8 +1946,6 @@ addition_reload_spawn :: proc(
 ) {
 	binary_c := strings.clone_to_cstring(binary, context.temp_allocator)
 	if phase == .Load {
-		// The root side resolves the payload itself, so the sudoers rule can
-		// pin `shoji --load-sa` exactly.
 		args := [5]cstring{"/usr/bin/sudo", "-n", binary_c, "--load-sa", nil}
 		return spawn_with_stderr_pipe(args[:])
 	}
@@ -2216,8 +2007,6 @@ addition_reload_record_failure :: proc(
 	}
 }
 
-// Collects the finished child's output, forwards it to the log, and returns
-// the evidence-based cause plus any crash report written since the spawn.
 addition_reload_collect :: proc(
 	r: ^Addition_Reload,
 	exit: health.Child_Exit,
@@ -2268,7 +2057,6 @@ addition_reload_finished :: proc(
 	} else {
 		addition_reload_close_output(r)
 	}
-	// A subprocess completing for an old Dock cannot establish current health.
 	if r.child_dock != r.dock {
 		return true
 	}
@@ -2295,7 +2083,6 @@ addition_reload_check_finished :: proc(
 		}
 		fmt.eprintln("shoji: Dock payload is ready")
 	} else if !r.loaded {
-		// Expected before the first load: the payload is not resident yet.
 		r.phase = .Load
 		r.next_attempt = now
 	} else {
@@ -2326,8 +2113,6 @@ addition_reload_load_finished :: proc(
 	addition_reload_backoff(r, now)
 }
 
-// One capability per line, absent ones included, so a missing bit is as
-// visible as a present one.
 addition_print_capabilities :: proc(caps: dock.Capabilities) {
 	style := service.Status_Style {
 		color = service.stdout_color(),
@@ -2346,11 +2131,6 @@ addition_print_capabilities :: proc(caps: dock.Capabilities) {
 	}
 }
 
-// Accepted-size feedback
-// ------------------------------------------------------------------------
-
-// A settled observation applies to one intent/context, not a learned universal
-// minimum or maximum. Explicit retries and changed layout contexts invalidate it.
 Size_Intent :: struct {
 	w, h:                            f64,
 	width_revision, height_revision: u64,
@@ -2385,8 +2165,6 @@ size_feedback_invalidate :: proc(w: ^Window) {
 	height_changed :=
 		context_changed || f.intent.h != i.h || f.intent.height_revision != i.height_revision
 	if width_changed || height_changed {
-		// Application constraints may couple width and height (for example an
-		// aspect ratio), so changing either intent invalidates both adjustments.
 		f.width_valid, f.height_valid = false, false
 		f.pending = false; f.generation += 1; f.observations = 0
 	}
@@ -2462,8 +2240,6 @@ size_feedback_observe :: proc(w: ^Window, generation: u64, observed: Rect, now: 
 	}
 	return changed
 }
-// A late client response that matches the original intent supersedes a
-// provisional adjustment. This never fabricates a minimum from a failed read.
 size_feedback_late_result :: proc(w: ^Window, observed: Rect) -> bool {
 	f := &w.size_feedback
 	if f.pending {
@@ -2544,9 +2320,6 @@ size_feedback_frame :: proc(w: ^Window, frame: Rect) -> Rect {
 }
 
 
-// Accepted-size feedback
-// ------------------------------------------------------------------------
-
 frame_size_feedback_tick :: proc(state: ^State, now: time.Time) {
 	seconds := time.duration_seconds(time.diff(time.Time{}, now))
 	m := &state.manager
@@ -2565,9 +2338,6 @@ frame_size_feedback_tick :: proc(state: ^State, now: time.Time) {
 			continue
 		}
 		s := space_by_id(m, w.space)
-		// A scroll strip settles only while it is shown. A BSP or stack tile
-		// on another Space is resized all the same, by a move there, and its
-		// app answers at once.
 		if s == nil ||
 		   (!s.visible && s.view.layout == .Scroll) ||
 		   s.view.layout == .Float ||
@@ -2595,8 +2365,6 @@ frame_size_feedback_tick :: proc(state: ^State, now: time.Time) {
 			f.checked_at = seconds; continue
 		}
 		if size_feedback_observe(w, generation, observed, seconds) {
-			// The app is already at its accepted size. Correct layout occupancy
-			// immediately instead of animating neighbors through that native frame.
 			w.frame = observed
 			if err := flush(m, s, true); err != "" {
 				fmt.eprintln("shoji: accepted size:", err)
@@ -2606,11 +2374,6 @@ frame_size_feedback_tick :: proc(state: ^State, now: time.Time) {
 	}
 }
 
-// Owned-window size validation
-// ------------------------------------------------------------------------
-
-// A separate controller process using Shoji's existing signed executable. It
-// creates no daemon/socket and rejects every window outside the named fixture.
 validate_window_sizes :: proc(pid: i32, swipe: bool = false) -> int {
 	if !AXIsProcessTrusted() {
 		fmt.eprintln("size validation requires Shoji's existing Accessibility access"); return 3

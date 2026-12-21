@@ -67,7 +67,6 @@ loader_failure_waits_for_acknowledgment_before_final_data_access :: proc(
 injector_reclaims_failed_load_data_after_worker_finishes :: proc(
 	t: ^testing.T,
 ) {
-	// Exercise the real remote-thread and dlerror handshake against this process only.
 	for _ in 0 ..< 8 {
 		err := inject.inject_task(
 			inject.mach_task_self(),

@@ -1,8 +1,5 @@
 package inject
 
-// Darwin's setters for a fresh (zero-flags) arm64e thread state use distinct
-// discriminators, not the zero discriminator used for ordinary function pointers.
-// Values verified against the SDK's ptrauth_string_discriminator("pc"/"sp").
 sign_thread_pc :: proc(p: u64) -> u64 { return sign_code(p, 29825) }
 sign_thread_sp :: proc(p: u64) -> u64 { return sign_data(p, 52205) }
 

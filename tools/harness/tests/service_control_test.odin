@@ -72,7 +72,6 @@ native_service_first_start_installs_and_preserves_configuration :: proc(t: ^test
 	testing.expect_value(t, service.uninstall(m), "")
 	testing.expect_value(t, service.service_start_configured(m, exe, "", true), "")
 	with_payload, _ := support.read(service.plist_path(m))
-	// The daemon resolves the payload beside its binary; no path is recorded.
 	testing.expect(t, strings.contains(with_payload, "<string>--sa</string></array>"))
 }
 

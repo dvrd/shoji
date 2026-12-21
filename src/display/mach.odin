@@ -1,8 +1,5 @@
 package display
 
-// Mach wrappers for the display server. Duplicated from the gate on purpose:
-// this package must not import the WindowServer hook.
-
 foreign import system "system:System"
 
 MACH_SEND :: u32(1)
@@ -68,7 +65,6 @@ foreign system {
 	mach_dlsym :: proc "c" (handle: rawptr, symbol: cstring) -> rawptr ---
 }
 
-// mach_port_status_t.
 Port_Status :: struct {
 	pset, seqno, mscount, qlimit, msgcount, sorights, srights, pdrequest, nsrequest, flags: u32,
 }
@@ -81,14 +77,12 @@ audit_pid :: proc "contextless" (token: ^Audit_Token) -> u32 {
 	return token.val[5]
 }
 
-// Audit trailer requested. Omit MACH_RCV_TIMEOUT when the server should block.
 receive_options :: proc "contextless" (timed: bool) -> u32 {
 	options := MACH_RECEIVE | MACH_RCV_GUARDED_DESC | (MACH_MSG_TRAILER_FORMAT_0 << 28) | (MACH_RCV_TRAILER_AUDIT << 24)
 	if timed {options |= MACH_RCV_TIMEOUT}
 	return options
 }
 
-// Kernel rounds msgh_size up to a Mach word, then appends the trailer.
 audit_token :: proc "contextless" (buf: []u8) -> (token: Audit_Token, ok: bool) {
 	size, size_ok := load_u32(buf, 4)
 	if !size_ok || size < u32(HEADER_SIZE) {return}
@@ -107,8 +101,6 @@ audit_token :: proc "contextless" (buf: []u8) -> (token: Audit_Token, ok: bool) 
 	return token, true
 }
 
-// After receive, offset 8 holds the sender's reply right. Low 8 bits are its
-// disposition. Send-only messages arrive with a zero reply.
 received_reply :: proc "contextless" (buf: []u8) -> (port: u32, disposition: u32, ok: bool) {
 	bits, bits_ok := load_u32(buf, 0)
 	if !bits_ok {return}
@@ -124,7 +116,6 @@ received_reply :: proc "contextless" (buf: []u8) -> (port: u32, disposition: u32
 	return port, disposition, true
 }
 
-// Session bootstrap port. A data symbol, not a function.
 bootstrap_port :: proc() -> (port: u32, ok: bool) {
 	kernel := mach_dlopen("/usr/lib/system/libsystem_kernel.dylib", 2)
 	if kernel == nil {return}
@@ -134,7 +125,6 @@ bootstrap_port :: proc() -> (port: u32, ok: bool) {
 	return port, port != 0
 }
 
-// Real WindowServer port, looked up by this process with no interpose.
 lookup_window_server :: proc() -> (port: u32, ok: bool) {
 	if port, found := lookup_service("com.apple.windowserver.active"); found {
 		return port, true
@@ -152,7 +142,6 @@ lookup_service :: proc(name: cstring) -> (port: u32, ok: bool) {
 	return
 }
 
-// The macOS build, such as 26B123. Empty when the kernel does not report one.
 os_build :: proc(buf: []u8) -> string {
 	size := uint(len(buf))
 	if size == 0 || sysctlbyname("kern.osversion", raw_data(buf), &size, nil, 0) != 0 {return ""}

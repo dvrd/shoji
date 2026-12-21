@@ -6,9 +6,6 @@ import "core:os"
 import "core:strings"
 import "core:testing"
 
-// Scanner regressions
-// ------------------------------------------------------------------------
-
 put32 :: proc(b: []u8, at: int, w: u32) { for j in 0 ..< 4 { b[at + j] = u8(w >> uint(j * 8)) } }
 put64 :: proc(b: []u8, at: int, w: u64) { put32(b, at, u32(w)); put32(b, at + 4, u32(w >> 32)) }
 fixture :: proc() -> []u8 {
@@ -166,8 +163,6 @@ proposal_requires_selection_and_binds_evidence_to_binary :: proc(t: ^testing.T) 
 	testing.expect_value(t, os.write_entire_file(source, b), nil)
 	bundle, err := load_bundle(source); testing.expect_value(t, err, "")
 	pattern := candidate_pattern(bundle.image, 0x100000140)
-	// A unique first instruction and 64-byte evidence window make this candidate
-	// intentionally unique, while the surrounding fixture is repeated NOPs.
 	r := scan_target(
 		bundle.image,
 		Target{pattern = pattern},
@@ -219,8 +214,6 @@ image_mutations_do_not_panic :: proc(t: ^testing.T) {
 	context.allocator = mem.dynamic_arena_allocator(
 		&arena,
 	); context.temp_allocator = context.allocator
-	// Vary structural header fields, including length/offset overflow, rather than
-	// merely reproducing each parser branch with a hand-written assertion.
 	seed: u32 = 0x12345678
 	for _ in 0 ..< 500 {
 		arena: mem.Dynamic_Arena; mem.dynamic_arena_init(&arena)
@@ -254,8 +247,6 @@ comparison_ranks_changed_function_with_real_disassembly :: proc(t: ^testing.T) {
 	}
 	old := fixture(); new := fixture()
 	copy(old[0x140:], pattern.bytes); copy(new[0x240:], pattern.bytes)
-	// Change the stack adjustment immediate: the literal pattern must disappear,
-	// while instruction normalization still identifies the counterpart.
 	new[0x245] = 0x83
 	before := join(dir, "before"); after := join(dir, "after")
 	testing.expect_value(
@@ -434,7 +425,6 @@ progress_captures_output_and_retains_native_errors :: proc(t: ^testing.T) {
  p,error:=progress_open(work,true)
  if !testing.expect_value(t,error,"") {return}
  defer progress_close(&p)
- // Force animation even in CI, capturing the terminal control sequences separately.
  terminal,terminal_error:=os.create_temp_file(work,"terminal-*")
  if !testing.expect_value(t,terminal_error,nil) {return}
  defer os.close(terminal)
@@ -460,9 +450,6 @@ progress_captures_output_and_retains_native_errors :: proc(t: ^testing.T) {
  testing.expect(t,strings.contains(string(rendered),"/ Testing subprocess"))
  testing.expect(t,strings.has_suffix(string(rendered),"\r\x1b[2K"))
 }
-
-// PBZM regressions
-// ------------------------------------------------------------------------
 
 pbzm_bytes :: proc(s: string) -> []u8 { return transmute([]u8)s }
 
@@ -518,7 +505,6 @@ pbzm_decodes_upstream_raven_and_stored_chunks :: proc(t: ^testing.T) {
 		for b in actual[:4096] { testing.expect_value(t, b, u8(0)) }
 		testing.expect_value(t, string(actual[4096:]), "end")
 	}
-	// Existing output is never overwritten.
 	testing.expect(
 		t,
 		strings.contains(decode_pbzm(source, output), "cannot create"),

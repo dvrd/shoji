@@ -3,12 +3,6 @@ package shoji
 import "core:strings"
 import layout "layout"
 
-// Scratchpad
-// ------------------------------------------------------------------------
-
-// Destination tile position for a window moving to a BSP/Stack Space. The
-// window is inserted into the destination tree (staged) so the frame is the
-// one flush will apply. Scroll and Float destinations carry no landing.
 space_landing :: proc(w: ^Window, source, target: ^Space) -> (landing: Rect, staged: bool) {
 	if target == nil || target == source || !layout_admitted(w) ||
 	   (target.view.layout != .BSP && target.view.layout != .Stack) {

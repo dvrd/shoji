@@ -28,8 +28,6 @@ move_only_opening_does_not_capture_the_concealed_native_window :: proc(t: ^testi
     w := state.manager.windows[1]
     w.opening.phase = .Opening;w.frame = {0, 0, 500, 800}
     action := mac.animation_frame_action(&state, {kind = .Frame, window = w.id, frame = {500, 0, 500, 800}, duration = 0.5})
-    // No recovery journal exists: a snapshot attempt would fail rather than
-    // animate. Preparation already established the real window's starting size.
     testing.expect_value(t, mac.animation_start(&state, action), "")
     job, exists := state.animations[w.id]
     testing.expect(t, exists && mac.animation_is_live(job))

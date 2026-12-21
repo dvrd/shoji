@@ -2,7 +2,6 @@ package tests
 import mac "../src"
 import "core:testing"
 
-// Feed a complete swipe while preserving the same latched layout as real input.
 edge_swipe :: proc(state: ^mac.State, s: ^mac.Space, delta: f64) {
 	state.stack_touch.horizontal_space = s.id
 	state.stack_touch.horizontal_layout = s.view.layout
@@ -44,7 +43,6 @@ three_finger_tab_edge_switches_spaces_after_the_last_tab :: proc(t: ^testing.T) 
 	testing.expect_value(t, count, 1)
 	testing.expect_value(t, target, u64(200))
 	testing.expect(t, !s.view.scroll.dragging)
-	// The opposite edge wraps to the last Space on this display.
 	resize(&r.actions, 0)
 	mac.focus_window(m, 1)
 	edge_swipe(&state, s, .1)

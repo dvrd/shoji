@@ -32,10 +32,8 @@ tgate_status_decode_requires_current_status_for_live_windowserver :: proc(t: ^te
 	status, ok := gate.tgate_status_decode(data, gate.UID, 400)
 	testing.expect(t, ok)
 	testing.expect_value(t, status.mach_port, 0x1303)
-	// A status left by a previous WindowServer must not be trusted.
 	_, ok = gate.tgate_status_decode(data, gate.UID, 401)
 	testing.expect(t, !ok)
-	// Only WindowServer's user may have written the file.
 	_, ok = gate.tgate_status_decode(data, 501, 400)
 	testing.expect(t, !ok)
 	_, ok = gate.tgate_status_decode(data[:len(data) - 1], gate.UID, 400)
@@ -60,7 +58,7 @@ ws_attach_payload_safe_requires_root_owned_unwritable_file_and_dir :: proc(t: ^t
 	testing.expect(t, !attach.ws_attach_payload_safe(0, 0o100664, 0, dir))
 	testing.expect(t, !attach.ws_attach_payload_safe(0, 0o100646, 0, dir))
 	testing.expect(t, !attach.ws_attach_payload_safe(0, file, 0, 0o040775))
-	testing.expect(t, !attach.ws_attach_payload_safe(0, 0o120755, 0, dir)) // symlink
+	testing.expect(t, !attach.ws_attach_payload_safe(0, 0o120755, 0, dir))
 	testing.expect(t, !attach.ws_attach_payload_safe(0, file, 0, 0o120755))
 }
 
@@ -72,12 +70,10 @@ ws_attach_clients_merge_keeps_recent_wellformed_entries :: proc(t: ^testing.T) {
 	self := strings.repeat("1", 40, context.temp_allocator)
 	merged := attach.ws_attach_clients_merge("", self, 3)
 	testing.expect_value(t, merged, strings.concatenate({self, "\n"}, context.temp_allocator))
-	// Self moves to the end; malformed entries drop; oldest entries age out.
 	existing := strings.concatenate({a, ",", self, " bogus\n", b, "\n", c}, context.temp_allocator)
 	merged = attach.ws_attach_clients_merge(existing, self, 3)
 	expected := strings.concatenate({b, "\n", c, "\n", self, "\n"}, context.temp_allocator)
 	testing.expect_value(t, merged, expected)
-	// Already newest: unchanged, so the caller skips the write.
 	testing.expect_value(t, attach.ws_attach_clients_merge(expected, self, 3), expected)
 	upper := strings.repeat("A", 40, context.temp_allocator)
 	merged = attach.ws_attach_clients_merge(upper, self, 3)
@@ -122,7 +118,6 @@ service_status_shows_gate_failure_cause :: proc(t: ^testing.T) {
 
 @(test)
 dock_payload_resolves_beside_the_executable :: proc(t: ^testing.T) {
-	// The test binary lives in bin/, beside the development payload.
 	path, err := mac.addition_payload_path()
 	testing.expect_value(t, err, "")
 	testing.expect(t, strings.has_suffix(path, "/bin/shoji-sa.dylib"))
@@ -130,7 +125,6 @@ dock_payload_resolves_beside_the_executable :: proc(t: ^testing.T) {
 
 @(test)
 ws_images_scan_reads_this_process_without_a_payload :: proc(t: ^testing.T) {
-	// Exercises the dyld image-list walk on a task that surely has no payload.
 	scan := attach.ws_images_scan(gate.gate_mach_task_self())
 	testing.expect_value(t, scan, attach.Ws_Images_Scan.Clean)
 	testing.expect(t, attach.ws_image_path_is_shoji_payload(attach.WS_PAYLOAD_PREFIX))
@@ -141,16 +135,12 @@ ws_images_scan_reads_this_process_without_a_payload :: proc(t: ^testing.T) {
 barrier_parks_suspended_threads_that_are_off_core :: proc(t: ^testing.T) {
 	testing.expect(t, gate.barrier_run_state_parked(gate.TH_STATE_STOPPED, 1))
 	testing.expect(t, gate.barrier_run_state_parked(gate.TH_STATE_WAITING, 1))
-	// WindowServer keeps a thread in an uninterruptible kernel wait at login.
 	testing.expect(t, gate.barrier_run_state_parked(gate.TH_STATE_UNINTERRUPTIBLE, 1))
 	testing.expect(t, gate.barrier_run_state_parked(gate.TH_STATE_HALTED, 1))
 	testing.expect(t, !gate.barrier_run_state_parked(gate.TH_STATE_RUNNING, 1))
 	testing.expect(t, !gate.barrier_run_state_parked(gate.TH_STATE_WAITING, 0))
 }
 
-// A sudoers rule runs the named executable as root, so the privileged
-// commands accept only files that root alone can replace: root-owned, closed
-// to group and other writers, in directories that are the same all the way up.
 @(test)
 privileged_commands_accept_only_root_only_paths :: proc(t: ^testing.T) {
 	arena: mem.Dynamic_Arena; mem.dynamic_arena_init(&arena)
@@ -162,7 +152,6 @@ privileged_commands_accept_only_root_only_paths :: proc(t: ^testing.T) {
 	testing.expect(t, !support.root_only(501, 0o100755))
 	testing.expect(t, !support.root_only(0, 0o100775))
 	testing.expect(t, !support.root_only(0, 0o100757))
-	// /Applications is root-owned and writable by the admin group.
 	testing.expect(t, !support.root_only(0, 0o040775))
 
 	testing.expect_value(t, support.root_only_path_error("/usr/bin/true"), "")
@@ -175,8 +164,6 @@ privileged_commands_accept_only_root_only_paths :: proc(t: ^testing.T) {
 	refusal := support.root_only_path_error(binary)
 	testing.expect(t, strings.contains(refusal, "can be changed without root"), refusal)
 
-	// Tests do not run as root, and a process that is not root has nothing
-	// to give away.
 	if posix.geteuid() != 0 {
 		testing.expect_value(t, support.privileged_paths_error(binary), "")
 	}

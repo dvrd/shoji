@@ -238,7 +238,6 @@ rule_effects_apply_and_invalid_values_are_rejected :: proc(t: ^testing.T) {
 	testing.expect_value(t, w.layer, "above")
 	testing.expect(t, e.execute(&m, []string{"rule", "--add", "opacity=NaN"}).failed)
 	testing.expect(t, e.execute(&m, []string{"rule", "--add", "grid=1:0:0:0:1:1"}).failed)
-	// Rule effects propagate transport errors to the command client.
 	r.fail = true
 	testing.expect(t, e.execute(&m, []string{"rule", "--apply", "sticky=off"}).failed)
 }
@@ -419,8 +418,6 @@ cross_space_swap_and_warp_update_both_views :: proc(t: ^testing.T) {
 	testing.expect_value(t, m.windows[1].space, u64(100))
 	testing.expect(t, layout.find(e.space_by_id(&m, 100).view.root, 3) != nil)
 	testing.expect(t, layout.find(e.space_by_id(&m, 200).view.root, 1) == nil)
-	// Two actions for a swap and one for a warp are sent through the payload backend.
-	// Frame actions from flushing the affected BSP views are intentionally separate.
 	space_actions := 0
 	for action in r.actions {
 		if action.kind == .Space {space_actions += 1}
@@ -530,8 +527,6 @@ window_family_and_area_selectors_follow_tree_structure :: proc(t: ^testing.T) {
 	s := e.space_by_id(&m, 100);e.flush(&m, s)
 	testing.expect_value(t, e.select_window(&m, "sibling", 1).id, u32(2))
 	testing.expect(t, e.select_window(&m, "uncle", 1) == nil)
-	// Splitting the sibling makes it an internal node, so sibling must not
-	// silently descend to its first leaf.
 	w := e.add_window(
 		&m,
 		e.Window {
@@ -622,7 +617,6 @@ batch_fixture :: proc(m: ^e.Manager, r: ^Recorder) {
 	fixture(m, r)
 	m.layout_batch = record_batch
 	batch_recorder = {result = true}
-	// Settle the initial tiles so the next change is a pure move.
 	testing_flush_all(m)
 	clear(&r.actions)
 	batch_recorder.calls = 0
@@ -644,15 +638,12 @@ layout_batch_pre_applies_moves_then_resyncs_every_window :: proc(t: ^testing.T) 
 	testing.expect(t, !e.execute(&m, []string{"window", "1", "--swap", "2"}).failed)
 	testing.expect_value(t, batch_recorder.calls, 1)
 	testing.expect_value(t, len(batch_recorder.moves), 2)
-	// Owning apps are not told about server-side moves; the per-window frame
-	// writes must still follow the batch.
 	frames := 0
 	for a in r.actions {if a.kind == .Frame {frames += 1}}
 	testing.expect_value(t, frames, 2)
 	for move in batch_recorder.moves {
 		testing.expect_value(t, m.windows[move.window].frame.x, move.x)
 		testing.expect_value(t, m.windows[move.window].frame.y, move.y)
-		// The resync write must not trust WindowServer's (already moved) bounds.
 		testing.expect(t, m.windows[move.window].server_placed)
 	}
 }
@@ -665,11 +656,9 @@ layout_batch_skips_resizes_and_animation :: proc(t: ^testing.T) {
 	defer e.manager_destroy(&m)
 	defer delete(r.actions)
 	defer delete(batch_recorder.moves)
-	// A third window resizes the existing tiles: not position-only.
 	e.add_window(&m, e.Window{id = 3, pid = 44, app = "Notes", role = "AXWindow", subrole = "AXStandardWindow", space = 100, display = 10})
 	testing_flush_all(&m)
 	testing.expect_value(t, batch_recorder.calls, 0)
-	// Animated moves keep today's animation path.
 	m.animation_duration = 0.2
 	clear(&r.actions)
 	testing.expect(t, !e.execute(&m, []string{"window", "1", "--swap", "2"}).failed)

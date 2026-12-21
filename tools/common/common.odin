@@ -8,10 +8,6 @@ import "core:strings"
 import "core:time"
 import support "../../src/support"
 
-// Tool context
-// ------------------------------------------------------------------------
-
-// Keep each tool's command dispatch local; share allocation and exit handling.
 cli_main :: proc(name, help: string, dispatch: proc(Context, []string) -> string) -> int {
 	support.configure_signals()
 	arena: mem.Dynamic_Arena
@@ -105,9 +101,6 @@ with_error :: proc(primary, operation, failure: string) -> string {
 le32 :: proc(b: []u8) -> u32 {
 	return u32(b[0]) | u32(b[1]) << 8 | u32(b[2]) << 16 | u32(b[3]) << 24
 }
-
-// Release artifacts
-// ------------------------------------------------------------------------
 
 contains :: proc(values: []string, value: string) -> bool {
 	for v in values {

@@ -13,9 +13,6 @@ import "core:time"
 foreign import raven "../vendor/liblzraven/libshoji-raven.a"
 foreign import progress_libc "system:c"
 
-// Apple installer acquisition
-// ------------------------------------------------------------------------
-
 DEFAULT_CATALOG :: "https://swscan.apple.com/content/catalogs/others/index-27-26-15-14-13-12-10.16-10.15-10.14-10.13-10.12-10.11-10.10-10.9-mountainlion-lion-snowleopard-leopard.merged-1.sucatalog.gz"
 Apple_Product :: struct {
 	id, url, distribution, build, version, catalog: string,
@@ -47,8 +44,6 @@ download :: proc(url, path: string, progress: ^Progress = nil) -> string {
 			progress.file = ""
 		}
 	}
-	// No shell interpolation, credentials, cookies, installer execution or sudo.
-	// Redirects remain HTTPS; final Apple origin is independently checked below.
 	effective, err := run_progress(
 		[]string {
 			"/usr/bin/curl",
@@ -283,8 +278,6 @@ resolve_product :: proc(
 		build,
 	)
 }
-// Search bounded extraction trees without following symlinks. Direct OS roots are
-// checked first; the remainder searches package/image containers, not user data.
 find_payloads :: proc(
 	root: string,
 	depth: int,
@@ -373,7 +366,6 @@ find_os_root :: proc(
 		if mount_err != nil {
 			return false, "cannot create image mount point"
 		}
-		// Images are mounted read-only and hidden; no installer is launched.
 		_, err := run_progress(
 			[]string {
 				"/usr/bin/hdiutil",
@@ -511,8 +503,6 @@ fetch :: proc(
 	); if e != nil {
 		return "cannot create extraction directory"
 	}
-	// Keep failed extraction evidence; delete only after successful extraction and
-	// image detachment. No cleanup ever traverses a mounted system image.
 	progress, progress_error := progress_open(work, animate)
 	if progress_error != "" {
 		return progress_error
@@ -605,19 +595,12 @@ fetch :: proc(
 		)
 	}
 	progress_close(&progress)
-	// The workspace can contain attacker-controlled paths from a local package;
-	// os.remove_all does not follow symlinks. Mounted images were detached above.
 	if error := os.remove_all(work); error != nil {
 		fmt.eprintf("Acquisition succeeded; cleanup failed: %v\n", error)
 	}
 	return ""
 }
 
-// MobileAsset acquisition
-// ------------------------------------------------------------------------
-
-// Only numbered payloads and the two required regular files are extracted.
-// Firmware, scripts, patch bases and ECC data cannot become snapshot inputs.
 mobileasset_payload :: proc(path: string) -> bool {
 	if !strings.has_prefix(path, "AssetData/payloadv2/payload.") {
 		return false
@@ -740,9 +723,6 @@ inspect_mobileasset :: proc(
 	return find_os_root(system, expected, out, origin, progress = progress)
 }
 
-// PBZM decompression
-// ------------------------------------------------------------------------
-
 foreign raven {
 	lzraven_decode_buffer_ex :: proc(dst: [^]u8, capacity: uint, src: [^]u8, size: uint, status: ^i32) -> uint ---
 	lzraven_status_string :: proc(status: i32) -> cstring ---
@@ -766,8 +746,6 @@ pbzm_read :: proc(file: ^os.File, bytes: []u8) -> bool {
 	return true
 }
 
-// pbzm is a sequence of independently compressed chunks. Keep only one encoded
-// and one decoded chunk in memory; never allocate from the whole archive's size.
 decode_pbzm :: proc(
 	source, destination: string,
 	progress: ^Progress = nil,
@@ -880,9 +858,6 @@ decode_pbzm :: proc(
 	return ""
 }
 
-// Progress presentation
-// ------------------------------------------------------------------------
-
 Progress :: struct {
 	interactive, drawn: bool,
 	label, detail, last_label, file, log_path: string,
@@ -944,8 +919,6 @@ progress_stage :: proc(p: ^Progress, label: string, detail: string = "") {
 	}
 	p.last_label = label
 }
-// ASCII frames and width-limited text avoid wrapping when the terminal is narrow.
-// No cursor hiding or terminal mode changes need recovery after interruption.
 progress_line :: proc(
 	label, detail: string,
 	frame, elapsed: int,
@@ -977,7 +950,6 @@ progress_draw :: proc(p: ^Progress) {
 	if p == nil || !p.interactive {
 		return
 	}
-	// Each frame uses bounded stack storage and never changes the caller's allocators.
 	buffer: [8192]u8
 	scratch: mem.Arena
 	mem.arena_init(&scratch, buffer[:])
@@ -1020,8 +992,6 @@ log_tail :: proc(log: ^os.File) -> string {
 	}
 	return strings.trim_space(string(b[:n]))
 }
-// Redirect subprocess output to files so verbose extraction cannot flood the
-// terminal or fill a pipe while the parent polls and renders progress.
 run_progress :: proc(
 	args: []string,
 	p: ^Progress,

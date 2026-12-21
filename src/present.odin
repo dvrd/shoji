@@ -11,14 +11,9 @@ import layout "layout"
 foreign import feedback_sls "system:SkyLight.framework"
 foreign import feedback_cg "system:CoreGraphics.framework"
 
-// Interaction feedback
-// ------------------------------------------------------------------------
-
 Feedback_Window :: struct {
 	plan:          Feedback_Plan,
 	surface:       Owned_Surface,
-	// Positioned by window origin so a layout batch can move it with the
-	// column. Transform placement is restored when the hold ends.
 	origin_placed: bool,
 }
 Feedback_Backend :: struct {
@@ -36,15 +31,10 @@ Focus_Ring :: struct {
 	failed:        bool,
 	order_dirty:   bool,
 	bars:          [8]Feedback_Window,
-	// Focused window still being prepared by the opening pipeline, and since when.
 	pending:       u32,
 	pending_since: time.Tick,
 }
 
-// A new window takes focus before admission while it is prepared concealed
-// (about 100 ms). Decorations keep showing the column it is joining until then,
-// so a new tab does not blink the tab bar. Bounded so a window that waits for
-// room or readiness cannot freeze the decorations.
 FOCUS_RING_OPENING_HOLD :: 500 * time.Millisecond
 
 focus_ring_opening_hold :: proc(state: ^State, w: ^Window) -> bool {
@@ -79,8 +69,6 @@ tab_indicator_stop :: proc(state: ^State) {
 tab_indicator_tick :: proc(state: ^State, frame: Rect, relative: u32) {
 	relative := relative
 	tabs, count := tab_indicators(&state.manager, frame)
-	// Keep the indicators at the tiled window's level. Raising them above
-	// the focused floating app would put them over video controls.
 	if count > 0 {
 		if w := state.manager.windows[state.manager.focused]; w != nil && !managed(w) {
 			if anchor := scroll_focus_anchor(&state.manager, space_by_id(&state.manager, w.space)); anchor != nil {
@@ -114,8 +102,6 @@ tab_indicator_tick :: proc(state: ^State, frame: Rect, relative: u32) {
 			if bar.plan.color == plan.color && feedback_hold_origin(state, bar, plan) {
 				continue
 			}
-			// Reuse the backing across a change of active tab. A change of
-			// owner alone only needs the reorder below.
 			if bar.surface.id != 0 && bar.plan.color != plan.color && backend.repaint != nil {
 				if err := backend.repaint(state, bar.surface, plan); err != "" {
 					backend.destroy(state, bar.surface); bar^ = {}
@@ -198,8 +184,6 @@ focus_ring_prune_unordered :: proc(
 		}
 		probe = window_ordered_in
 	}
-	// A retained NSWindow can close by ordering out without an AX destruction
-	// notification. Trust a known native result; failed reads preserve state.
 	if ordered, known := probe(state, w.id).?; known && !ordered {
 		w.ordered_in = false
 		focus_ring_stop(state); tab_indicator_stop(state)
@@ -251,8 +235,6 @@ feedback_queue_owned :: proc(state: ^State, id: u32, frame: Rect) -> bool {
 	return true
 }
 
-// Puts a position-only owned surface on the open layout batch. A size change
-// stays on the transform path: a layout item has no width or height.
 feedback_hold_origin :: proc(state: ^State, bar: ^Feedback_Window, plan: Feedback_Plan) -> bool {
 	if !state.feedback_batch_origin ||
 	   !state.manager.camera_hold ||
@@ -314,8 +296,6 @@ feedback_release_origin :: proc(state: ^State) {
 	release(state, state.tab_indicator.bars[:])
 }
 
-// The layout batch did not take these surfaces. They are already on an
-// identity transform, so a plain move lands them on this frame's plan.
 feedback_owned_fallback :: proc(state: ^State) {
 	if state.connection == 0 {
 		return
@@ -360,8 +340,6 @@ focus_ring_tick :: proc(state: ^State) {
 			state.focus_scroll_pending = w.id
 			state.focus_scroll_deadline = CACurrentMediaTime() + 1
 		}
-		// Focus travel moves the next window across the screen. The ring stays
-		// off until that motion ends, then draws on the window that arrived.
 		if s.view.scroll.motion.active {
 			focus_ring_stop(state)
 			tab_indicator_stop(state)
@@ -470,12 +448,9 @@ focus_ring_tick :: proc(state: ^State) {
 		if err != "" {
 			focus_ring_fail(state, err); return
 		}
-		// An unchanged plan performs no native work on idle loop iterations.
 		bar.plan = plan
 	}
 	if state.focus_ring.order_dirty && backend.reorder != nil {
-		// Native opening/focus can raise the owner or restore its layer after
-		// these surfaces were created, even when geometry has not changed.
 		state.focus_ring.order_dirty = false
 		surfaces: [8]Owned_Surface; count := 0
 		for bar in state.focus_ring.bars {
@@ -500,7 +475,6 @@ native_focus_ring_reorder :: proc(state: ^State, owner: u32, surfaces: []Owned_S
 	if !level_known || !sublevel_known {
 		return "could not read focus owner layer"
 	}
-	// Keep the ring on the next sublevel of its owner's window level.
 	sublevel := focus_ring_sublevel(owner_sublevel)
 	for surface in surfaces {
 		if SLSSetWindowLevel(state.connection, surface.id, level) != 0 ||
@@ -571,8 +545,6 @@ native_feedback_create :: proc(
 native_feedback_paint :: proc(ctx: Ref, plan: Feedback_Plan) {
 	CGContextSaveGState(ctx)
 	defer CGContextRestoreGState(ctx)
-	// Ring plans use screen coordinates (Y down). Bitmap contexts and window
-	// contexts can have different base transforms; normalize before drawing.
 	if CGContextGetCTM(ctx).d > 0 {
 		CGContextTranslateCTM(ctx, 0, plan.frame.h)
 		CGContextScaleCTM(ctx, 1, -1)
@@ -592,8 +564,6 @@ native_feedback_paint :: proc(ctx: Ref, plan: Feedback_Plan) {
 	if plan.solid && plan.corner == .None {frame = backing}
 	CGContextSetRGBFillColor(ctx, r, g, b, plan.solid ? a : a * 0.25)
 	if plan.corner != .None {
-		// Clip a quarter annulus to this small corner surface. The center stays
-		// transparent; no full-window bitmap or stretched curved border is used.
 		radius := frame.w
 		x := plan.corner == .Top_Left || plan.corner == .Bottom_Left ? radius : f64(0)
 		y := plan.corner == .Top_Left || plan.corner == .Top_Right ? radius : f64(0)
@@ -671,7 +641,6 @@ feedback_sync :: proc(state: ^State, plans: map[u32]Feedback_Plan) {
 		if state.feedback == nil {
 			state.feedback = make(map[u32]Feedback_Window)
 		}
-		// Cache failed plans too, avoiding a log/allocation storm every frame.
 		state.feedback[key] = Feedback_Window {
 			plan    = plan,
 			surface = surface,
@@ -707,9 +676,6 @@ feedback_stop :: proc(state: ^State) {
 }
 
 
-// Interaction feedback
-// ------------------------------------------------------------------------
-
 Drag_Edge_Config :: struct {
 	enabled:             bool,
 	width, delay, speed: f64,
@@ -720,8 +686,6 @@ Drag_Edge :: struct {
 	entered, last: f64,
 }
 
-// Only an owned window move may pan here. Ordinary application drag-and-drop
-// needs a separately verified ownership route; mouse button state alone is not it.
 drag_edge_scroll :: proc(
 	m: ^Manager,
 	edge: ^Drag_Edge,
@@ -847,8 +811,6 @@ Feedback_Plan :: struct {
 	stroke_width: f64,
 }
 
-// The indicator uses the stable column order, not the focus-history order.
-// Place it beside the window when possible, falling inside at the viewport edge.
 Tab_Indicator :: struct {
 	window:     u32,
 	generation: u64,
@@ -879,8 +841,6 @@ tab_column_on_screen :: proc(frame, viewport: Rect) -> bool {
 	)
 }
 
-// Appends one column's tabs. `focused` is the space's focused window, so only
-// that tab uses the active color. A full buffer stops early.
 tab_indicator_place :: proc(
 	m: ^Manager,
 	s: ^Space,
@@ -918,13 +878,9 @@ tab_indicator_place :: proc(
 	return count
 }
 
-// Video players can use a borderless window without ever setting
-// AXFullScreen. Compare against the physical display, not its usable area,
-// so a maximized window below the menu bar still gets a focus ring.
 fullscreen_presentation :: proc(m: ^Manager, s: ^Space, w: ^Window, frame: Rect) -> bool {
 	if w.fullscreen || s.fullscreen || w.windowed_frame != nil {return true}
 	if s.view.layout != .Float && managed(w) {
-		// A single tiled document can legitimately fill a gapless display.
 		if n := layout.find(s.view.root, w.id); n != nil {return n.column_cover}
 	}
 	d := display_by_id(m, s.display)
@@ -958,8 +914,6 @@ tab_indicators :: proc(m: ^Manager, frame: Rect) -> ([layout.MAX_STACK]Tab_Indic
 		if anchor == nil {return result, 0}
 		w, frame = anchor, anchor.frame
 	}
-	// The focused column uses the presented frame. A missing tab there still
-	// drops every indicator, matching the single-column failure.
 	focused_node := layout.find(s.view.root, w.id)
 	count := 0
 	if focused_node != nil && focused_node.column_tabbed && focused_node.count >= 2 {
@@ -970,8 +924,6 @@ tab_indicators :: proc(m: ^Manager, frame: Rect) -> ([layout.MAX_STACK]Tab_Indic
 			count = tab_indicator_place(m, s, focused_node, frame, w.id, result[:], count)
 		}
 	}
-	// A window still being prepared has not joined a column. Other columns
-	// keep their indicators only once focus has settled on a real window.
 	viewport := s.view.scroll.viewport
 	if w.opening.phase == .Pending {
 		return result, count
@@ -1006,8 +958,6 @@ Focus_Ring_Config :: struct {
 	color:         u32,
 }
 
-// Straight strips stretch along one axis; the four small corner pieces only
-// translate. Neither thickness nor corner curvature scales during a resize.
 focus_ring_plans :: proc(m: ^Manager, frame: Rect) -> (plans: [8]Feedback_Plan, valid: bool) {
 	w := m.windows[m.focused]
 	if !m.focus_ring.enabled ||
@@ -1038,8 +988,6 @@ focus_ring_plans :: proc(m: ^Manager, frame: Rect) -> (plans: [8]Feedback_Plan, 
 	}
 	visible := 0
 	for _, other in m.windows {
-		// Browser link-status bubbles are AXHelpTag surfaces, not another
-		// independent window to choose. Real floating AXWindows still count.
 		if other.space == w.space &&
 		   other.role == "AXWindow" &&
 		   (other.root_window.? or_else true) &&
@@ -1186,9 +1134,6 @@ drag_feedback :: proc(
 foreign import surface_sls "system:SkyLight.framework"
 foreign import surface_cg "system:CoreGraphics.framework"
 
-// Owned native surfaces
-// ------------------------------------------------------------------------
-
 Animation_Transform :: struct {
 	a, b, c, d, tx, ty: f64,
 }
@@ -1217,8 +1162,6 @@ foreign surface_cg {
 	CGContextRelease :: proc(ctx: Ref) ---
 }
 
-// Owns one Shoji-created WindowServer surface and its drawing context.
-// Capture, real-window hiding, and crash recovery belong to animation alone.
 Owned_Surface :: struct {
 	id:    u32,
 	ctx:   Ref,
@@ -1285,8 +1228,6 @@ surface_create :: proc(
 	}
 	SLSSetWindowOpacity(state.connection, surface.id, false)
 	SLSSetWindowResolution(state.connection, surface.id, scale)
-	// Standalone surfaces have no owner to inherit from. Keep the
-	// WindowServer default layer instead of querying window ID zero.
 	if owner != 0 {
 		_, observed_level := window_query_appearance(state.connection, owner)
 		level, level_known := observed_level.?
@@ -1330,13 +1271,10 @@ surface_move :: proc(state: ^State, window: u32, x, y: f64) -> bool {
 
 foreign import resize_cg "system:CoreGraphics.framework"
 
-// Resize content transitions
-// ------------------------------------------------------------------------
-
 RESIZE_COVER_LIMIT :: 8
 RESIZE_COVER_DELAY :: .65
 RESIZE_COVER_OUT :: .6
-RESIZE_COVER_FADE :: .1 // Manual-drag release only; layout resizes share geometry progress.
+RESIZE_COVER_FADE :: .1
 RESIZE_COVER_MAX :: 3.0
 Resize_Cover :: struct {
 	window_generation:                                    u64,
@@ -1399,9 +1337,6 @@ resize_cover_blend_geometry :: proc(
 	   cover.geometry_from.h != from.h ||
 	   cover.geometry_target.w != target.w ||
 	   cover.geometry_target.h != target.h {
-		// Preserve the visible opacity on interruption. Recapturing full client
-		// contents here blocks the event loop; continue the remaining blend
-		// with the new shared geometry clock instead.
 		cover.blend_from = cover.synchronized ? cover.alpha : 0
 		if cover.synchronized {
 			cover.generation += 1
@@ -1411,8 +1346,6 @@ resize_cover_blend_geometry :: proc(
 	cover.synchronized, cover.revealing = true, true
 	cover.alpha = cover.blend_from + (1 - cover.blend_from) * clamp(progress, 0, 1)
 }
-// Bounds retained image data and estimates the owned surface's RGBA backing.
-// WindowServer may keep additional internal buffers outside this accounting.
 CAPTURE_MEMORY_LIMIT :: u64(128 * 1024 * 1024)
 Capture_Memory :: struct {
 	used, limit: u64,
@@ -1522,8 +1455,6 @@ resize_snapshot :: proc(state: ^State, window: u32) -> Ref {
 	}
 	return CGImageRetain(CFArrayGetValueAtIndex(images, 0))
 }
-// Infer the app's interior background from captured pixels, excluding chrome
-// and transparent edges. No application names or system window color are used.
 resize_background :: proc(image: Ref) -> [3]f64 {
 	color := CGColorSpaceCreateDeviceRGB(); if color == nil {
 		return {0, 0, 0}
@@ -1559,8 +1490,6 @@ resize_background :: proc(image: Ref) -> [3]f64 {
 		f64(sums[best][2]) / f64(counts[best]) / 255,
 	}
 }
-// The real window remains live and receives input. An opaque, mouse-transparent
-// surface fades captured contents to background, then reveals final contents.
 native_resize_cover_create :: proc(
 	state: ^State,
 	window: u32,
@@ -1641,9 +1570,6 @@ native_resize_cover_update :: proc(
 		return "resize snapshot disappeared"
 	}
 	if cover, exists := state.resize_covers[window]; exists && cover.synchronized {
-		// The old snapshot is stretched with geometry and blended over the live
-		// app, like Niri's old/current texture mix. No final screenshot is frozen,
-		// no background is inserted, and no capture is needed on each frame.
 		if !images.live_blend {
 			r := Rect{0, 0, surface.frame.w, surface.frame.h}
 			CGContextClearRect(surface.ctx, r)
@@ -1656,8 +1582,6 @@ native_resize_cover_update :: proc(
 		return resize_cover_present(state, surface, window, frame, 1 - alpha)
 	}
 	if !images.background_ready && !revealing && alpha < 1 {
-		// Pixel readback is only needed for the prolonged manual-drag fallback.
-		// Doing it at capture time stalls every ordinary layout resize.
 		images.background = resize_background(images.initial)
 		images.background_ready = true
 		bg := images.background
@@ -1668,8 +1592,6 @@ native_resize_cover_update :: proc(
 		)
 	}
 	if !revealing && images.revealing {
-		// Rebase an interrupted crossfade from its visible composite, preserving
-		// pixels even though the new outgoing opacity restarts at one.
 		composite, bytes, err := capture_snapshot(state, surface.id, surface.frame, 1)
 		if err != "" {
 			return err
@@ -1799,9 +1721,6 @@ resize_cover_frame :: proc(
 		return
 	}
 	w := state.manager.windows[window]
-	// A capture taken while the client owns an interactive resize can be a
-	// blank or stale surface, and capture can stall the drag's presentation.
-	// Keep the live client visible until the gesture has ended.
 	if w != nil &&
 	   (w.grabbed ||
 			   state.manager.native_resize_window == window ||
@@ -1904,7 +1823,6 @@ resize_cover_retarget :: proc(cover: ^Resize_Cover, now: f64) {
 	}
 	cover.stable_since, cover.fade_began, cover.revealing = 0, 0, false
 }
-// Stable bounds are a bounded readiness heuristic, not a client repaint fence.
 resize_cover_step :: proc(
 	cover: ^Resize_Cover,
 	now: f64,
@@ -1980,7 +1898,6 @@ resize_cover_tick :: proc(state: ^State, now: f64) {
 				geometry.clock,
 			)
 		} else if cover.synchronized {
-			// Geometry and live content finish together, without a second fade.
 			resize_cover_remove(state, window); continue
 		}
 		if !cover.synchronized &&
@@ -2032,9 +1949,6 @@ resize_cover_tick :: proc(state: ^State, now: f64) {
 
 foreign import animation_sls "system:SkyLight.framework"
 foreign import animation_cg "system:CoreGraphics.framework"
-
-// Window animation
-// ------------------------------------------------------------------------
 
 Animation_Proxy :: struct {
 	window:        u32,
@@ -2161,8 +2075,6 @@ native_proxy_create :: proc(state: ^State, window: u32) -> (proxy: Animation_Pro
 		return {}, error
 	}
 	if error := animation_swap(proxy, true); error != "" {
-		// An exchange may time out after Dock has hidden the real window.
-		// Attempt restoration before releasing the proxy.
 		if restored := animation_swap(proxy, false); restored != "" {
 			if state.animations == nil {
 				state.animations = make(map[u32]Animation_Job)
@@ -2219,8 +2131,6 @@ animation_finish :: proc(state: ^State, window: u32) -> string {
 		if proxy, captured := job.presentation.(Animation_Proxy); captured {
 			backend.destroy(state, proxy)
 		}
-		// The native journal/watchdog can restore the old owner's alpha if it
-		// still exists. Never apply the old target to a replacement window.
 		delete_key(&state.animations, window)
 		return ""
 	}
@@ -2243,8 +2153,6 @@ animation_finish :: proc(state: ^State, window: u32) -> string {
 	return ""
 }
 
-// An immediate frame supersedes animation rather than completing its stale
-// target. Captured proxies must restore their real window before it moves.
 animation_interrupt :: proc(state: ^State, window: u32) -> string {
 	job, exists := state.animations[window]
 	if !exists {
@@ -2310,8 +2218,6 @@ animation_start_at :: proc(state: ^State, action: Action, now: time.Time) -> str
 		if state.animations == nil {
 			state.animations = make(map[u32]Animation_Job)
 		}
-		// Resize the app itself so text and controls redraw at their native
-		// scale. No captured surface is stretched or hidden for this transition.
 		state.animations[action.window] = Animation_Job {
 			generation   = w.generation,
 			pid          = w.pid,
@@ -2330,8 +2236,6 @@ animation_start_at :: proc(state: ^State, action: Action, now: time.Time) -> str
 		}
 	}
 	if job, exists := state.animations[action.window]; exists && job.duration > 0 {
-		// Keep the original captured surface and recovery record. Restoring and
-		// recapturing here would flash the real window at its previous target.
 		t := time.duration_seconds(time.diff(job.began, now)) / job.duration
 		from := interpolate_frame(job.from, job.target, t, job.easing)
 		if err := backend.apply(state, action.window, action.frame); err != "" {
@@ -2441,8 +2345,6 @@ animation_stop :: proc(state: ^State) {
 	for window, job in state.animations {
 		if err := animation_finish(state, window); err != "" {
 			fmt.eprintln("shoji: animated window recovery deferred", window, ":", err)
-			// The committed journal survives shutdown. Releasing the proxy also
-			// lets the live payload watchdog restore the real window immediately.
 			if proxy, captured := job.presentation.(Animation_Proxy); captured {
 				backend.destroy(state, proxy)
 			}
@@ -2453,9 +2355,6 @@ animation_stop :: proc(state: ^State) {
 }
 
 foreign import recovery_sls "system:SkyLight.framework"
-
-// Animation recovery journal
-// ------------------------------------------------------------------------
 
 Animation_Journal :: struct {
 	path:       string,
@@ -2508,7 +2407,6 @@ animation_journal_save :: proc(j: ^Animation_Journal) -> string {
 	if err != nil {
 		return "cannot encode animation recovery journal"
 	}
-	// A crash must not leave a partial journal after a window was hidden.
 	if write_error := private_file_write(j.path, bytes); write_error != "" {
 		return fmt.tprintf("animation recovery journal: %s", write_error)
 	}
@@ -2563,7 +2461,6 @@ animation_recovery_tick :: proc(state: ^State, now: time.Time) {
 		return
 	}
 	j.next_retry = time.time_add(now, time.Second)
-	// A unavailable Dock must not cause journal entries to be discarded.
 	if _, err := addition_check(); err != "" {
 		return
 	}

@@ -31,8 +31,6 @@ Point :: struct {x, y: f64}
 MOVE_X :: 40
 MOVE_Y :: 30
 
-// Move the window and return its frame the way the wire carries it:
-// top-left origin in global display space.
 move_window :: proc(window: ^objc.Object) -> (x, y, w, h: i32, ok: bool) {
 	screens := intrinsics.objc_send(^objc.Object, Screen, "screens")
 	if screens == nil || intrinsics.objc_send(int, screens, "count") == 0 {return}
@@ -99,7 +97,6 @@ make_window :: proc() -> ^objc.Object {
 	return window
 }
 
-// Green field and a black square. Shoji's host window paints blue only.
 paint_mark :: proc(window: ^objc.Object) {
 	view := intrinsics.objc_send(^objc.Object, window, "contentView")
 	if view == nil {return}
@@ -139,8 +136,6 @@ context_ids :: proc(out: []u32) -> int {
 	return n
 }
 
-// The new context created for this window. The last new id is the one whose
-// pixels the earlier host experiment showed.
 app_context_id :: proc(before: []u32, after: []u32) -> u32 {
 	found: u32
 	for id in after {
@@ -167,8 +162,6 @@ hold_seconds :: proc() -> int {
 }
 
 lookup_active :: proc() -> (port: u32, ok: bool) {
-	// Same symbol and arguments SkyLight uses. The launch dylib interposes
-	// this call. fed > 0 is SkyLight's own traffic, not this lookup.
 	code := bootstrap_look_up2(0, "com.apple.windowserver.active", &port, 0, 8)
 	return port, code == 0 && port != 0
 }
@@ -176,7 +169,6 @@ lookup_active :: proc() -> (port: u32, ok: bool) {
 main :: proc() {
 	port, looked := lookup_active()
 	connection, hello_pid, hello_ok := display.hello(port)
-	// Hello before any NSWindow, on the Shoji send right.
 	if !looked || !hello_ok || connection == 0 || hello_pid != u32(posix.getpid()) {
 		fmt.eprintln("display guest: SkyLight name did not land on Shoji")
 		os.exit(1)
@@ -205,8 +197,6 @@ main :: proc() {
 	}
 	ws_window := u32(intrinsics.objc_send(int, window, "windowNumber"))
 
-	// The move goes to the render server as an SLSTxn. Shoji never gets a
-	// control message for it, so a matching frame came off the wire.
 	want_x, want_y, want_w, want_h, moved := move_window(window)
 	wire_x, wire_y, wire_w, wire_h, wire_flags, transactions, wire_status, wire_ok := display.wire(
 		port, connection, ws_window,
@@ -217,7 +207,6 @@ main :: proc() {
 		wire_x, wire_y, wire_w, wire_h, want_x, want_y, want_w, want_h, wire_flags, transactions,
 	)
 
-	// Shoji answers a hit from that same table, by WindowServer window id.
 	hit, hit_status, hit_ok := display.hit(port, connection, wire_x + wire_w / 2, wire_y + wire_h / 2)
 	outside, outside_status, outside_ok := display.hit(port, connection, wire_x - 10, wire_y - 10)
 	fed, _, shown, status_code, status_ok := display.server_status(port, connection)

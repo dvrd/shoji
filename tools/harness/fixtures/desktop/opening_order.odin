@@ -17,8 +17,6 @@ owned_wait_hit :: proc(state: ^mac.State, anchor, expected: u32) -> bool {
 	return false
 }
 
-// Keep both fixture-owned surfaces alive for every comparison. No AX windows
-// are exposed to the running daemon, and no user window enters this model.
 run_owned_opening_order :: proc() -> bool {
 	app := intrinsics.objc_send(^objc.Object, Application, "sharedApplication")
 	intrinsics.objc_send(bool, app, "setActivationPolicy:", int(1))
@@ -38,7 +36,6 @@ run_owned_opening_order :: proc() -> bool {
 		mac.CGContextSetRGBFillColor(surface.ctx, i == 0 ? 1 : 0, i == 1 ? 1 : 0, 0, 1)
 		mac.CGContextFillRect(surface.ctx, {0, 0, 400, 280});mac.CGContextFlush(surface.ctx)
 		if mac.surface_update(&state, surface, surface.frame) != "" {return false}
-		// Attach only this owned surface to the already-active Space.
 		if err := mac.addition_action({kind = .Space, window = surface.id, space = s.id}); err != "" {fmt.eprintln(err);return false}
 		w := mac.add_window(&state.manager, {id = surface.id, pid = mac.getpid(), space = s.id, display = s.display, role = "AXWindow", subrole = "AXStandardWindow", frame = surface.frame, layer = "normal"})
 		if err := mac.perform(&state.manager, {kind = .Layer, window = w.id, value = -1}); err != "" {fmt.eprintln(err);return false}

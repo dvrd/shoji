@@ -1,12 +1,5 @@
 package health
 
-// Runtime health reporting
-// ------------------------------------------------------------------------
-// Background failures (Dock payload recovery, startup configuration) must be
-// visible to the user with their real cause. Everything here is bounded:
-// fixed-size text buffers, a fixed escalation threshold and a bounded
-// directory scan. Notifications consume the transitions recorded here.
-
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
@@ -17,13 +10,10 @@ import "core:time"
 OUTPUT_TAIL_BYTES :: 2048
 HEALTH_TEXT_BYTES :: 512
 HEALTH_PATH_BYTES :: 1024
-// Consecutive load failures before recovery is reported as failed. Retries
-// continue with backoff; only the reported state escalates.
 PAYLOAD_FAILURE_ESCALATION :: 3
 CRASH_REPORT_SCAN_LIMIT :: 4096
 CRASH_REPORT_PREFIX :: "shoji-loader-"
 CONFIG_FAILURE_LIMIT :: 8
-// Shell trace prefix for startup configuration; LINENO is expanded by sh.
 CONFIG_TRACE_PREFIX :: "+shojirc:"
 
 Child_Exit_Kind :: enum u8 {
@@ -33,7 +23,7 @@ Child_Exit_Kind :: enum u8 {
 }
 Child_Exit :: struct {
 	kind: Child_Exit_Kind,
-	code: i32, // Exit status or terminating signal.
+	code: i32,
 }
 
 child_exit_from_status :: proc(status: i32) -> Child_Exit {
@@ -61,7 +51,6 @@ child_exit_text :: proc(exit: Child_Exit) -> string {
 	return fmt.tprintf("unrecognized wait status %#x", exit.code)
 }
 
-// Fixed-capacity text with explicit truncation; never allocates.
 Bounded_Text :: struct($N: int) {
 	bytes: [N]u8,
 	count: int,
@@ -76,7 +65,6 @@ bounded_get :: proc(text: ^Bounded_Text($N)) -> string {
 	return string(text.bytes[:text.count])
 }
 
-// Keeps the most recent OUTPUT_TAIL_BYTES of a child's output.
 Output_Tail :: struct {
 	bytes: [OUTPUT_TAIL_BYTES]u8,
 	count: int,
@@ -102,7 +90,6 @@ output_tail_text :: proc(tail: ^Output_Tail) -> string {
 	return string(tail.bytes[:tail.count])
 }
 
-// Last non-empty line, without the trailing newline.
 output_tail_last_line :: proc(tail: ^Output_Tail) -> string {
 	text := strings.trim_right_space(output_tail_text(tail))
 	if index := strings.last_index_byte(text, '\n'); index >= 0 {
@@ -111,8 +98,6 @@ output_tail_last_line :: proc(tail: ^Output_Tail) -> string {
 	return strings.trim_space(text)
 }
 
-// Reads whatever a nonblocking pipe holds now. Returns false at end of file
-// or on a read error; the caller then closes the descriptor.
 output_tail_drain :: proc(tail: ^Output_Tail, fd: i32) -> (open: bool) {
 	if fd < 0 {
 		return false
@@ -132,9 +117,6 @@ output_tail_drain :: proc(tail: ^Output_Tail, fd: i32) -> (open: bool) {
 	return true
 }
 
-// Payload health
-// ------------------------------------------------------------------------
-
 Payload_Health_State :: enum u8 {
 	Starting,
 	Ready,
@@ -150,7 +132,7 @@ Health_Transition :: enum u8 {
 
 Payload_Health :: struct {
 	state: Payload_Health_State,
-	failures: u32, // Consecutive failed recovery attempts.
+	failures: u32,
 	cause: Bounded_Text(HEALTH_TEXT_BYTES),
 	crash_report: Bounded_Text(HEALTH_PATH_BYTES),
 	changed_at: time.Time,
@@ -186,7 +168,6 @@ payload_health_success :: proc(h: ^Payload_Health, now: time.Time) -> Health_Tra
 	return previous == .Failed ? .Recovered : .None
 }
 
-// Explains a failed load or handshake from evidence, never by assumption.
 payload_failure_cause :: proc(action: string, exit: Child_Exit, output: string) -> string {
 	lower := strings.to_lower(output, context.temp_allocator)
 	if strings.contains(lower, "sudo:") && strings.contains(lower, "password") {
@@ -204,8 +185,6 @@ payload_failure_cause :: proc(action: string, exit: Child_Exit, output: string) 
 	return fmt.tprintf("%s: %s (%s)", action, line, child_exit_text(exit))
 }
 
-// Newest crash report whose name starts with prefix and that was modified at
-// or after since. Scans at most CRASH_REPORT_SCAN_LIMIT entries.
 crash_report_newest :: proc(directory, prefix: string, since: time.Time) -> string {
 	handle, open_error := os.open(directory)
 	if open_error != nil {
@@ -240,11 +219,8 @@ user_crash_report_directory :: proc() -> string {
 	return path
 }
 
-// Startup configuration failures
-// ------------------------------------------------------------------------
-
 Config_Failure :: struct {
-	line: i32, // 0 when the shell did not report a line.
+	line: i32,
 	command: Bounded_Text(HEALTH_TEXT_BYTES),
 	error: Bounded_Text(HEALTH_TEXT_BYTES),
 }
@@ -252,17 +228,14 @@ Config_Failure :: struct {
 Config_Report :: struct {
 	failures: [CONFIG_FAILURE_LIMIT]Config_Failure,
 	count: int,
-	dropped: int, // Failures beyond CONFIG_FAILURE_LIMIT.
+	dropped: int,
 	exit: Child_Exit,
 	finished: bool,
-	// Parser state: the most recent traced command.
 	last_line: i32,
 	last_command: Bounded_Text(HEALTH_TEXT_BYTES),
-	pending: Bounded_Text(HEALTH_TEXT_BYTES), // Partial output line.
+	pending: Bounded_Text(HEALTH_TEXT_BYTES),
 }
 
-// Feeds complete stderr lines from 'sh -x' with PS4=CONFIG_TRACE_PREFIX.
-// Trace lines name the command; any other line is attributed to it.
 config_report_line :: proc(report: ^Config_Report, line: string) -> (recorded: bool) {
 	text := strings.trim_space(line)
 	if text == "" {
@@ -284,7 +257,7 @@ config_report_line :: proc(report: ^Config_Report, line: string) -> (recorded: b
 		return false
 	}
 	if strings.has_prefix(text, "+") {
-		return false // Nested trace output, for example from functions.
+		return false
 	}
 	if report.count >= CONFIG_FAILURE_LIMIT {
 		report.dropped += 1
@@ -298,7 +271,6 @@ config_report_line :: proc(report: ^Config_Report, line: string) -> (recorded: b
 	return true
 }
 
-// Splits arbitrary output chunks into lines with a bounded carry buffer.
 config_report_feed :: proc(report: ^Config_Report, data: []u8) -> (new_failures: int) {
 	start := 0
 	for i in 0 ..< len(data) {
@@ -337,7 +309,6 @@ config_failure_text :: proc(failure: ^Config_Failure) -> string {
 	return fmt.tprintf("shojirc: %s", bounded_get(&failure.error))
 }
 
-// Daemon health as reported by `query --health` and read by `service status`.
 Health_Config_Failure_JSON :: struct {
 	line: i32,
 	command: string,

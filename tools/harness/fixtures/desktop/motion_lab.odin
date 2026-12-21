@@ -199,7 +199,6 @@ lab_run :: proc(result: ^Lab_Result, native: bool, slowdown: f64, repetition: in
 	return index == len(events) && !s.view.scroll.motion.active && !s.view.scroll.geometry_active
 }
 
-// Nearest-rank percentiles describe sampled call/tick timing, not monitor FPS.
 lab_percentile :: proc(values: []f64, fraction: f64) -> f64 {
 	if len(values) == 0 {return 0}
 	slice.sort(values)

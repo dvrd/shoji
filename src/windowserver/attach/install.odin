@@ -1,8 +1,5 @@
 package attach
 
-// Install locations and host facts shared by `--ws-attach`, the daemon and
-// `--ws-report`.
-
 import "core:fmt"
 import "core:strings"
 import "core:sys/posix"
@@ -12,7 +9,6 @@ WS_DISABLE_SENTINEL :: WS_PAYLOAD_DIR + "/DISABLED"
 WS_PAYLOAD_PATH :: WS_PAYLOAD_DIR + "/shoji-ws.dylib"
 WS_CLIENTS_PATH :: WS_PAYLOAD_DIR + "/clients"
 
-// `--ws-attach` exit status for refusals that a retry cannot fix.
 WS_ATTACH_EXIT_REFUSED :: 3
 
 foreign import attach_system_info "system:System"

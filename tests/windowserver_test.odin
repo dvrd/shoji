@@ -41,7 +41,6 @@ windowserver_target_requires_the_exact_system_executable :: proc(
 		gate.validate_target(123, "/tmp/WindowServer"),
 		"target process is not the system WindowServer",
 	)
-	// Reject this test process before task-port acquisition or helper delegation.
 	executable, path_error := os.get_executable_path(context.temp_allocator)
 	testing.expect_value(t, path_error, nil)
 	testing.expect_value(
@@ -161,7 +160,6 @@ windowserver_gate_audit_token_starts_after_the_trailer_prefix :: proc(t: ^testin
 	buf: [128]u8
 	testing.expect(t, gate.gate_store_u32(buf[:], 4, u32(gate.GATE_MSG_SIZE)))
 	testing.expect(t, gate.gate_store_u32(buf[:], gate.GATE_MSG_SIZE + 4, gate.GATE_AUDIT_TRAILER_SIZE))
-	// Plant pid and pidversion where mach_msg_audit_trailer_t puts val[5] and val[7].
 	off := gate.GATE_MSG_SIZE + gate.GATE_TRAILER_AUDIT_OFF
 	testing.expect(t, gate.gate_store_u32(buf[:], off + 5 * 4, 4242))
 	testing.expect(t, gate.gate_store_u32(buf[:], off + 7 * 4, 9))
@@ -169,7 +167,6 @@ windowserver_gate_audit_token_starts_after_the_trailer_prefix :: proc(t: ^testin
 	testing.expect(t, ok)
 	testing.expect_value(t, gate.gate_audit_pid(&token), u32(4242))
 	testing.expect_value(t, gate.gate_audit_pidversion(&token), u32(9))
-	// msgh_size below a header is not a trailer anchor, even if the buffer is long.
 	testing.expect(t, gate.gate_store_u32(buf[:], 4, 4))
 	_, too_small := gate.gate_audit_token(buf[:])
 	testing.expect(t, !too_small)
@@ -181,7 +178,6 @@ windowserver_gate_audit_token_starts_after_the_trailer_prefix :: proc(t: ^testin
 windowserver_gate_refuses_missing_and_truncated_audit_trailers :: proc(t: ^testing.T) {
 	buf: [128]u8
 	gate.gate_store_u32(buf[:], 4, gate.GATE_MSG_SIZE)
-	// Plausible identity bytes must not authenticate without trailer metadata.
 	gate.gate_store_u32(buf[:], gate.GATE_MSG_SIZE + gate.GATE_TRAILER_AUDIT_OFF + 20, 42)
 	_, missing := gate.gate_audit_token(buf[:])
 	testing.expect(t, !missing)
@@ -337,8 +333,6 @@ windowserver_gate_mach_round_trip_reports_this_process :: proc(t: ^testing.T) {
 	if !token_ok {return}
 	testing.expect_value(t, gate.gate_audit_pid(&token), u32(posix.getpid()))
 	testing.expect(t, gate.gate_audit_pidversion(&token) != 0)
-	// The CDHash needs a signed image. The linker signs arm64 output ad hoc
-	// and leaves the Intel test binary unsigned, and the gate is arm64 only.
 	when ODIN_ARCH != .arm64 {return}
 	identity_hash: [20]u8
 	identity_status := gate.csops_audittoken(i32(posix.getpid()), 5, &identity_hash, len(identity_hash), &token)
@@ -380,7 +374,6 @@ windowserver_gate_mach_round_trip_reports_this_process :: proc(t: ^testing.T) {
 	testing.expect_value(t, parsed.status, i32(0))
 	testing.expect_value(t, parsed.data0, u64(posix.getpid()))
 
-	// A second command needs a fresh send-once from the same receive right.
 	status_req: Align
 	sn, status_ok := gate.gate_pack_request(status_req.bytes[:], got, reply_port, .Status, 0, 0)
 	testing.expect(t, status_ok)
@@ -431,15 +424,15 @@ windowserver_order_plan_is_validated_and_runs_once :: proc(t: ^testing.T) {
 	testing.expect(t, !gate.order_add(&plan, 42, 0, 0))
 	testing.expect(t, gate.order_add(&plan, 43, -1, 42))
 	testing.expect(t, !gate.order_arm(&plan, 0))
-	testing.expect(t, !gate.order_arm(&plan, 42)) // the trigger is one of the items
-	testing.expect(t, !gate.order_claim(&plan, 99)) // not armed yet
+	testing.expect(t, !gate.order_arm(&plan, 42))
+	testing.expect(t, !gate.order_claim(&plan, 99))
 	testing.expect(t, gate.order_arm(&plan, 99))
 	testing.expect_value(t, plan.generation, u32(1))
-	testing.expect(t, !gate.order_add(&plan, 44, 0, 0)) // armed plans do not grow
+	testing.expect(t, !gate.order_add(&plan, 44, 0, 0))
 	testing.expect(t, !gate.order_claim(&plan, 42))
 	testing.expect(t, gate.order_claim(&plan, 99))
 	testing.expect(t, !gate.order_claim(&plan, 99))
-	testing.expect(t, !gate.order_clear(&plan)) // the server thread has it
+	testing.expect(t, !gate.order_clear(&plan))
 	gate.order_finish(&plan)
 	testing.expect(t, !gate.order_claim(&plan, 99))
 	testing.expect(t, gate.order_clear(&plan))
@@ -447,7 +440,7 @@ windowserver_order_plan_is_validated_and_runs_once :: proc(t: ^testing.T) {
 	for index in 0 ..< gate.ORDER_LIMIT {testing.expect(t, gate.order_add(&plan, u64(100 + index), 0, 0))}
 	testing.expect(t, !gate.order_add(&plan, 200, 0, 0))
 	testing.expect(t, gate.order_arm(&plan, 99))
-	testing.expect(t, gate.order_clear(&plan)) // an armed plan can be withdrawn
+	testing.expect(t, gate.order_clear(&plan))
 	testing.expect(t, !gate.order_claim(&plan, 99))
 	operation, relative := gate.order_unpack(gate.order_pack(-1, 77))
 	testing.expect_value(t, operation, i32(-1))
@@ -468,7 +461,6 @@ windowserver_layout_plan_is_bounded_sealed_and_validated :: proc(t: ^testing.T) 
 	testing.expect(t, !gate.layout_seal(&plan, 99, 8001))
 	for index in 1 ..< gate.LAYOUT_LIMIT {testing.expect(t, gate.layout_add(&plan, u64(42 + index), 400, 450))}
 	testing.expect(t, !gate.layout_add(&plan, 88, 400, 450))
-	// 99 is inside the filled id range once LAYOUT_LIMIT exceeds 57.
 	testing.expect(t, gate.layout_seal(&plan, 1, 8000))
 	testing.expect(t, !gate.layout_add(&plan, 88, 400, 450))
 	testing.expect(t, !gate.layout_seal(&plan, 1, 8000))
@@ -514,22 +506,17 @@ windowserver_receipt_is_once_only_and_generation_bound :: proc(t: ^testing.T) {
 		status, _, _ := gate.receipt_take(slot, generation)
 		return status
 	}
-	// Nothing armed: idle.
 	testing.expect_value(t, take_status(&slot, 0), i32(8))
-	// Arm: generation 1, pending until the matching order-in forwards.
 	gen, ok := gate.receipt_arm(&slot, 42)
 	testing.expect(t, ok)
 	testing.expect_value(t, gen, u32(1))
-	testing.expect_value(t, take_status(&slot, 1), i32(6)) // pending
-	// A busy arm is refused and reports the live generation.
+	testing.expect_value(t, take_status(&slot, 1), i32(6))
 	gen2, ok2 := gate.receipt_arm(&slot, 77)
 	testing.expect(t, !ok2)
 	testing.expect_value(t, gen2, u32(1))
 	testing.expect_value(t, slot.target, u64(42))
-	// A non-matching window does not fire.
 	testing.expect(t, !gate.receipt_fire(&slot, 43, 0, 100))
 	testing.expect_value(t, take_status(&slot, 1), i32(6))
-	// The matching order-in fires exactly once; a stale generation is refused.
 	testing.expect(t, gate.receipt_fire(&slot, 42, -17, 12345))
 	testing.expect(t, !gate.receipt_fire(&slot, 42, 0, 12346))
 	testing.expect_value(t, take_status(&slot, 99), i32(7))
@@ -537,10 +524,7 @@ windowserver_receipt_is_once_only_and_generation_bound :: proc(t: ^testing.T) {
 	testing.expect_value(t, status, i32(0))
 	testing.expect_value(t, result, i32(-17))
 	testing.expect_value(t, ticks, u64(12345))
-	// Consumed: the next read is idle.
 	testing.expect_value(t, take_status(&slot, 1), i32(8))
-	// Cancel before fire: pending work is dropped and a re-arm bumps the
-	// generation so the canceled receipt cannot be replayed.
 	_, ok3 := gate.receipt_arm(&slot, 55)
 	testing.expect(t, ok3)
 	gate.receipt_cancel(&slot)
@@ -553,11 +537,10 @@ windowserver_receipt_is_once_only_and_generation_bound :: proc(t: ^testing.T) {
 @(test)
 windowserver_gate_accepts_watch_commands :: proc(t: ^testing.T) {
 	pid, version: u32
-	// Watch (12) and WatchStatus (13) are in the accepted command range.
 	testing.expect_value(
 		t,
 		gate.gate_decide(&pid, &version, true, 10, 3, gate.GATE_VERSION, u32(gate.Gate_Command.Watch)),
-		i32(4), // unowned: not the owner, but well-formed
+		i32(4),
 	)
 	testing.expect_value(
 		t,
@@ -568,7 +551,6 @@ windowserver_gate_accepts_watch_commands :: proc(t: ^testing.T) {
 @(test)
 windowserver_hold_slot_transitions_are_bounded_and_generation_checked :: proc(t: ^testing.T) {
 	slot: gate.Hold_Slot
-	// Busy arm is rejected and keeps the original target and generation.
 	gen, ok := gate.hold_arm(&slot, 42, gate.HOLD_SCOPE_INLINE)
 	testing.expect(t, ok)
 	testing.expect_value(t, gen, u32(1))
@@ -578,40 +560,33 @@ windowserver_hold_slot_transitions_are_bounded_and_generation_checked :: proc(t:
 	testing.expect(t, !ok2)
 	testing.expect_value(t, gen2, u32(1))
 	testing.expect_value(t, slot.target, u64(42))
-	// Scope: table claim is refused, wrong window is refused.
 	testing.expect(t, !gate.hold_try_claim(&slot, 42, false))
 	testing.expect(t, !gate.hold_try_claim(&slot, 43, true))
-	// Exactly one inline claim wins.
 	testing.expect(t, gate.hold_try_claim(&slot, 42, true))
 	testing.expect(t, !gate.hold_try_claim(&slot, 42, true))
-	// Finish returns the slot to free; the consumed claim flag stays consumed.
 	gate.hold_finish(&slot)
 	_, _, busy2 := gate.hold_busy(&slot)
 	testing.expect(t, !busy2)
 	gen3, ok3 := gate.hold_arm(&slot, 42, gate.HOLD_SCOPE_INLINE)
 	testing.expect(t, ok3)
 	testing.expect_value(t, gen3, u32(2))
-	// Stale generation release is rejected and leaves the slot armed.
 	target7, status7 := gate.hold_release(&slot, 99)
 	testing.expect_value(t, status7, i32(7))
 	testing.expect_value(t, target7, u64(42))
 	_, _, busy3 := gate.hold_busy(&slot)
 	testing.expect(t, busy3)
-	// Current generation releases; a second release is an idempotent no-op.
 	target0, status0 := gate.hold_release(&slot, 2)
 	testing.expect_value(t, status0, i32(0))
 	testing.expect_value(t, target0, u64(42))
 	target_again, status_again := gate.hold_release(&slot, 2)
 	testing.expect_value(t, status_again, i32(0))
 	testing.expect_value(t, target_again, u64(0))
-	// Release before any claim cancels the arm: no claim afterwards.
 	gen4, ok4 := gate.hold_arm(&slot, 55, gate.HOLD_SCOPE_INLINE | gate.HOLD_SCOPE_TABLE)
 	testing.expect(t, ok4)
 	testing.expect_value(t, gen4, u32(3))
 	gate.hold_release(&slot, 0)
 	testing.expect(t, !gate.hold_try_claim(&slot, 55, true))
 	testing.expect(t, !gate.hold_try_claim(&slot, 55, false))
-	// Table scope arms and claims independently.
 	_, ok5 := gate.hold_arm(&slot, 66, gate.HOLD_SCOPE_TABLE)
 	testing.expect(t, ok5)
 	testing.expect(t, !gate.hold_try_claim(&slot, 66, true))
@@ -634,12 +609,11 @@ gate_space_apply_is_owner_only_and_bounds_the_command_set :: proc(t: ^testing.T)
 
 @(test)
 gate_reclaim_only_from_a_confirmed_dead_owner :: proc(t: ^testing.T) {
-	testing.expect(t, !gate.gate_should_reclaim(0, 0, 20, 1, false)) // unowned: normal claim
-	testing.expect(t, !gate.gate_should_reclaim(10, 3, 20, 1, true)) // live owner keeps it
-	testing.expect(t, !gate.gate_should_reclaim(10, 3, 10, 3, false)) // owner re-hello
+	testing.expect(t, !gate.gate_should_reclaim(0, 0, 20, 1, false))
+	testing.expect(t, !gate.gate_should_reclaim(10, 3, 20, 1, true))
+	testing.expect(t, !gate.gate_should_reclaim(10, 3, 10, 3, false))
 	testing.expect(t, gate.gate_should_reclaim(10, 3, 20, 1, false))
-	testing.expect(t, gate.gate_should_reclaim(10, 3, 10, 4, false)) // reused pid, new process
-	// After reclaim the predicate's caller clears the owner; first HELLO wins.
+	testing.expect(t, gate.gate_should_reclaim(10, 3, 10, 4, false))
 	pid, version := u32(0), u32(0)
 	testing.expect_value(t, gate.gate_decide(&pid, &version, true, 20, 1, gate.GATE_VERSION, u32(gate.Gate_Command.Hello)), i32(0))
 	testing.expect_value(t, pid, 20)
@@ -674,27 +648,26 @@ gate_allowlist_accepts_newline_and_comma_lists :: proc(t: ^testing.T) {
 	for list in ([]string{a, "", "\n", b[:39], b + "x", "89ABCDEF89ABCDEF89ABCDEF89ABCDEF89ABCDEF"}) {
 		testing.expect(t, !gate.gate_identity_matches_any(list, hash[:], 0))
 	}
-	testing.expect(t, !gate.gate_identity_matches_any(b, hash[:], 1)) // kernel query failed
+	testing.expect(t, !gate.gate_identity_matches_any(b, hash[:], 1))
 }
 
 @(test)
 gate_allowlist_file_trusted_only_when_root_owned_and_unwritable :: proc(t: ^testing.T) {
 	file, dir := u32(0o100644), u32(0o040755)
 	testing.expect(t, gate.gate_allowlist_trusted(0, file, 41, 0, dir))
-	testing.expect(t, !gate.gate_allowlist_trusted(501, file, 41, 0, dir))          // user-owned file
-	testing.expect(t, !gate.gate_allowlist_trusted(0, 0o100664, 41, 0, dir))        // group-writable
-	testing.expect(t, !gate.gate_allowlist_trusted(0, 0o100646, 41, 0, dir))        // world-writable
-	testing.expect(t, !gate.gate_allowlist_trusted(0, 0o120644, 41, 0, dir))        // symlink
-	testing.expect(t, !gate.gate_allowlist_trusted(0, file, 0, 0, dir))             // empty
+	testing.expect(t, !gate.gate_allowlist_trusted(501, file, 41, 0, dir))
+	testing.expect(t, !gate.gate_allowlist_trusted(0, 0o100664, 41, 0, dir))
+	testing.expect(t, !gate.gate_allowlist_trusted(0, 0o100646, 41, 0, dir))
+	testing.expect(t, !gate.gate_allowlist_trusted(0, 0o120644, 41, 0, dir))
+	testing.expect(t, !gate.gate_allowlist_trusted(0, file, 0, 0, dir))
 	testing.expect(t, !gate.gate_allowlist_trusted(0, file, gate.GATE_CLIENTS_LIMIT + 1, 0, dir))
-	testing.expect(t, !gate.gate_allowlist_trusted(0, file, 41, 501, dir))          // user-owned dir
-	testing.expect(t, !gate.gate_allowlist_trusted(0, file, 41, 0, 0o040777))       // writable dir: swap
-	testing.expect(t, !gate.gate_allowlist_trusted(0, file, 41, 0, 0o120755))       // dir is a symlink
+	testing.expect(t, !gate.gate_allowlist_trusted(0, file, 41, 501, dir))
+	testing.expect(t, !gate.gate_allowlist_trusted(0, file, 41, 0, 0o040777))
+	testing.expect(t, !gate.gate_allowlist_trusted(0, file, 41, 0, 0o120755))
 }
 
 @(test)
 dispatch_redirect_encoder_reproduces_skylight_instructions :: proc(t: ^testing.T) {
-	// 26B123 and 26A434 PKGTransactionCommit table loads, from the build models.
 	cases := [2]struct {
 		pc, table: u64,
 		words: [2]u32,
@@ -731,7 +704,6 @@ gate_layout_submit_round_trips_items_and_rejects_bad_sizes :: proc(t: ^testing.T
 	testing.expect(t, decoded_ok)
 	testing.expect_value(t, count, 3)
 	for item, index in items {testing.expect_value(t, decoded[index], item)}
-	// A count that disagrees with msgh_size is refused, never read past.
 	gate.gate_store_u32(buffer[:], gate.GATE_ITEMS_HEADER_OFF, 4)
 	_, _, mismatch_ok := gate.gate_unpack_items(buffer[:])
 	testing.expect(t, !mismatch_ok)
@@ -807,7 +779,6 @@ gate_present_mask_selects_only_issued_ops :: proc(t: ^testing.T) {
 	testing.expect(t, !gate.present_claims(0x0e, gate.PRESENT_MASK + 1))
 }
 
-// Any supported build's UUID; protocol tests only need a known identity.
 test_ordering_uuid :: proc() -> [16]u8 {
 	targets := gate.BUILD_TARGETS
 	return targets[0].ordering_image_uuid

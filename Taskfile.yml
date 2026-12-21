@@ -13,11 +13,7 @@ vars:
   INSTALL_DIR: /usr/local/bin
   CPU_FLAGS:
     sh: 'test "$(uname -m)" != arm64 || echo -target-features:pauth'
-  # Odin names a procedure's static variable after a checker entity number
-  # that changes from build to build. tools/unstable-symbols.txt keeps those
-  # names out of the symbol table, so one revision links to the same bytes.
   LINK_FLAGS: '-F/System/Library/PrivateFrameworks -Wl,-non_global_symbols_strip_list,{{.ROOT_DIR}}/tools/unstable-symbols.txt -Wl,-unexported_symbols_list,{{.ROOT_DIR}}/tools/unstable-symbols.txt'
-  # One readable line per build step; failures print the command and output.
   STEP: bin/step
 
 env:
@@ -25,7 +21,6 @@ env:
 
 tasks:
   build:step:
-    # Every build step runs through bin/step; built once per invocation.
     run: once
     silent: true
     desc: Build the step runner that formats build output
@@ -53,8 +48,6 @@ tasks:
       - '{{.CODESIGN}} --force --sign - --identifier tech.shoji.dev bin/dev-amd64'
   build:inspector:
     deps: [build:step]
-    # Shared by parallel deps (addition, loader); one run per invocation
-    # so concurrent builds do not race on the same .new output.
     run: once
     desc: Build the native inspector CLI
     silent: true
@@ -72,8 +65,6 @@ tasks:
       - '{{.ODIN}} build tools/inspector -target:darwin_amd64 -out:bin/inspector-amd64 -o:speed -warnings-as-errors'
       - '{{.CODESIGN}} --force --sign - --identifier tech.shoji.inspector bin/inspector-amd64'
   build:harness:
-    # Shared by parallel deps (addition, loader); one run per invocation
-    # so concurrent builds do not race on the same .new output.
     run: once
     desc: Build the native harness CLI
     sources: [tools/harness/main.odin, 'tools/harness/harness/*.odin', 'tools/inspector/inspect/*.odin', 'tools/common/*.odin', 'src/*.odin', 'src/**/*.odin']
@@ -136,7 +127,6 @@ tasks:
         if [ ! -x bin/odin-arm64e ]; then
           ./bin/dev build-arm64e
         fi
-      # The app bundle is the whole runtime: executable, loader and Dock payload.
       - task: build:app
       - tools/macos/install.sh install bin "{{.INSTALL_DIR}}"
   uninstall:
@@ -191,7 +181,6 @@ tasks:
     cmds:
       - task: build:app
       - ./bin/Shoji.app/Contents/MacOS/shoji service update --dry-run
-      # Stage first so a first attachment does not load the previous file.
       - task: install:windowserver
       - ./bin/Shoji.app/Contents/MacOS/shoji service update
   debug:
@@ -295,7 +284,6 @@ tasks:
       - |
         set -u
         log=$(mktemp)
-        # Task's shell reports $! as a job id, so reap by the real command line.
         server_pid() {
           ps -axo pid=,command= | awk '/\/bin\/shoji-display-run display$/ && !/awk/ {print $1; exit}'
         }
@@ -350,7 +338,6 @@ tasks:
   fmt:
     desc: Format Odin source and tests
     cmds:
-      # odinfmt's parser does not yet understand native asm templates.
       - >-
         rg --files src tests -g '*.odin' -g '!calls_*.odin' -g '!registers_*.odin' -g '!state_arm64.odin' |
         while IFS= read -r file; do {{.ODINFMT}} -w=true "$file" || exit; done
@@ -448,7 +435,6 @@ tasks:
           exit 0
         fi
         sudo /usr/bin/install -d -o root -g wheel -m 755 "$directory"
-        # Replace the file and flush it. Existing users keep their old pages.
         sudo /usr/bin/install -S -o root -g wheel -m 644 bin/shoji-ws.dylib "$installed"
         printf '  ✓ staged %s\n' "$installed"
         printf '  A resident copy stays active until WindowServer next starts.\n'
@@ -498,7 +484,6 @@ tasks:
       - lipo -create {{.BINARY}} bin/shoji-amd64 -output bin/universal/shoji.new
       - lipo -create bin/shoji-sa.dylib bin/shoji-sa-amd64.dylib -output bin/universal/shoji-sa.dylib
       - cp bin/shoji-loader bin/universal/shoji-loader
-      # The gate payload is arm64e only: WindowServer has no Intel gate.
       - cp bin/shoji-ws.dylib bin/universal/shoji-ws.dylib
       - lipo -create bin/dev bin/dev-amd64 -output bin/universal/dev
       - '{{.CODESIGN}} --force --sign - --identifier tech.shoji.development bin/universal/dev'
@@ -518,9 +503,6 @@ tasks:
     desc: Inspect the bootstraps that get copied into targets for external references
     deps: [build, build:amd64, build:inspector]
     cmds:
-      # The arm64 executable always spawns the loader and dead-strips its own
-      # bootstrap section; the amd64 executable and the arm64e loader carry
-      # the live in-process injectors.
       - ./bin/inspector check-bootstrap bin/shoji-amd64 bin/shoji-loader
   loader:
     deps: [build:step, build:inspector]

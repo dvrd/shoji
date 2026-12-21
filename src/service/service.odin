@@ -73,7 +73,6 @@ configuration :: proc(
 		if !support.regular(path) {return "", "config must be a regular file"}
 		append(&args, "-c", path)
 	}
-	// The daemon resolves the Dock payload beside its own binary.
 	if dock_payload {append(&args, "--sa")}
 	b := strings.builder_make(context.allocator)
 	strings.write_string(
@@ -90,9 +89,6 @@ configuration :: proc(
 			fmt.tprintf("<string>%s</string>", escape(arg)),
 		)
 	}
-	// The compositor is opt-in; the daemon reads SHOJI_COMPOSITOR from its own
-	// environment, which launchd supplies only from the plist (a domain-level
-	// launchctl setenv does not reach an already-defined agent).
 	if compositor {
 		strings.write_string(
 			&b,
@@ -314,8 +310,6 @@ stop :: proc(m: Service_Manager) -> string {
 	r := launch(m, "bootout", target(m)); if r.code != 0 {
 		return support.cat("launchctl bootout failed: ", r.diagnostic)
 	}
-	// bootout can return while the old job is still registered. Wait for
-	// removal so an immediate start cannot mistake it for the replacement.
 	start := time.tick_now()
 	for loaded(m) {
 		if time.tick_since(start) >= 30 * time.Second {
@@ -410,7 +404,6 @@ service_cli :: proc(args: []string, default_binary: string) -> int {
 	case "uninstall":
 		err = uninstall(m)
 	case "status":
-		// launchd reports the process; the daemon reports degraded features.
 		return service_status(m, o.flags["verbose"])
 	case:
 		err = "unknown service command"

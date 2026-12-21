@@ -1,26 +1,12 @@
 package display
 
-// WindowServer takes the pid of a connection from the task that asked for
-// it. Every relayed connection is asked for by Shoji, so WindowServer files
-// all the apps as one process.
-//
-// __XSetProcessNotifyInterests (26A434 0x187540a80) keeps one sorted list of
-// notification types per process and checks each request against it: mode 2
-// must add one type to the list, mode 3 must remove one, mode 1 must match
-// it. Two apps at once fail that check with 1010, and SkyLight aborts the
-// app on 1010 (ProcessNotifier::add_callback).
-//
-// Every request carries the app's whole list, so Shoji keeps a list per app
-// and sends WindowServer mode 0, which stores the list it is given, with the
-// types of all apps together.
-
 SET_PROCESS_NOTIFY_INTERESTS :: u32(30378)
 INTERESTS_MODE_OFFSET :: 0x20
 INTERESTS_COUNT_OFFSET :: 0x24
 INTERESTS_TYPES_OFFSET :: 0x28
 INTERESTS_MODE_SET :: u32(0)
-INTERESTS_WIRE_LIMIT :: 0x400 // the handler rejects a longer list
-INTERESTS_APP_LIMIT :: 256 // types one app may ask for
+INTERESTS_WIRE_LIMIT :: 0x400
+INTERESTS_APP_LIMIT :: 256
 INTERESTS_APPS :: 32
 
 Interest_App :: struct {
@@ -41,7 +27,6 @@ interests_find :: proc "contextless" (table: ^Interests, pid: u32) -> int {
 	return -1
 }
 
-// Replace one app's list. False when the table or the app's list is full.
 interests_set :: proc "contextless" (table: ^Interests, pid: u32, types: []u32) -> bool {
 	if pid == 0 || len(types) > INTERESTS_APP_LIMIT {return false}
 	index := interests_find(table, pid)
@@ -65,7 +50,6 @@ interests_drop :: proc "contextless" (table: ^Interests, pid: u32) {
 	table.apps[table.count] = {}
 }
 
-// Every app's types, ascending, each once. False when out is too short.
 interests_union :: proc "contextless" (table: ^Interests, out: []u32) -> (count: int, ok: bool) {
 	for &app in table.apps[:table.count] {
 		for kind in app.types[:app.count] {
@@ -85,8 +69,6 @@ interests_union :: proc "contextless" (table: ^Interests, out: []u32) -> (count:
 	return count, true
 }
 
-// The app's list in a SetProcessNotifyInterests request. ok is false for any
-// other message and for one the handler would reject for its size.
 process_interests :: proc "contextless" (buf: []u8, size: u32) -> (count: int, ok: bool) {
 	if int(size) > len(buf) || size < u32(INTERESTS_TYPES_OFFSET) {return}
 	bits, bits_ok := load_u32(buf, 0)
@@ -98,9 +80,6 @@ process_interests :: proc "contextless" (buf: []u8, size: u32) -> (count: int, o
 	return int(n), true
 }
 
-// Record the app's list and rewrite the request to set the list of all apps.
-// The message is left as it came when it is another message, when a table is
-// full, or when the buffer cannot hold the longer list.
 merge_process_interests :: proc "contextless" (table: ^Interests, buf: []u8, size, pid: u32) -> (out_size: u32, merged: bool) {
 	out_size = size
 	count, ok := process_interests(buf, size)

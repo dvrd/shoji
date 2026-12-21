@@ -2,9 +2,6 @@ package gate
 
 foreign import system "system:System"
 
-// Pin the exact signed controller artifact, not its path or caller-supplied PID.
-// Empty/malformed policy refuses every client. Ad-hoc signatures identify a
-// build artifact; they do not establish an Apple developer/team identity.
 gate_identity_matches :: proc "contextless" (expected: string, observed: []u8, query_status: i32) -> bool {
 	if query_status != 0 || len(expected) != 40 || len(observed) != 20 {return false}
 	for i in 0 ..< 20 {
@@ -20,9 +17,6 @@ gate_identity_matches :: proc "contextless" (expected: string, observed: []u8, q
 	return true
 }
 
-// Allowlist form: 40-hex CDHashes separated by commas or whitespace (the
-// build-time pins, or the root-owned clients file). Any match authorizes;
-// empty or malformed entries never match.
 gate_identity_matches_any :: proc "contextless" (expected_list: string, observed: []u8, query_status: i32) -> bool {
 	if query_status != 0 {return false}
 	start := 0
@@ -39,10 +33,6 @@ gate_allowlist_separator :: proc "contextless" (ch: u8) -> bool {
 	return ch == ',' || ch == '\n' || ch == '\r' || ch == ' ' || ch == '\t'
 }
 
-// Runtime allowlist: Shoji's root installer records each update's CDHash in
-// a file beside the payload, so an update needs no payload rebuild or
-// WindowServer restart. Without an Apple team identity, trust comes from
-// root ownership: only root may have written the file or its directory.
 GATE_CLIENTS_LIMIT :: 4096
 S_IFMT_BITS :: 0o170000
 S_IFREG_BITS :: 0o100000
@@ -58,7 +48,6 @@ foreign system {
 	csops_audittoken :: proc "c" (pid: i32, operation: u32, buffer: rawptr, size: uintptr, token: ^Audit_Token) -> i32 ---
 }
 
-// Any list may authorize; the kernel is queried once.
 gate_client_identity :: proc(token: ^Audit_Token, expected_lists: ..string) -> bool {
 	usable := false
 	for list in expected_lists {if len(list) >= 40 {usable = true}}
@@ -66,8 +55,6 @@ gate_client_identity :: proc(token: ^Audit_Token, expected_lists: ..string) -> b
 	pid := gate_audit_pid(token)
 	if pid == 0 || pid > 0x7fffffff {return false}
 	hash: [20]u8
-	// CS_OPS_CDHASH=5. The kernel binds this query to pidversion in token,
-	// avoiding the PID-reuse race of a path-based signature check.
 	status := csops_audittoken(i32(pid), 5, &hash, len(hash), token)
 	for list in expected_lists {
 		if gate_identity_matches_any(list, hash[:], status) {return true}

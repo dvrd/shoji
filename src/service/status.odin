@@ -1,9 +1,5 @@
 package service
 
-// `shoji service status`: a compact summary of what launchd knows about the
-// process and what the daemon knows about its features. Parsing and rendering
-// are pure so they can be tested; `--verbose` keeps the raw launchd dump.
-
 import "core:encoding/json"
 import "core:fmt"
 import "core:os"
@@ -29,8 +25,6 @@ Status_Style :: struct {
 	home: string,
 }
 
-// Reads top-level `key = value` lines and the `-c` argument of the launchd
-// dump. Unknown keys are ignored, so new launchd fields do not break it.
 launchd_status_parse :: proc(text: string) -> Launchd_Status {
 	s: Launchd_Status
 	in_arguments, want_config := false, false
@@ -66,7 +60,6 @@ launchd_status_parse :: proc(text: string) -> Launchd_Status {
 	return s
 }
 
-// Color only an interactive stdout, and honor NO_COLOR.
 stdout_color :: proc() -> bool {
 	no_color := os.get_env("NO_COLOR", context.temp_allocator) != ""
 	return isatty(i32(posix.STDOUT_FILENO)) != 0 && !no_color
@@ -83,7 +76,6 @@ RED :: "31"
 DIM :: "2"
 BOLD :: "1"
 
-// Shortens the home prefix and the app bundle's inner executable path.
 status_path :: proc(style: Status_Style, path: string) -> string {
 	p := path
 	if at := strings.index(p, ".app/Contents/MacOS/"); at >= 0 {p = p[:at + 4]}
@@ -208,8 +200,6 @@ status_render_health :: proc(b: ^strings.Builder, style: Status_Style, h: health
 	}
 }
 
-// `health_error` is set when the daemon could not answer; the launchd part
-// is still shown so a crashed or stopped daemon remains diagnosable.
 status_render :: proc(
 	b: ^strings.Builder,
 	style: Status_Style,

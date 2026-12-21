@@ -1,298 +1,291 @@
 package txn
 
-// Argument shape of every transaction op, by PKGTransaction dispatch index.
-// Copied from each build's model/transaction-shapes.txt, which
-// `spelunker port decode-shapes` derives from the server handlers. The
-// letters are explained at txn_fields. "?" is an op the derivation gives no
-// shape: txn_fields has the two that were read by hand, and 0x58 has no
-// handler. Index 0 is not an op.
-
 TXN_SHAPES_26A434 := [?]string {
 	"?",
-	"ibi",        // 0x01 OrderWindow
-	"ibi",        // 0x02 OrderWindowGroup
-	"iff",        // 0x03 SetWindowAlpha
-	"if",         // 0x04 SetWindowBrightness
-	"iik",        // 0x05 SetWindowGlobalClipShape
-	"ii",         // 0x06 SetWindowLevel
-	"iik",        // 0x07 SetWindowOpaqueShape
-	"?",          // 0x08 SetWindowProperty
-	"ib",         // 0x09 SetWindowReleasesBackingOnOrderOut
-	"id",         // 0x0a SetWindowResolution
-	"iik",        // 0x0b SetWindowShape
-	"ii",         // 0x0c SetWindowSubLevel
-	"i",          // 0x0d ResetWindowSubLevel
-	"if",         // 0x0e SetWindowSystemAlpha
-	"iiidddddd",  // 0x0f SetWindowTransform
-	"idddddddddddddddd",// 0x10 SetWindowTransform3D
-	"?",          // 0x11 SetWindowWarp
-	"iddddi",     // 0x12 SetWindowLockedBounds
-	"ii",         // 0x13 ClearWindowLockedBounds
-	"ii",         // 0x14 SetWindowSystemLevel
-	"i",          // 0x15 ClearWindowSystemLevel
-	"idd",        // 0x16 MoveWindowWithGroup
-	"i",          // 0x17 ResetWindow
-	"ii",         // 0x18 AddWindowToSpace
-	"ii",         // 0x19 RemoveWindowFromSpace
-	"ii",         // 0x1a RemoveWindowFromSpaces
-	"iii",        // 0x1b AddWindowToSpaceAndRemoveFromSpaces
-	"iidddddd",   // 0x1c SetSpaceTransform
-	"iik",        // 0x1d SetSpaceShape
-	"ii",         // 0x1e SetSpaceAbsoluteLevel
-	"ii",         // 0x1f SetSpaceOrderingWeight
-	"if",         // 0x20 SetSpaceAlpha
-	"i",          // 0x21 ShowSpace
-	"i",          // 0x22 HideSpace
-	"a",          // 0x23 WillSwitchSpaces
-	"if",         // 0x24 SetMenuBarSystemOverrideAlpha
-	"",           // 0x25 ClearMenuBarSystemOverrideAlphas
-	"i",          // 0x26 ResetSpaceMenuBar
-	"i",          // 0x27 DestroySpace
-	"ii(i)",      // 0x28 MoveWindowsToManagedSpace
-	"iii",        // 0x29 SpaceTileMoveToSpaceAtIndex
-	"i",          // 0x2a SetManagedDisplayCurrentSpace
-	"ub",         // 0x2b SetManagedDisplayIsAnimating
-	"iii",        // 0x2c SetEventCapture
-	"b",          // 0x2d DeferWindowMoveEvents
-	"ik",         // 0x2e UpdateRegion
-	"iik",        // 0x2f SetWindowClipShape
-	"bb",         // 0x30 OverrideAppSleepNotifications
-	"iiik",       // 0x31 PostNotification
-	"i",          // 0x32 SetClientAdvisory
-	"iiiii",      // 0x33 BindSurface
-	"iibi",       // 0x34 OrderSurface
-	"iidddd",     // 0x35 SetSurfaceBounds
-	"iib",        // 0x36 SetSurfaceOpacity
-	"iid",        // 0x37 SetSurfaceResolution
-	"ib",         // 0x38 SetChameleonUpdatesEnabled
-	"",           // 0x39 SetBackdropChameleonContribution
-	"iisiifi",    // 0x3a SystemStatusBarRegisterSortedWindow
-	"iisii",      // 0x3b SystemStatusBarRegisterReplicantWindow
-	"i",          // 0x3c SystemStatusBarUnregisterWindow
-	"iddddi",     // 0x3d SystemStatusBarSetSelectedContentFrame
-	"if",         // 0x3e SystemStatusBarSetDropPriority
-	"id",         // 0x3f SetSafeApertureSpaceReveal
-	"d",          // 0x40 SetSafeApertureOverride
-	"iiddb",      // 0x41 SetWindowOriginRelativeToWindow
-	"iddi",       // 0x42 MoveWindowOnMatchingDisplayChangedSeed
-	"iik",        // 0x43 SetWindowDirectTouchEventShape
-	"iik",        // 0x44 SetWindowDirectTouchEventShapePath
-	"iik",        // 0x45 SetWindowEventShape
-	"iik",        // 0x46 SetWindowEventShapePath
-	"ib",         // 0x47 SetWindowPrefersCurrentSpace
-	"ip",         // 0x48 SetWindowShadowProperties
-	"ib",         // 0x49 SetWindowActiveShadowLegacy
-	"iiiiiddddk", // 0x4a SetWindowCornerMask
-	"iik",        // 0x4b SetWindowDragRegion
-	"iik",        // 0x4c SetWindowActivationRegion
-	"iik",        // 0x4d SetWindowButtonRegion
-	"iik",        // 0x4e SetWindowSpecialCommandRegion
-	"iik",        // 0x4f SetWindowCursorRestrictionShape
-	"ib",         // 0x50 SetWindowHasKeyAppearance
-	"ib",         // 0x51 SetWindowHasMainAppearance
-	"iffff",      // 0x52 SetChameleonOverrideColor
-	"i",          // 0x53 InvalidateWindowShadow
-	"iifff",      // 0x54 SetSurfaceLayerBackingOptions
-	"ii",         // 0x55 AddWindowToWindowMovementGroup
-	"ii",         // 0x56 RemoveWindowFromWindowMovementGroup
-	"i",          // 0x57 ClearWindowMovementGroup
-	"?",          // 0x58 
-	"ibi",        // 0x59 AddWindowToWindowOrderingGroup
-	"i",          // 0x5a RemoveWindowFromWindowOrderingGroup
-	"i",          // 0x5b ClearWindowOrderingGroup
-	"",           // 0x5c ReorderWindows
-	"iiii",       // 0x5d OrderWindowGroupFrontConditionally
-	"iii",        // 0x5e SetSurfaceColorSpace
-	"ii",         // 0x5f RemoveSurface
-	"idddd",      // 0x60 SpaceFinishedResizeForRect
-	"iid",        // 0x61 SetMenuBarCompanionWindow
-	"ibbbbi(iiiiiiiffiibbbiddddddddi(f))",// 0x62 SetMenuBars
-	"iddddi",     // 0x63 SystemStatusBarSetItemPrivacyIndicator
-	"iik",        // 0x64 SetWindowResizeEventShape
-	"iik",        // 0x65 SetWindowDirectTouchResizeEventShape
-	"i(i)",       // 0x66 SetGlobalVisibleWindowList
-	"iddddi",     // 0x67 MoveWindowForServerSideDrag
-	"ibi",        // 0x68 SafeOrderWindowGroup
-	"id",         // 0x69 SetWindowCornerRadius
-	"i",          // 0x6a ClearWindowCornerRadius
-	"id",         // 0x6b SetWindowSystemCornerRadius
-	"i",          // 0x6c ClearWindowSystemCornerRadius
-	"ii",         // 0x6d SetWindowCornerRadiusMaskedCorners
-	"idddd",      // 0x6e SetWindowCornerRadii
-	"i",          // 0x6f ClearWindowCornerRadii
-	"ii",         // 0x70 SetWindowOverlayContext
-	"ip",         // 0x71 SetWindowSystemShadowProperties
-	"ii",         // 0x72 SetWindowDesiredFilteringLevel
-	"ib",         // 0x73 SetWindowCreatesOverlayCompositingGroup
-	"ii",         // 0x74 SpaceRebuildMenuBar
-	"",           // 0x75 EnsureSpaceSwitchToActiveProcess
-	"iiib",       // 0x76 SetWindowTags
-	"ib",         // 0x77 SetSystemSuppressOnAllWorkspaces
-	"ib",         // 0x78 SetWindowShouldIgnoreHDR
-	"ii(i)",      // 0x79 BatchReassociateWindowsToSpace
-	"ib",         // 0x7a SetWindowIsActiveOffscreen
-	"iik",        // 0x7b SetWindowBoundsPath
-	"ii",         // 0x7c AddWindowToCaptureGroup
-	"ii",         // 0x7d RemoveWindowFromCaptureGroup
-	"d",          // 0x7e SetMenuBarOverrideMaximumReveal
-	"iddi",       // 0x7f DragWindowRelativeToMouse
-	"ib",         // 0x80 SetPluginRenderingIsUnrestrictedForWindow
-	"b",          // 0x81 SetDesktopEffectsCalculationIsEnabled
-	"i",          // 0x82 RequestSwitchToSpaceForWindow
-	"i(i)ai",     // 0x83 AddWindowsToSpacesAndRemoveFromSpaces
-	"iik",        // 0x84 RestoreApplicationPersistencePropertyListForWindow
-	"iui",        // 0x85 MoveManagedSpaceToDisplayAfterSpace
-	"if",         // 0x86 SetWindowContentBlurRadius
-	"ii",         // 0x87 SystemStatusBarSetOverflowSpecifierPriority
-	"b",          // 0x88 SetMenuBarOverrideStatusBarClipping
-	"",           // 0x89 SynchronousDisplayReconfigRegister
-	"",           // 0x8a SynchronousDisplayReconfigUnregister
-	"",           // 0x8b SynchronousDisplayReconfigClientReady
-	"iik",        // 0x8c SetWindowTouchDragRegion
+	"ibi",
+	"ibi",
+	"iff",
+	"if",
+	"iik",
+	"ii",
+	"iik",
+	"?",
+	"ib",
+	"id",
+	"iik",
+	"ii",
+	"i",
+	"if",
+	"iiidddddd",
+	"idddddddddddddddd",
+	"?",
+	"iddddi",
+	"ii",
+	"ii",
+	"i",
+	"idd",
+	"i",
+	"ii",
+	"ii",
+	"ii",
+	"iii",
+	"iidddddd",
+	"iik",
+	"ii",
+	"ii",
+	"if",
+	"i",
+	"i",
+	"a",
+	"if",
+	"",
+	"i",
+	"i",
+	"ii(i)",
+	"iii",
+	"i",
+	"ub",
+	"iii",
+	"b",
+	"ik",
+	"iik",
+	"bb",
+	"iiik",
+	"i",
+	"iiiii",
+	"iibi",
+	"iidddd",
+	"iib",
+	"iid",
+	"ib",
+	"",
+	"iisiifi",
+	"iisii",
+	"i",
+	"iddddi",
+	"if",
+	"id",
+	"d",
+	"iiddb",
+	"iddi",
+	"iik",
+	"iik",
+	"iik",
+	"iik",
+	"ib",
+	"ip",
+	"ib",
+	"iiiiiddddk",
+	"iik",
+	"iik",
+	"iik",
+	"iik",
+	"iik",
+	"ib",
+	"ib",
+	"iffff",
+	"i",
+	"iifff",
+	"ii",
+	"ii",
+	"i",
+	"?",
+	"ibi",
+	"i",
+	"i",
+	"",
+	"iiii",
+	"iii",
+	"ii",
+	"idddd",
+	"iid",
+	"ibbbbi(iiiiiiiffiibbbiddddddddi(f))",
+	"iddddi",
+	"iik",
+	"iik",
+	"i(i)",
+	"iddddi",
+	"ibi",
+	"id",
+	"i",
+	"id",
+	"i",
+	"ii",
+	"idddd",
+	"i",
+	"ii",
+	"ip",
+	"ii",
+	"ib",
+	"ii",
+	"",
+	"iiib",
+	"ib",
+	"ib",
+	"ii(i)",
+	"ib",
+	"iik",
+	"ii",
+	"ii",
+	"d",
+	"iddi",
+	"ib",
+	"b",
+	"i",
+	"i(i)ai",
+	"iik",
+	"iui",
+	"if",
+	"ii",
+	"b",
+	"",
+	"",
+	"",
+	"iik",
 }
 
 TXN_SHAPES_26B123 := [?]string {
 	"?",
-	"ibi",        // 0x01 OrderWindow
-	"ibi",        // 0x02 OrderWindowGroup
-	"iff",        // 0x03 SetWindowAlpha
-	"if",         // 0x04 SetWindowBrightness
-	"iik",        // 0x05 SetWindowGlobalClipShape
-	"ii",         // 0x06 SetWindowLevel
-	"iik",        // 0x07 SetWindowOpaqueShape
-	"?",          // 0x08 SetWindowProperty
-	"ib",         // 0x09 SetWindowReleasesBackingOnOrderOut
-	"id",         // 0x0a SetWindowResolution
-	"iik",        // 0x0b SetWindowShape
-	"ii",         // 0x0c SetWindowSubLevel
-	"i",          // 0x0d ResetWindowSubLevel
-	"if",         // 0x0e SetWindowSystemAlpha
-	"iiidddddd",  // 0x0f SetWindowTransform
-	"idddddddddddddddd",// 0x10 SetWindowTransform3D
-	"?",          // 0x11 SetWindowWarp
-	"iddddi",     // 0x12 SetWindowLockedBounds
-	"ii",         // 0x13 ClearWindowLockedBounds
-	"ii",         // 0x14 SetWindowSystemLevel
-	"i",          // 0x15 ClearWindowSystemLevel
-	"idd",        // 0x16 MoveWindowWithGroup
-	"i",          // 0x17 ResetWindow
-	"ii",         // 0x18 AddWindowToSpace
-	"ii",         // 0x19 RemoveWindowFromSpace
-	"ii",         // 0x1a RemoveWindowFromSpaces
-	"iii",        // 0x1b AddWindowToSpaceAndRemoveFromSpaces
-	"iidddddd",   // 0x1c SetSpaceTransform
-	"iik",        // 0x1d SetSpaceShape
-	"ii",         // 0x1e SetSpaceAbsoluteLevel
-	"ii",         // 0x1f SetSpaceOrderingWeight
-	"if",         // 0x20 SetSpaceAlpha
-	"i",          // 0x21 ShowSpace
-	"i",          // 0x22 HideSpace
-	"a",          // 0x23 WillSwitchSpaces
-	"if",         // 0x24 SetMenuBarSystemOverrideAlpha
-	"",           // 0x25 ClearMenuBarSystemOverrideAlphas
-	"i",          // 0x26 ResetSpaceMenuBar
-	"i",          // 0x27 DestroySpace
-	"ii(i)",      // 0x28 MoveWindowsToManagedSpace
-	"iii",        // 0x29 SpaceTileMoveToSpaceAtIndex
-	"i",          // 0x2a SetManagedDisplayCurrentSpace
-	"ub",         // 0x2b SetManagedDisplayIsAnimating
-	"iii",        // 0x2c SetEventCapture
-	"b",          // 0x2d DeferWindowMoveEvents
-	"ik",         // 0x2e UpdateRegion
-	"iik",        // 0x2f SetWindowClipShape
-	"bb",         // 0x30 OverrideAppSleepNotifications
-	"iiik",       // 0x31 PostNotification
-	"i",          // 0x32 SetClientAdvisory
-	"iiiii",      // 0x33 BindSurface
-	"iibi",       // 0x34 OrderSurface
-	"iidddd",     // 0x35 SetSurfaceBounds
-	"iib",        // 0x36 SetSurfaceOpacity
-	"iid",        // 0x37 SetSurfaceResolution
-	"ib",         // 0x38 SetChameleonUpdatesEnabled
-	"",           // 0x39 SetBackdropChameleonContribution
-	"iisiifi",    // 0x3a SystemStatusBarRegisterSortedWindow
-	"iisii",      // 0x3b SystemStatusBarRegisterReplicantWindow
-	"i",          // 0x3c SystemStatusBarUnregisterWindow
-	"iddddi",     // 0x3d SystemStatusBarSetSelectedContentFrame
-	"if",         // 0x3e SystemStatusBarSetDropPriority
-	"id",         // 0x3f SetSafeApertureSpaceReveal
-	"d",          // 0x40 SetSafeApertureOverride
-	"iiddb",      // 0x41 SetWindowOriginRelativeToWindow
-	"iddi",       // 0x42 MoveWindowOnMatchingDisplayChangedSeed
-	"iik",        // 0x43 SetWindowDirectTouchEventShape
-	"iik",        // 0x44 SetWindowDirectTouchEventShapePath
-	"iik",        // 0x45 SetWindowEventShape
-	"iik",        // 0x46 SetWindowEventShapePath
-	"ib",         // 0x47 SetWindowPrefersCurrentSpace
-	"ip",         // 0x48 SetWindowShadowProperties
-	"ib",         // 0x49 SetWindowActiveShadowLegacy
-	"iiiiiddddk", // 0x4a SetWindowCornerMask
-	"iik",        // 0x4b SetWindowDragRegion
-	"iik",        // 0x4c SetWindowActivationRegion
-	"iik",        // 0x4d SetWindowButtonRegion
-	"iik",        // 0x4e SetWindowSpecialCommandRegion
-	"iik",        // 0x4f SetWindowCursorRestrictionShape
-	"ib",         // 0x50 SetWindowHasKeyAppearance
-	"ib",         // 0x51 SetWindowHasMainAppearance
-	"iffff",      // 0x52 SetChameleonOverrideColor
-	"i",          // 0x53 InvalidateWindowShadow
-	"iifff",      // 0x54 SetSurfaceLayerBackingOptions
-	"ii",         // 0x55 AddWindowToWindowMovementGroup
-	"ii",         // 0x56 RemoveWindowFromWindowMovementGroup
-	"i",          // 0x57 ClearWindowMovementGroup
-	"?",          // 0x58 
-	"ibi",        // 0x59 AddWindowToWindowOrderingGroup
-	"i",          // 0x5a RemoveWindowFromWindowOrderingGroup
-	"i",          // 0x5b ClearWindowOrderingGroup
-	"",           // 0x5c ReorderWindows
-	"iiii",       // 0x5d OrderWindowGroupFrontConditionally
-	"iii",        // 0x5e SetSurfaceColorSpace
-	"ii",         // 0x5f RemoveSurface
-	"idddd",      // 0x60 SpaceFinishedResizeForRect
-	"iid",        // 0x61 SetMenuBarCompanionWindow
-	"ibbbbi(iiiiiiiffiibbbiddddddddi(f))",// 0x62 SetMenuBars
-	"iddddi",     // 0x63 SystemStatusBarSetItemPrivacyIndicator
-	"iik",        // 0x64 SetWindowResizeEventShape
-	"iik",        // 0x65 SetWindowDirectTouchResizeEventShape
-	"i(i)",       // 0x66 SetGlobalVisibleWindowList
-	"iddddi",     // 0x67 MoveWindowForServerSideDrag
-	"ibi",        // 0x68 SafeOrderWindowGroup
-	"id",         // 0x69 SetWindowCornerRadius
-	"i",          // 0x6a ClearWindowCornerRadius
-	"id",         // 0x6b SetWindowSystemCornerRadius
-	"i",          // 0x6c ClearWindowSystemCornerRadius
-	"ii",         // 0x6d SetWindowCornerRadiusMaskedCorners
-	"idddd",      // 0x6e SetWindowCornerRadii
-	"i",          // 0x6f ClearWindowCornerRadii
-	"ii",         // 0x70 SetWindowOverlayContext
-	"ip",         // 0x71 SetWindowSystemShadowProperties
-	"ii",         // 0x72 SetWindowDesiredFilteringLevel
-	"ib",         // 0x73 SetWindowCreatesOverlayCompositingGroup
-	"ii",         // 0x74 SpaceRebuildMenuBar
-	"",           // 0x75 EnsureSpaceSwitchToActiveProcess
-	"iiib",       // 0x76 SetWindowTags
-	"ib",         // 0x77 SetSystemSuppressOnAllWorkspaces
-	"ib",         // 0x78 SetWindowShouldIgnoreHDR
-	"ii(i)",      // 0x79 BatchReassociateWindowsToSpace
-	"ib",         // 0x7a SetWindowIsActiveOffscreen
-	"iik",        // 0x7b SetWindowBoundsPath
-	"ii",         // 0x7c AddWindowToCaptureGroup
-	"ii",         // 0x7d RemoveWindowFromCaptureGroup
-	"d",          // 0x7e SetMenuBarOverrideMaximumReveal
-	"iddi",       // 0x7f DragWindowRelativeToMouse
-	"ib",         // 0x80 SetPluginRenderingIsUnrestrictedForWindow
-	"b",          // 0x81 SetDesktopEffectsCalculationIsEnabled
-	"i",          // 0x82 RequestSwitchToSpaceForWindow
-	"i(i)ai",     // 0x83 AddWindowsToSpacesAndRemoveFromSpaces
-	"iik",        // 0x84 RestoreApplicationPersistencePropertyListForWindow
-	"iui",        // 0x85 MoveManagedSpaceToDisplayAfterSpace
-	"if",         // 0x86 SetWindowContentBlurRadius
-	"ii",         // 0x87 SystemStatusBarSetOverflowSpecifierPriority
-	"b",          // 0x88 SetMenuBarOverrideStatusBarClipping
-	"",           // 0x89 SynchronousDisplayReconfigRegister
-	"",           // 0x8a SynchronousDisplayReconfigUnregister
-	"",           // 0x8b SynchronousDisplayReconfigClientReady
-	"ib",         // 0x8c SetWindowTrustedForObscuring
-	"iik",        // 0x8d SetWindowTouchDragRegion
-	"iik",        // 0x8e SetWindowTouchCornerResizeRegion
+	"ibi",
+	"ibi",
+	"iff",
+	"if",
+	"iik",
+	"ii",
+	"iik",
+	"?",
+	"ib",
+	"id",
+	"iik",
+	"ii",
+	"i",
+	"if",
+	"iiidddddd",
+	"idddddddddddddddd",
+	"?",
+	"iddddi",
+	"ii",
+	"ii",
+	"i",
+	"idd",
+	"i",
+	"ii",
+	"ii",
+	"ii",
+	"iii",
+	"iidddddd",
+	"iik",
+	"ii",
+	"ii",
+	"if",
+	"i",
+	"i",
+	"a",
+	"if",
+	"",
+	"i",
+	"i",
+	"ii(i)",
+	"iii",
+	"i",
+	"ub",
+	"iii",
+	"b",
+	"ik",
+	"iik",
+	"bb",
+	"iiik",
+	"i",
+	"iiiii",
+	"iibi",
+	"iidddd",
+	"iib",
+	"iid",
+	"ib",
+	"",
+	"iisiifi",
+	"iisii",
+	"i",
+	"iddddi",
+	"if",
+	"id",
+	"d",
+	"iiddb",
+	"iddi",
+	"iik",
+	"iik",
+	"iik",
+	"iik",
+	"ib",
+	"ip",
+	"ib",
+	"iiiiiddddk",
+	"iik",
+	"iik",
+	"iik",
+	"iik",
+	"iik",
+	"ib",
+	"ib",
+	"iffff",
+	"i",
+	"iifff",
+	"ii",
+	"ii",
+	"i",
+	"?",
+	"ibi",
+	"i",
+	"i",
+	"",
+	"iiii",
+	"iii",
+	"ii",
+	"idddd",
+	"iid",
+	"ibbbbi(iiiiiiiffiibbbiddddddddi(f))",
+	"iddddi",
+	"iik",
+	"iik",
+	"i(i)",
+	"iddddi",
+	"ibi",
+	"id",
+	"i",
+	"id",
+	"i",
+	"ii",
+	"idddd",
+	"i",
+	"ii",
+	"ip",
+	"ii",
+	"ib",
+	"ii",
+	"",
+	"iiib",
+	"ib",
+	"ib",
+	"ii(i)",
+	"ib",
+	"iik",
+	"ii",
+	"ii",
+	"d",
+	"iddi",
+	"ib",
+	"b",
+	"i",
+	"i(i)ai",
+	"iik",
+	"iui",
+	"if",
+	"ii",
+	"b",
+	"",
+	"",
+	"",
+	"ib",
+	"iik",
+	"iik",
 }

@@ -24,9 +24,6 @@ foreign cf {
 	CFRelease :: proc(value: rawptr) ---
 }
 
-// Mach declarations
-// ------------------------------------------------------------------------
-
 Mach_Header :: struct {
 	magic, cpu, subtype, filetype, ncmds, sizeofcmds, flags, reserved: u32,
 }
@@ -82,11 +79,6 @@ foreign sys {
 	dlclose :: proc(handle: rawptr) -> i32 ---
 }
 
-// Copied bootstrap
-// ------------------------------------------------------------------------
-
-// This section is copied into Dock. These procedures must remain relocation-free:
-// no strings, globals, direct calls, runtime checks, or implicit Odin context.
 Bootstrap :: struct {
 	create:                 proc "c" (_: ^uint, _: rawptr, _: rawptr, _: rawptr) -> i32,
 	self:                   proc "c" () -> uint,
@@ -155,7 +147,6 @@ remote_worker :: proc "c" (arg: rawptr) -> rawptr {
 		for intrinsics.atomic_load_explicit(&data.seen, .Acquire) == 0 {intrinsics.cpu_relax()}
 	}
 
-	// Last access to shared data; publishing the dlopen result alone is not completion.
 	intrinsics.atomic_store_explicit(&data.worker_finished, 1, .Release)
 	return nil
 }
@@ -167,7 +158,6 @@ remote_entry :: proc "c" (arg: rawptr) {
 	start := data.worker
 	when ODIN_ARCH == .arm64 {start = rawptr(uintptr(sign_worker(u64(uintptr(start)))))}
 	data.create_result = data.create(&worker, nil, start, arg)
-	// A raw Mach thread has no pthread TLS, so it cannot call pthread_join.
 	if data.create_result != 0 {
 		intrinsics.atomic_store_explicit(&data.done, 1, .Release)
 	}
@@ -175,19 +165,7 @@ remote_entry :: proc "c" (arg: rawptr) {
 	for {intrinsics.cpu_relax()}
 }
 
-// Injection and loader lifecycle
-// ------------------------------------------------------------------------
-
-// Loading runs in an explicit CLI invocation or a daemon recovery subprocess.
-// Dock is arm64e and the kernel refuses remote thread creation in an arm64e
-// task from a plain arm64 process (KERN_PROTECTION_FAILURE; verified live on
-// 2026-10-10), so arm64 loading delegates to the spawned Odin arm64e helper
-// built by `task loader`. The helper runs the same in-process injector with
-// an arm64e personality. Upstream yabai spawns a separate arm64e loader too.
-// The arm64e helper beside the executable. It runs with the caller's
-// privileges, so the privileged commands vet it like the executable itself.
 loader_helper_path :: proc() -> string {
-	// Intel injects from the executable itself and ships no helper.
 	when ODIN_ARCH != .arm64 {return ""}
 	binary, err := os.get_executable_path(context.temp_allocator)
 	if err != nil {
@@ -271,15 +249,11 @@ inject :: proc(payload_path: string) -> string {
 	return inject_task(task, path)
 }
 
-// The self-test uses only its own task port and loads an existing system library.
-// It exercises the same copied bootstrap and thread conversion as Dock injection.
 self_test :: proc() -> string {
 	if err := inject_task(mach_task_self(), "/usr/lib/libSystem.B.dylib"); err != "" {
 		return err
 	}
 
-	// A rejected dlopen must release the worker's data only after the failure
-	// acknowledgment has been consumed. Exercise this in the arm64e helper too.
 	err := inject_task(mach_task_self(), "/nonexistent/shoji-loader-self-test.dylib")
 	if !strings.contains(err, "shoji-loader-self-test") {
 		return fmt.tprintf("loader failure self-test returned an unexpected result: %s", err)
@@ -371,8 +345,6 @@ inject_task_named :: proc(task: u32, path: string, target: string) -> string {
 	if code := mach_vm_allocate(task, &code_address, u64(size), 1); code != 0 {
 		return fmt.tprintf("cannot allocate remote code (%d)", code)
 	}
-	// The worker publishes completion before its return epilogue. Keep its code
-	// mapped after success; a raw Mach entry thread cannot join a pthread.
 	safe_to_free := true
 	keep_code := false
 	defer {
@@ -529,7 +501,6 @@ inject_task_named :: proc(task: u32, path: string, target: string) -> string {
 			}
 		}
 	} else {
-		// SysV ABI expects an 8-byte return-address slot on function entry.
 		state := X86_State {
 			rip = code_address + u64(entry_offset),
 			rsp = stack_address + stack_size - 8,
@@ -553,8 +524,6 @@ inject_task_named :: proc(task: u32, path: string, target: string) -> string {
 	for _ in 0 ..< 500 {
 		time.sleep(10 * time.Millisecond)
 		actual: u64
-		// Read publication flags before the result. A single remote-memory copy
-		// could otherwise mix pre-publication fields with newly published flags.
 		flags: [4]u32
 		if code := mach_vm_read_overwrite(
 			task,
@@ -612,8 +581,6 @@ inject_task_named :: proc(task: u32, path: string, target: string) -> string {
 			}
 			acknowledged = true
 		}
-		// The worker must acknowledge receipt before its data can be unmapped.
-		// Its return epilogue may still use copied code, so keep that allocation.
 		if bootstrap.worker_finished == 0 {
 			continue
 		}
@@ -654,8 +621,6 @@ inject_task_named :: proc(task: u32, path: string, target: string) -> string {
 	)
 }
 
-// Odin's experimental arm64e target retains raw procedure values. dyld returns
-// signed function pointers to arm64e callers; normalize at this FFI boundary.
 raw_symbol :: proc(library: rawptr, name: cstring) -> rawptr {
 	return rawptr(uintptr(strip_function(u64(uintptr(dlsym(library, name))))))
 }
@@ -664,8 +629,6 @@ remote_c_string :: proc(task: u32, address: uintptr) -> string {
 	if address == 0 {
 		return ""
 	}
-	// dyld rejection messages exceed 240 bytes. Read bounded 128-byte chunks so
-	// a short string near the end of a mapping still succeeds.
 	REMOTE_STRING_CHUNK :: 128
 	buf: [1024]u8
 	n := 0
@@ -686,9 +649,6 @@ remote_c_string :: proc(task: u32, address: uintptr) -> string {
 	}
 	return strings.clone(string(buf[:n]), context.temp_allocator)
 }
-
-// WindowServer injection (used by `shoji --ws-attach`)
-// ------------------------------------------------------------------------
 
 foreign sys {
 	proc_pidpath :: proc "c" (pid: i32, buffer: [^]u8, size: u32) -> i32 ---
@@ -734,9 +694,6 @@ inject_windowserver :: proc(payload_path: string, pid: i32) -> string {
 	return inject_task_named(task, path, "WindowServer")
 }
 
-// Release our send right to a remote thread after thread_terminate. On some
-// boot configurations termination already removes the name from our space,
-// and deallocating an absent name raises a fatal EXC_GUARD (INVALID_NAME).
 release_thread_port :: proc(self, thread: u32) {
 	if thread == 0 {return}
 	kind: u32

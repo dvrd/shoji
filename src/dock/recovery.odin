@@ -1,6 +1,5 @@
 package dock
 
-// Connection ownership guards against replaying an old ID into another app.
 Entry :: struct {
 	window, proxy:      u32,
 	owner, proxy_owner: i32,

@@ -229,8 +229,6 @@ frame_writes_continue_when_enhanced_ui_reports_an_error_after_applying :: proc(t
 
 @(test)
 server_placed_frame_still_writes_position :: proc(t: ^testing.T) {
-	// WindowServer already shows the target after a gated move; the app does
-	// not know. Untouched, the write is skipped; flagged, AXPosition is sent.
 	shown := mac.Rect{0, 30, 1120, 1123}
 	for placed in ([]bool{false, true}) {
 		r: Frame_Recorder
@@ -243,7 +241,6 @@ server_placed_frame_still_writes_position :: proc(t: ^testing.T) {
 		testing.expect_value(t, len(r.names), placed ? 1 : 0)
 		if placed && len(r.names) == 1 {testing.expect_value(t, r.names[0], "AXPosition")}
 	}
-	// A resize after placement writes the full frame (position included).
 	r: Frame_Recorder
 	defer delete(r.names)
 	_ = mac.apply_accessibility_frame(

@@ -13,13 +13,12 @@ put :: proc(data: []u8, offset: int, value: $T) {
 ring_fixture :: proc() -> []u8 {
 	data := make([]u8, shoji.WS_RING_SIZE, context.temp_allocator)
 	copy(data, "WSOBSERV")
-	put(data, 8, u64(3)); put(data, 16, u64(300)) // version, calls
-	put(data, 40, u32(125)); put(data, 44, u32(3)) // timebase 125/3 ns
-	// Slot 2 holds sequence 290, slot 0 sequence 300 (wrapped ring).
+	put(data, 8, u64(3)); put(data, 16, u64(300))
+	put(data, 40, u32(125)); put(data, 44, u32(3))
 	for slot_seq in ([][2]int{{0, 300}, {2, 290}}) {
 		off := shoji.WS_RING_HEADER + slot_seq[0] * shoji.WS_RING_STRIDE
 		put(data, off, u64(slot_seq[1]))
-		put(data, off + 16, u64(1000)); put(data, off + 24, u64(1024)) // 24 ticks = 1 µs
+		put(data, off + 16, u64(1000)); put(data, off + 24, u64(1024))
 		put(data, off + 32, u32(1)); put(data, off + 44, u32(1)); put(data, off + 48, u32(3))
 		put(data, off + 52, u32(38)); put(data, off + 68, i32(24))
 	}
@@ -44,7 +43,7 @@ ws_ring_decodes_sorted_events_and_refuses_bad_snapshots :: proc(t: ^testing.T) {
 	torn := ring_fixture(); put(torn, 48, u32(1))
 	_, torn_err := shoji.ws_ring_decode(torn)
 	testing.expect(t, torn_err != "")
-	future := ring_fixture(); put(future, shoji.WS_RING_HEADER, u64(301)) // sequence > calls
+	future := ring_fixture(); put(future, shoji.WS_RING_HEADER, u64(301))
 	_, future_err := shoji.ws_ring_decode(future)
 	testing.expect(t, future_err != "")
 	dup := ring_fixture(); put(dup, shoji.WS_RING_HEADER + 2 * shoji.WS_RING_STRIDE, u64(300))
@@ -61,7 +60,7 @@ ws_clients_report_requires_trust_before_listing :: proc(t: ^testing.T) {
 	testing.expect(t, r.trusted && r.listed)
 	testing.expect_value(t, r.entries, 2)
 	untrusted := shoji.ws_clients_evaluate(listed, 501, 0o100644, 82, 0, 0o040755, self[:])
-	testing.expect(t, !untrusted.trusted && !untrusted.listed) // payload would ignore it
+	testing.expect(t, !untrusted.trusted && !untrusted.listed)
 	other := shoji.ws_clients_evaluate("0123456789abcdef0123456789abcdef01234567", 0, 0o100644, 40, 0, 0o040755, self[:])
 	testing.expect(t, other.trusted && !other.listed)
 }
@@ -69,8 +68,8 @@ ws_clients_report_requires_trust_before_listing :: proc(t: ^testing.T) {
 @(test)
 ws_dump_reports_calls_only_when_serving :: proc(t: ^testing.T) {
 	g: Fake_Gate
-	fake_push(&g, 0)          // hello
-	fake_push(&g, 0, 1234)    // dump
+	fake_push(&g, 0)
+	fake_push(&g, 0, 1234)
 	a := fake_adapter(&g)
 	calls, ok := shoji.ws_dump(&a)
 	testing.expect(t, ok)

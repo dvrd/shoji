@@ -198,8 +198,6 @@ single_tile_follows_drag_then_fills_space_on_mouse_release :: proc(
 	testing.expect_value(t, m.windows[1].frame.w, f64(1000))
 	for action in r.actions {
 		if action.kind == .Frame {
-			// Mouse-up processes the final pointer position immediately, then
-			// animates the fill using the normal configured duration.
 			expected := action.frame.w == 1000 ? f64(0.18) : f64(0)
 			testing.expect_value(t, action.duration, expected)
 			testing.expect_value(t, action.live_resize, action.frame.w == 1000)
@@ -219,7 +217,6 @@ native_border_click_resolves_missing_event_window_id :: proc(t: ^testing.T) {
 	down := CGEventCreateMouseEvent(nil, 1, {499, 400}, 0)
 	defer mac.CFRelease(down)
 	CGEventSetFlags(down, 0)
-	// Live session-tap events have zero in both private window-ID fields.
 	CGEventSetIntegerValueField(down, 91, 0)
 	CGEventSetIntegerValueField(down, 92, 0)
 	testing.expect(t, mac.mouse_callback(nil, 1, down, &state) == down)
@@ -380,7 +377,6 @@ native_scrolling_resize_changes_column_width_and_repositions_neighbors :: proc(
 	testing.expect(t, !w.floating)
 	mac.remove_window(&m, 2)
 	testing.expect_value(t, mac.mouse_drop(&m, d, 0, d.previous), "")
-	// Closing the neighboring column fills the newly vacant work area.
 	testing.expect_value(t, w.frame, mac.Rect{0, 0, 1000, 800})
 }
 

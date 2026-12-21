@@ -96,8 +96,6 @@ preparation_wait :: proc(m: ^e.Manager, w: ^e.Window, seed: e.Rect) -> (e.Rect, 
 preparation_native_edge_clamp :: proc(m: ^e.Manager, w: ^e.Window, seed: e.Rect) -> (e.Rect, bool, string) {
 	s := e.space_by_id(m, w.space)
 	accepted := seed
-	// AppKit keeps a visible edge even when an AX move requests a position
-	// beyond the display. The 26A434 fixture retained forty pixels.
 	r := s.view.scroll.viewport
 	accepted.x = min(accepted.x, r.x + r.w - 40)
 	return accepted, true, ""
@@ -119,7 +117,6 @@ background_scroll_window_admits_when_native_position_is_parked_at_display_edge :
 	testing.expect_value(t, m.focused, u32(2))
 	s := e.space_by_id(&m, 100)
 	testing.expect(t, layout.find(s.view.root, w.id) != nil)
-	// Native parking must not replace the column's logical strip coordinates.
 	testing.expect(t, w.scroll_frame.from.x > s.view.scroll.viewport.w)
 	testing.expect_value(t, e.finish_opening(&m, w), "")
 	testing.expect(t, !e.execute(&m, {"window", "30", "--focus"}).failed)
@@ -198,7 +195,6 @@ explicit_tiled_layout_adopts_existing_windows_without_admitting_pending_ones :: 
 	testing.expect(t, layout.find(s.view.root, pending.id) == nil)
 }
 
-// Tests run on parallel threads; each keeps its own record.
 @(private = "file", thread_local)
 seeds: [4]e.Rect
 @(private = "file", thread_local)
@@ -261,7 +257,6 @@ new_tab_is_prepared_and_revealed_at_the_column_frame :: proc(t: ^testing.T) {
 	testing.expect_value(t, err, ""); testing.expect(t, admitted)
 	n := layout.find(s.view.root, 30)
 	testing.expect(t, n != nil && n.column_tabbed && n.count == 3)
-	// Prepared once, at the tab frame itself: no half-width slide-in.
 	testing.expect_value(t, seed_count, 1)
 	testing.expect_value(t, seeds[0].w, tab.w)
 	testing.expect_value(t, seeds[0].h, tab.h)

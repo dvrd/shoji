@@ -13,7 +13,7 @@ opening_notice_follows_the_blocked_app_across_focus_and_space_changes :: proc(
 	defer mac.manager_destroy(&m)
 	defer delete(r.actions)
 	w := m.windows[1]
-	w.pid = 42 // Motion Lab is waiting while Chrome (43) can use the same Space.
+	w.pid = 42
 	w.opening.phase = .Pending
 	w.opening.wait = .Space
 	s := mac.space_by_id(&m, w.space)
@@ -46,8 +46,6 @@ opening_notice_skips_native_queries_until_work_or_a_surface_exists :: proc(
 	state.opening_windows = make(map[u32]bool)
 	defer delete(state.opening_windows)
 	state.opening_windows[1] = true
-	// Connection zero prevents native surface creation, while exercising the
-	// pending foreground/background decision instead of the idle fast path.
 	mac.opening_notice_tick(&state, notice_query_count)
 	testing.expect(t, mac.opening_notice_space(&state.manager, 42) != nil)
 	clear(&state.opening_windows)

@@ -1,12 +1,8 @@
 package ipc
 
-// Command wire format shared by the daemon and its clients.
-
 import "core:strings"
 
 MAX_MESSAGE :: 1024 * 1024
-// The yabai client sends a little-endian i32 byte count followed by NUL-separated argv
-// and a final extra NUL. Both supported macOS architectures are little-endian.
 encode_message :: proc(args: []string) -> ([]u8, bool) {
 	size := 1
 	if len(args) == 0 {
@@ -54,4 +50,3 @@ decode_message :: proc(data: []u8) -> (args: [dynamic]string, ok: bool) {
 	}
 	return args, true
 }
-

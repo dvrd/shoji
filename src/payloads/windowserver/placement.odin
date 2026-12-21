@@ -1,9 +1,5 @@
 package windowserver_payload
 
-// Exact per-build server helpers (gate_target.placement_helpers). Called only from
-// the ordering callback, on its serialized server thread and with that
-// callback's connection context.
-// Never call these from the independent IPC/control thread.
 import "base:intrinsics"
 import gate "../../windowserver/gate"
 
@@ -28,14 +24,9 @@ placement_x, placement_y: i32
 placement_complete: u32
 placement_result: i32
 placement_actual: u64
-// SpacePlace arms restrict their claim to the space ops; ordinary table ops
-// (e.g. 0x03 churn) must not consume them before the move arrives.
 placement_space_only: u32
 SPACE_OP_MIN, SPACE_OP_MAX :: 0x18, 0x19
-// SpaceApply: apply on claim and forward immediately (held=3), no Release wait.
 placement_auto: u32
-// PresentApply: claim only PRESENT_OPS bits in present_mask, then forward
-// the original op. The Dock transaction already holds the arguments.
 present_only: u32
 present_mask: u32
 present_complete: u32
@@ -47,8 +38,6 @@ verify_placement_helpers :: proc(slide: u64) -> bool {
 		words := ([^]u32)(uintptr(helper.unslid + slide))
 		for word in 0 ..< 4 {if words[word] != helper.signature[word] {return false}}
 	}
-	// Odin's indirect calls emit BLR and require raw addresses. Sign only
-	// pointers handed to native C code which authenticates them with BLRAA.
 	placement_lookup = transmute(Placement_Lookup)uintptr(helpers[0].unslid + slide)
 	placement_bounds = transmute(Placement_Bounds)uintptr(helpers[1].unslid + slide)
 	placement_move = transmute(Placement_Move)uintptr(helpers[2].unslid + slide)

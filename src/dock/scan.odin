@@ -5,20 +5,12 @@ import "core:strings"
 Version :: struct {
 	major, minor, patch: int,
 }
-// The private Dock focus entry crashed on the validated arm64 15.6 target.
-// Do not advertise it until its exact ABI and target are established.
 focus_target_blocked :: proc(v: Version) -> bool {
 	when ODIN_ARCH == .arm64 {return v == (Version{15, 6, 0})}
 	return false
 }
-// Explicit candidate builds allow target-OS validation without changing the
-// default acceptance policy for the daily-use payload.
 MACOS27_CANDIDATE :: #config(SHOJI_MACOS27_CANDIDATE, false)
-// The validated daily-use target (build 26B123); see patterns_arm64.odin.
 MACOS27_2 :: Version{27, 2, 0}
-// From 27.2 Dock reorders and moves Spaces with SkyLight's
-// CGSMoveManagedSpaceToDisplayIndex and mirrors WindowServer's resulting
-// SpaceChangeDelta; there is no Dock-private move entry to call.
 move_space_by_index :: proc(v: Version) -> bool {
 	when ODIN_ARCH == .arm64 {return v == MACOS27_2}
 	return false
@@ -33,7 +25,6 @@ compile :: proc(text: string) -> (p: Pattern, ok: bool) {
 	p.bytes = make([]u8, len(tokens));p.wildcard = make([]bool, len(tokens))
 	for token, i in tokens {
 		if len(token) != 2 {destroy(p);return {}, false}
-		// Upstream treats a leading '?' as a wildcard for the entire byte, including '?8'.
 		if token[0] == '?' {p.wildcard[i] = true;continue}
 		value, valid := strconv.parse_u64(token, 16)
 		if !valid || value > 255 {destroy(p);return {}, false}
@@ -51,7 +42,6 @@ find :: proc(bytes: []u8, p: Pattern) -> (offset: int, found: bool) {
 	}
 	return
 }
-// Decode a PC-relative ADRP/ADD pair, including negative page displacements.
 decode_adrp_add :: proc(adrp, add: u32, pc: u64) -> (u64, bool) {
 	if adrp & 0x9f000000 != 0x90000000 || add & 0xff000000 != 0x91000000 {return 0, false}
 	if adrp & 31 != (add >> 5) & 31 {return 0, false}

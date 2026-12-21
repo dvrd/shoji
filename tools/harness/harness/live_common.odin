@@ -65,8 +65,6 @@ live_helper :: proc(l: ^Live, args: ..string) -> (string, string) {
 record_cleanup :: proc(l: ^Live, operation, err: string) {
 	l.cleanup_error = tc.with_error(l.cleanup_error, operation, err)
 }
-// Odin captures return values before defers. Finalize only after the workflow
-// returns so evidence and cleanup failures can determine the actual exit status.
 finish_live :: proc(l: ^Live, err: string) -> string {
 	if l.evidence == "" {
 		return err
@@ -231,10 +229,6 @@ parse_alpha :: proc(text: string, window: u32) -> (f64, string) {
 	}
 	return alpha, ""
 }
-// The Dock payload hides a window through its system alpha. No window query
-// reports that value on 26B123: the window's own alpha and the query's alpha
-// stay at one while nothing is drawn. The fixture's real window is flat
-// magenta, so the display itself says whether it is shown.
 MARKER_SAMPLE :: 24
 marker_shown :: proc(pixels: []u8, channels, depth: int) -> bool {
 	if channels < 3 || depth != 8 {
@@ -242,8 +236,6 @@ marker_shown :: proc(pixels: []u8, channels, depth: int) -> bool {
 	}
 	step := channels
 	total, marked := 0, 0
-	// Magenta is the same with red and blue exchanged, so the loader's
-	// channel order does not matter. Only 8-bit samples are expected.
 	for i := 0; i + step <= len(pixels); i += step {
 		r, g, b := pixels[i], pixels[i + 1], pixels[i + 2]
 		total += 1
@@ -278,7 +270,6 @@ window_shown :: proc(l: ^Live, id: u32) -> (bool, string) {
 	); err != "" {
 		return false, support.cat("display sample needs Screen Recording access: ", err)
 	}
-	// The PNG loader rejects screencapture's PNG; its BMP loads.
 	img, load_error := bmp.load_from_file(path, {}, context.allocator)
 	if load_error != nil || img == nil {
 		return false, "display sample is not a readable image"

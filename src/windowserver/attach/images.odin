@@ -1,19 +1,12 @@
 package attach
 
-// Detects any Shoji payload already mapped in WindowServer, whatever its
-// version. A payload that predates the current status format cannot prove
-// it serves a gate, and a second payload would find the hooked entry points
-// already patched (install status 24). Reads dyld's image list through the
-// task port; bounded in images and bytes read.
-
 import gate "../gate"
 
 TASK_DYLD_INFO :: 17
-// Task_Dyld_Info is five natural_t words.
 TASK_DYLD_INFO_COUNT :: 5
 WS_IMAGES_LIMIT :: 8192
-WS_IMAGE_INFO_BYTES :: 24 // dyld_image_info: load address, path, mod date.
-WS_IMAGES_RETRIES :: 10 // dyld clears the array while it updates the list.
+WS_IMAGE_INFO_BYTES :: 24
+WS_IMAGES_RETRIES :: 10
 WS_PAYLOAD_PREFIX :: WS_PAYLOAD_DIR + "/"
 
 Task_Dyld_Info :: struct #packed {
@@ -71,8 +64,6 @@ ws_images_scan :: proc(task: u32) -> Ws_Images_Scan {
 	return .Clean
 }
 
-// Reads only the prefix length. A read can fail only for a path shorter than
-// the prefix that ends near an unmapped page, and such a path is not ours.
 ws_image_is_shoji_payload :: proc(task: u32, path_address: u64) -> bool {
 	prefix: [len(WS_PAYLOAD_PREFIX)]u8
 	if !ws_images_read(task, path_address, prefix[:]) {return false}
@@ -83,7 +74,6 @@ ws_image_path_is_shoji_payload :: proc(path_prefix: string) -> bool {
 	return path_prefix == WS_PAYLOAD_PREFIX
 }
 
-// Install status of the most recent payload start (ordering hook stage).
 ws_attach_install_status :: proc() -> (status: u64, ok: bool) {
 	data, st, read_ok := read_limited(gate.OBSERVER_STATUS_PATH, 4096)
 	if !read_ok || u32(st.st_uid) != gate.UID || len(data) < 24 {return}

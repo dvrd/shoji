@@ -10,9 +10,6 @@ import objc "core:sys/darwin/Foundation"
 import posix "core:sys/posix"
 import layout "layout"
 
-// Display and Space discovery
-// ------------------------------------------------------------------------
-
 Display_Probe :: struct {
 	list:   proc(state: ^State, ids: []u32, count: ^u32) -> i32,
 	spaces: proc(state: ^State) -> Ref,
@@ -32,7 +29,6 @@ refresh_displays :: proc(state: ^State) {
 	}
 	ids: [64]u32
 	count: u32
-	// A failed observation must not destroy labels, display membership or trees.
 	if probe.list(state, ids[:], &count) != 0 || count == 0 || count > len(ids) {
 		return
 	}
@@ -207,9 +203,6 @@ refresh_displays :: proc(state: ^State) {
 	workspace_hotplug_finish(m, seen_displays[:seen_count])
 }
 
-// Display focus
-// ------------------------------------------------------------------------
-
 Display_Focus_Backend :: struct {
 	windows:  proc(state: ^State) -> []u32,
 	focus:    proc(state: ^State, window: u32) -> string,
@@ -218,7 +211,6 @@ Display_Focus_Backend :: struct {
 }
 
 native_display_windows :: proc(state: ^State) -> []u32 {
-	// WindowServer order chooses the frontmost visible window, independently of BSP order.
 	list := CGWindowListCopyWindowInfo(1 | 16, 0)
 	if list == nil {
 		return nil
@@ -302,9 +294,6 @@ focus_display :: proc(state: ^State, id: u32) -> string {
 	state.dirty = true
 	return ""
 }
-
-// Event snapshots and signal delivery
-// ------------------------------------------------------------------------
 
 Event :: struct {
 	name, app, title:        string,
@@ -420,10 +409,6 @@ observations_destroy :: proc(state: ^State) {
 }
 
 observe_changes :: proc(state: ^State) {
-	// Commands update desired state between refreshes. Compare against the last
-	// completed observation, which owns its strings beyond the per-tick arena.
-	// Alternate two owned snapshots. Unchanged strings and map storage survive
-	// refreshes; event callbacks still see independent before/after values.
 	snapshot_update(&state.observation_next, state, context.allocator)
 	dispatch_changes(state, state.observed, state.observation_next)
 	state.observed, state.observation_next = state.observation_next, state.observed
@@ -518,7 +503,6 @@ dispatch_changes :: proc(state: ^State, before, after: Snapshot) {
 	for event in snapshot_changes(before, after) {emit(state, event)}
 }
 
-// Event strings borrow their snapshots; dispatch before releasing either one.
 snapshot_changes :: proc(before, after: Snapshot) -> [dynamic]Event {
 	events := make([dynamic]Event, context.temp_allocator)
 	for pid, app in after.apps {
@@ -635,13 +619,6 @@ snapshot_changes :: proc(before, after: Snapshot) -> [dynamic]Event {
 	}
 	return events
 }
-
-// Opt-in Niri-style workspaces. Off unless dynamic_workspaces is set.
-// An empty unnamed workspace is a local stand-in until Dock reports the real
-// Space. Stand-in ids come from workspace_seq and are never passed to
-// Space_Destroy, because Dock did not assign them. Space_Create is anchored
-// on a real Space. The next display refresh adopts Dock's id and drops the
-// stand-in. Named spaces (a label) and explicitly inserted spaces stay.
 
 WORKSPACE_PENDING_MAX :: 8
 WORKSPACE_SEQ_BASE :: u64(0x5e0000000001)
@@ -1028,8 +1005,6 @@ workspace_reconcile_display :: proc(m: ^Manager, display: u32) {
 	}
 	last := buf[n - 1]
 	if workspace_occupied(m, last) || last.label != "" || last.kept {
-		// The pending stand-in is the one Dock will adopt. Keep that id once a
-		// window lands on it, and still append a new empty trailer.
 		pending_id := workspace_pending_get(m, display)
 		pending := space_by_id(m, pending_id)
 		if pending != nil &&
@@ -1376,7 +1351,6 @@ workspace_nudge :: proc(m: ^Manager, s: ^Space, operand: string) -> string {
 	if s == nil || direction == 0 {
 		return "nudge expects up or down"
 	}
-	// Include native fullscreen spaces so a nudge stops on them instead of jumping over.
 	other := workspace_neighbor(m, s, direction, false)
 	if other == nil {
 		return ""
@@ -1803,9 +1777,6 @@ overview_pointer :: proc(m: ^Manager, point: Mouse_Point, pressed: bool, now: f6
 	_, window := overview_hit(m, point)
 	space, _ := overview_hit(m, point)
 	if pressed {
-		// The grabbed window stays until release. A later hit is only the drop
-		// target, chosen when the button comes up. Leaving the thumbnail must
-		// not restart the press.
 		if m.overview.dragging != 0 {
 			return ""
 		}
@@ -1816,7 +1787,6 @@ overview_pointer :: proc(m: ^Manager, point: Mouse_Point, pressed: bool, now: f6
 			m.overview.dragging = 0
 			return ""
 		}
-		// Unix-second floats can round a true 100ms gap to just under the delay.
 		if window != 0 && now - m.overview.press_since + 1e-4 >= m.mouse.edge.delay {
 			m.overview.dragging = window
 		}

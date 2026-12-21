@@ -180,7 +180,6 @@ reload_existing_payload_avoids_injection_and_duplicate_notifications :: proc(t: 
 }
 @(test)
 reload_native_subprocess_exit_drives_verification :: proc(t: ^testing.T) {
-	// Exercise the real spawn/reap path without sudo, injection, or desktop changes.
 	r := mac.Addition_Reload {
 		binary  = "/usr/bin/true",
 		payload = "unused",

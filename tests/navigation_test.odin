@@ -25,8 +25,6 @@ gate_transport_loss_leaves_serving_and_schedules_recovery :: proc(t: ^testing.T)
 	testing.expect_value(t, r.state, mac.Ws_Attach_State.Waiting)
 	testing.expect(t, m.layout_batch == nil && time.diff(now, r.next_attempt) > 0)
 	testing.expect_value(t, mac.ws_attach_control(&r, "").text, "waiting")
-	// A fresh transport must start with the full retry budget. Only the
-	// handshake is sent, never the interrupted watch.
 	next: Fake_Gate
 	fake_push(&next, 0)
 	a = fake_adapter(&next)
@@ -94,7 +92,6 @@ floating_focus_keeps_tabs_clickable_and_navigable :: proc(t: ^testing.T) {
 	_, count := mac.tab_indicators(&m, video.frame)
 	testing.expect_value(t, count, 3)
 	testing.expect(t, mac.touch_focus_tabbed(&m, m.spaces[0]))
-	// Shoji can start while the player is already frontmost.
 	m.spaces[0].view.scroll.focused = 0
 	_, count = mac.tab_indicators(&m, video.frame)
 	testing.expect_value(t, count, 3)
@@ -226,13 +223,13 @@ tab_focus_refusal_restores_history_even_from_floating_app :: proc(t: ^testing.T)
 	defer mac.manager_destroy(&m); defer delete(r.actions)
 	mac.add_window(&m, {id = 8, role = "AXWindow", floating = true, space = 100, display = 10})
 	mac.focus_window(&m, 8)
-	r.fail_at = r.calls + 2 // relative order succeeds, AX focus fails
+	r.fail_at = r.calls + 2
 	testing.expect(t, mac.execute(&m, {"window", "3", "--focus"}).failed)
 	testing.expect_value(t, m.focused, 8)
 	testing.expect_value(t, m.last_focused, 1)
 	testing.expect_value(t, mac.select_window(&m, "stack.recent", 1).id, 2)
 	testing.expect_value(t, r.actions[len(r.actions) - 1].window, 1)
-	r.fail_at = r.calls + 1 // no Dock ordering, ordinary focus can still succeed
+	r.fail_at = r.calls + 1
 	testing.expect(t, !mac.execute(&m, {"window", "2", "--focus"}).failed)
 	testing.expect_value(t, m.focused, 2)
 }
@@ -273,7 +270,7 @@ floating_video_controls_take_precedence_over_overlapping_tabs :: proc(t: ^testin
 	testing.expect_value(t, mac.tab_indicator_hit(&state, point).window, 0)
 	state.mouse.hit_test = proc(_: ^mac.State, _: mac.Mouse_Point) -> u32 {return 0}
 	testing.expect_value(t, mac.tab_indicator_hit(&state, point, video.id).window, 0)
-	point.y += tab.frame.h // still inside the reserved gap
+	point.y += tab.frame.h
 	testing.expect_value(t, mac.tab_indicator_hit(&state, point).window, 2)
 	testing.expect(t, mac.execute(m, {"window", "--close", "east"}).failed)
 	state.mouse.tab_pending, state.mouse.tab_pending_generation = tab.window, tab.generation

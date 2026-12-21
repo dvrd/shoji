@@ -89,8 +89,6 @@ native_signing_reuses_configuration_and_never_silently_downgrades :: proc(
 	}; c := tool_context(root, &r)
 	keychain := support.join(root, "keychain"); _ = support.write(keychain, "")
 	path := support.join(root, "signing.json")
-	// Explicit missing/malformed/unavailable configurations must fail even when
-	// a different configured identity exists on the test host.
 	{
 		_, err := d.read_signing_config(c, path); testing.expect(t, err != "")
 		_ = support.write_json(

@@ -9,8 +9,6 @@ qr_sheet_focus_uses_its_tiled_parent_for_keyboard_scroll_navigation :: proc(t: ^
 	m := &state.manager
 	defer mac.manager_destroy(m); defer delete(r.actions)
 	niri_open(m, 2); niri_open(m, 3)
-	// WhatsApp lists only its document in AXWindows. AXFocusedWindow is an
-	// unlisted AXSheet whose AXParent is that document.
 	owner := mac.focus_owner(m, m.windows[2].pid, {44939, 2, 0})
 	mac.refresh_set_focus(&state, owner)
 	testing.expect_value(t, m.focused, u32(2))

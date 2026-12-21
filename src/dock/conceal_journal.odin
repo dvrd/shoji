@@ -6,11 +6,6 @@ import "core:os"
 import "core:strings"
 import "core:sys/posix"
 
-// Concealed windows outlive a Dock restart: WindowServer keeps the alpha and
-// the empty event shape, but the payload's in-memory table does not. This
-// file is that table. `boot` changes once per payload process so the daemon
-// can tell a restarted Dock from a rewrite of the same process.
-
 CONCEAL_JOURNAL_VERSION :: 1
 CONCEAL_JOURNAL_LIMIT :: 256
 CONCEAL_JOURNAL_BYTES :: 65536
@@ -85,8 +80,6 @@ conceal_journal_read :: proc(
 	return file, mtime, true, ""
 }
 
-// mtime is the file's modification time in nanoseconds. boot is zero when
-// the file is absent or unreadable.
 conceal_journal_stamp :: proc(path: string) -> (mtime: i64, boot: u64, ok: bool) {
 	file, stamp, found, err := conceal_journal_read(path)
 	if err != "" || !found {

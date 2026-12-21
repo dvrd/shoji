@@ -5,11 +5,6 @@ import "core:os"
 import "core:strings"
 import "core:sys/posix"
 
-// Per-user state files in /tmp. Reads refuse symlinks, other owners and files
-// over the caller's limit; writes go through mkstemp (mode 0600), fsync and an
-// atomic rename, so a crash never leaves a partial file behind.
-
-// The returned bytes use the temp allocator. found is false when no file exists.
 private_file_read :: proc(path: string, limit: int) -> (bytes: []u8, found: bool, err: string) {
 	fd := posix.open(strings.clone_to_cstring(path, context.temp_allocator), {.NOFOLLOW, .NONBLOCK, .CLOEXEC})
 	if fd < 0 {

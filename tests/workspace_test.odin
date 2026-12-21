@@ -121,7 +121,6 @@ touch_wake_start :: proc(state: ^mac.State) -> bool {
 	r := (^Touch_Wake_Recorder)(state.event_user)
 	r.calls += 1
 	if r.calls <= r.failures {
-		// Native startup releases partial resources on failure.
 		mac.stack_touch_stop(state)
 		return false
 	}
