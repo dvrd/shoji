@@ -116,6 +116,7 @@ refresh_changed_windows :: proc(state: ^State) -> (needs_flush, ok: bool) {
 		w.pending_refresh = .None
 		if state.applications[w.pid].ax_retry_at != (time.Time{}) {continue}
 		element := state.windows[id]
+		if w.opening.phase == .Pending && id in state.opening_guards {continue}
 		if element == nil || w.rules_pending || w.opening.phase == .Pending {return}
 		if change == .Geometry {
 			frame, valid := window_frame(element).?
@@ -172,6 +173,12 @@ refresh_pending :: proc(state: ^State, now: time.Time) -> bool {
 	return true
 }
 
+OPENING_REFRESH_HOLD :: 500 * time.Millisecond
+
+opening_defers_refresh :: proc(state: ^State, last, now: time.Time) -> bool {
+	return len(state.opening_guards) > 0 && time.diff(last, now) < OPENING_REFRESH_HOLD
+}
+
 desktop_refresh_tick :: proc(
 	state: ^State,
 	last: ^time.Time,
@@ -204,9 +211,15 @@ desktop_refresh_tick :: proc(
 			}
 		}
 	}
+	if opening_defers_refresh(state, last^, now) {return}
 	if !state.dirty && !state.structural_dirty && time.diff(last^, now) < time.Second {
 		if refresh_pending(state, now) {return}
 	}
+	started := time.tick_now()
+	defer motion_trace_record(
+		&state.manager.motion_trace,
+		{kind = "desktop-refresh", duration_ms = time.duration_milliseconds(time.tick_since(started))},
+	)
 	state.focus_dirty, state.window_dirty = false, false
 	for _, w in state.manager.windows {w.pending_refresh = .None}
 	collect(state)

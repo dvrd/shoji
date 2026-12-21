@@ -306,6 +306,14 @@ State :: struct {
 	dirty: bool,
 }
 
+mark_structural :: proc(state: ^State) {
+	state.structural_dirty = true
+}
+
+created_role_relevant :: proc(notification, role: string) -> bool {
+	return notification != "AXCreated" || role == "" || role == "AXWindow" || role == "AXSheet"
+}
+
 observer_callback :: proc "c" (
 	observer, element, notification: Ref,
 	user: rawptr,
@@ -317,6 +325,8 @@ observer_callback :: proc "c" (
 	defer callback_scratch_end(&state.callback_scratch)
 	context.temp_allocator = mem.dynamic_arena_allocator(scratch)
 	name := text(notification)
+	created_role := name == "AXCreated" ? attribute_text(element, "AXRole") : ""
+	if !created_role_relevant(name, created_role) {return}
 	if name == "AXFocusedWindowChanged" || name == "AXApplicationActivated" ||
 	   name == "AXApplicationDeactivated" {
 		state.focus_dirty = true
@@ -346,18 +356,17 @@ observer_callback :: proc "c" (
 		focus_ring_prune_unordered(state)
 	}
 	if name == "AXWindowMiniaturized" || name == "AXApplicationHidden" {
-		if name == "AXWindowMiniaturized" {state.structural_dirty = true}
+		if name == "AXWindowMiniaturized" {mark_structural(state)}
 		focus_ring_prune_unordered(state)
 	}
 	if name == "AXUIElementDestroyed" {
-		state.structural_dirty = true; opening_destroyed(state, element)
+		mark_structural(state); opening_destroyed(state, element)
 		window_destroyed(state, element)
 		return
 	}
 	if name == "AXWindowCreated" ||
-	   (name == "AXCreated" &&
-			   attribute_text(element, "AXRole") == "AXWindow") {
-		state.structural_dirty = true
+	   created_role == "AXWindow" {
+		mark_structural(state)
 		opening_created(state, observer, element)
 	}
 }
@@ -987,6 +996,7 @@ apply_frame_now :: proc(state: ^State, window: u32, frame: Rect) -> string {
 			time.duration_seconds(time.diff(time.Time{}, time.now())),
 		)
 	}
-	state.dirty = true
+	w.pending_refresh = .Geometry
+	state.window_dirty = true
 	return ""
 }
