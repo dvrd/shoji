@@ -1,5 +1,10 @@
 # Agent guidance
 
+## Markdown files
+
+Do not create new Markdown files in this project without the user's explicit
+prior approval. This includes hidden files and files suggested by skills.
+
 ## Reverse-engineering (REA) tooling lives in spelunker
 
 Shoji does not carry reverse-engineering tooling. Everything that inspects a
