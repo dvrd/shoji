@@ -39,6 +39,35 @@ gate_transport_loss_leaves_serving_and_schedules_recovery :: proc(t: ^testing.T)
 }
 
 @(test)
+borderless_fullscreen_video_suppresses_decorations :: proc(t: ^testing.T) {
+	m: mac.Manager; r: Recorder; tab_fixture(&m, &r)
+	defer mac.manager_destroy(&m); defer delete(r.actions)
+	video := mac.add_window(
+		&m,
+		{
+			id = 8,
+			app = "VLC",
+			role = "AXWindow",
+			floating = true,
+			space = 100,
+			display = 10,
+			frame = m.displays[0].frame,
+		},
+	)
+	mac.focus_window(&m, video.id)
+	_, ring := mac.focus_ring_plans(&m, video.frame)
+	testing.expect(t, !ring)
+	_, count := mac.tab_indicators(&m, video.frame)
+	testing.expect_value(t, count, 0)
+	video.frame.h -= 40
+	_, ring = mac.focus_ring_plans(&m, video.frame)
+	testing.expect(t, ring)
+	m.spaces[0].fullscreen = true
+	_, ring = mac.focus_ring_plans(&m, video.frame)
+	testing.expect(t, !ring)
+}
+
+@(test)
 gate_loss_while_child_exits_preserves_retry_and_honors_off :: proc(t: ^testing.T) {
 	a := mac.Ws_Adapter {
 		state  = .Lost,

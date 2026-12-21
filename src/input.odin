@@ -1830,9 +1830,12 @@ stack_touch_tick :: proc(
 stack_touch_horizontal :: proc(state: ^State, delta, velocity: f64, ended: bool) {
 	t := &state.stack_touch; m := &state.manager
 	s := space_by_id(m, t.horizontal_space)
+	w := m.windows[m.focused]
 	if s == nil ||
 	   !s.visible ||
 	   s.view.layout != t.horizontal_layout ||
+	   (s.view.layout == .Scroll && w != nil && w.space == s.id &&
+	    !managed(w) && fullscreen_presentation(m, s, w, w.frame)) ||
 	   m.suspended ||
 	   m.gesture_active ||
 	   state.mouse.drag.window != 0 {

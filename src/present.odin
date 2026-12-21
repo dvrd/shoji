@@ -889,6 +889,22 @@ tab_indicator_place :: proc(
 	return count
 }
 
+// Video players can use a borderless window without ever setting
+// AXFullScreen. Compare against the physical display, not its usable area,
+// so a maximized window below the menu bar still gets a focus ring.
+fullscreen_presentation :: proc(m: ^Manager, s: ^Space, w: ^Window, frame: Rect) -> bool {
+	if w.fullscreen || s.fullscreen || w.windowed_frame != nil {return true}
+	if s.view.layout != .Float && managed(w) {
+		// A single tiled document can legitimately fill a gapless display.
+		if n := layout.find(s.view.root, w.id); n != nil {return n.column_cover}
+	}
+	d := display_by_id(m, s.display)
+	if d == nil || d.frame.w <= 0 || d.frame.h <= 0 {return false}
+	r := d.frame
+	return math.abs(frame.x - r.x) <= 1 && math.abs(frame.y - r.y) <= 1 &&
+	       math.abs(frame.w - r.w) <= 1 && math.abs(frame.h - r.h) <= 1
+}
+
 tab_indicators :: proc(m: ^Manager, frame: Rect) -> ([layout.MAX_STACK]Tab_Indicator, int) {
 	result: [layout.MAX_STACK]Tab_Indicator
 	w := m.windows[m.focused]
@@ -902,7 +918,7 @@ tab_indicators :: proc(m: ^Manager, frame: Rect) -> ([layout.MAX_STACK]Tab_Indic
 		return result, 0
 	}
 	s := space_by_id(m, w.space)
-	if s == nil || !s.visible || s.view.layout != .Scroll {
+	if s == nil || !s.visible || s.view.layout != .Scroll || fullscreen_presentation(m, s, w, frame) {
 		return result, 0
 	}
 	// The focused column uses the presented frame. A missing tab there still
@@ -966,7 +982,6 @@ focus_ring_plans :: proc(m: ^Manager, frame: Rect) -> (plans: [8]Feedback_Plan, 
 	   w.hidden ||
 	   w.minimized ||
 	   w.scratchpad_hidden ||
-	   w.fullscreen ||
 	   !(w.ordered_in.? or_else true) ||
 	   frame.w <= 0 ||
 	   frame.h <= 0 ||
@@ -981,7 +996,7 @@ focus_ring_plans :: proc(m: ^Manager, frame: Rect) -> (plans: [8]Feedback_Plan, 
 		return
 	}
 	s := space_by_id(m, w.space)
-	if s == nil || !s.visible {
+	if s == nil || !s.visible || fullscreen_presentation(m, s, w, frame) {
 		return
 	}
 	visible := 0
