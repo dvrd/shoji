@@ -39,6 +39,87 @@ gate_transport_loss_leaves_serving_and_schedules_recovery :: proc(t: ^testing.T)
 }
 
 @(test)
+pending_window_cannot_take_away_tab_navigation :: proc(t: ^testing.T) {
+	m: mac.Manager; r: Recorder; tab_fixture(&m, &r)
+	defer mac.manager_destroy(&m); defer delete(r.actions)
+	mac.config(&m, {"tab_indicator_position", "top"})
+	w := mac.discover_window(&m, {
+		id = 90, pid = 300, role = "AXWindow", subrole = "AXStandardWindow",
+		space = 100, display = 10, frame = m.windows[1].frame,
+	})
+	mac.focus_window(&m, w.id)
+	testing.expect(t, mac.touch_focus_tabbed(&m, m.spaces[0]))
+	testing.expect(t, !mac.execute(&m, {"window", "--focus", "east"}).failed)
+	testing.expect_value(t, m.focused, u32(2))
+	testing.expect(t, w.opening.focus_superseded)
+	testing.expect(t, !mac.execute(&m, {"window", "--focus", "west"}).failed)
+	testing.expect_value(t, m.focused, u32(1))
+	testing.expect_value(t, w.opening.phase, mac.Opening_Phase.Pending)
+}
+
+@(test)
+floating_focus_keeps_tabs_clickable_and_navigable :: proc(t: ^testing.T) {
+	m: mac.Manager; r: Recorder; tab_fixture(&m, &r)
+	defer mac.manager_destroy(&m); defer delete(r.actions)
+	mac.config(&m, {"tab_indicator_position", "top"})
+	video := mac.add_window(
+		&m,
+		{
+			id = 8,
+			app = "VLC",
+			role = "AXWindow",
+			floating = true,
+			space = 100,
+			display = 10,
+			frame = {500, 300, 450, 250},
+		},
+	)
+	mac.focus_window(&m, video.id)
+	mac.flush(&m, m.spaces[0])
+	_, count := mac.tab_indicators(&m, video.frame)
+	testing.expect_value(t, count, 3)
+	testing.expect(t, mac.touch_focus_tabbed(&m, m.spaces[0]))
+	// Shoji can start while the player is already frontmost.
+	m.spaces[0].view.scroll.focused = 0
+	_, count = mac.tab_indicators(&m, video.frame)
+	testing.expect_value(t, count, 3)
+	m.spaces[0].view.scroll.focused = 1
+	testing.expect(t, !mac.execute(&m, {"window", "--focus", "east"}).failed)
+	testing.expect_value(t, m.focused, 2)
+}
+
+@(test)
+horizontal_swipe_with_left_tabs_and_floating_focus :: proc(t: ^testing.T) {
+	state: mac.State; r: Recorder
+	m := &state.manager; tab_fixture(m, &r)
+	defer mac.manager_destroy(m); defer delete(r.actions)
+	mac.config(m, {"tab_indicator_position", "left"})
+	video := mac.add_window(
+		m,
+		{id = 8, role = "AXWindow", floating = true, space = 100, display = 10},
+	)
+	mac.focus_window(m, video.id)
+	for target in ([3]u32{2, 3, 4}) {
+		state.stack_touch = {
+			horizontal_space  = 100,
+			horizontal_layout = .Scroll,
+			horizontal_tabs   = mac.touch_focus_tabbed(m, m.spaces[0]),
+		}
+		mac.stack_touch_horizontal(&state, -.1, 0, false)
+		mac.stack_touch_horizontal(&state, -.1, 0, true)
+		testing.expect_value(t, m.focused, target)
+	}
+	mac.focus_window(m, video.id)
+	video.frame = m.displays[0].frame
+	state.stack_touch = {
+		horizontal_space  = 100,
+		horizontal_layout = .Scroll,
+	}
+	mac.stack_touch_horizontal(&state, -.1, 0, false)
+	testing.expect(t, !state.stack_touch.horizontal_active && !m.spaces[0].view.scroll.dragging)
+}
+
+@(test)
 borderless_fullscreen_video_suppresses_decorations :: proc(t: ^testing.T) {
 	m: mac.Manager; r: Recorder; tab_fixture(&m, &r)
 	defer mac.manager_destroy(&m); defer delete(r.actions)

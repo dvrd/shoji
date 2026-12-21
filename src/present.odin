@@ -76,7 +76,17 @@ tab_indicator_stop :: proc(state: ^State) {
 }
 
 tab_indicator_tick :: proc(state: ^State, frame: Rect, relative: u32) {
+	relative := relative
 	tabs, count := tab_indicators(&state.manager, frame)
+	// Keep the indicators at the tiled window's level. Raising them above
+	// the focused floating app would put them over video controls.
+	if count > 0 {
+		if w := state.manager.windows[state.manager.focused]; w != nil && !managed(w) {
+			if anchor := scroll_focus_anchor(&state.manager, space_by_id(&state.manager, w.space)); anchor != nil {
+				relative = anchor.id
+			}
+		}
+	}
 	backend := feedback_backend(state)
 	indicator := &state.tab_indicator
 	for i in 0 ..< layout.MAX_STACK {
@@ -906,10 +916,10 @@ fullscreen_presentation :: proc(m: ^Manager, s: ^Space, w: ^Window, frame: Rect)
 }
 
 tab_indicators :: proc(m: ^Manager, frame: Rect) -> ([layout.MAX_STACK]Tab_Indicator, int) {
+	frame := frame
 	result: [layout.MAX_STACK]Tab_Indicator
 	w := m.windows[m.focused]
 	if w == nil ||
-	   w.floating ||
 	   w.hidden ||
 	   w.minimized ||
 	   !(w.ordered_in.? or_else true) ||
@@ -920,6 +930,11 @@ tab_indicators :: proc(m: ^Manager, frame: Rect) -> ([layout.MAX_STACK]Tab_Indic
 	s := space_by_id(m, w.space)
 	if s == nil || !s.visible || s.view.layout != .Scroll || fullscreen_presentation(m, s, w, frame) {
 		return result, 0
+	}
+	if !managed(w) {
+		anchor := scroll_focus_anchor(m, s)
+		if anchor == nil {return result, 0}
+		w, frame = anchor, anchor.frame
 	}
 	// The focused column uses the presented frame. A missing tab there still
 	// drops every indicator, matching the single-column failure.

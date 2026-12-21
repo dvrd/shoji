@@ -50,6 +50,27 @@ bsp_constraints :: proc(m: ^Manager, v: ^layout.View) -> bool {
 }
 
 
+// A floating or still-opening app can own focus. The strip remembers which tab
+// was visible. Only navigation uses that anchor. Move, close, swap and the
+// other selectors must still act on the actual focused window.
+scroll_focus_anchor :: proc(m: ^Manager, s: ^Space) -> ^Window {
+	w := m.windows[m.focused]
+	if w == nil || s == nil || !s.visible || s.view.layout != .Scroll ||
+	   w.space != s.id || w.hidden || w.minimized || w.scratchpad_hidden ||
+	   !(w.ordered_in.? or_else true) || fullscreen_presentation(m, s, w, w.frame) {
+		return nil
+	}
+	if layout.find(s.view.root, w.id) != nil {return w}
+	if layout_admitted(w) || w.role != "AXWindow" || !(w.root_window.? or_else true) {return nil}
+	n := layout.find(s.view.root, s.view.scroll.focused)
+	// At startup or after closing a tab the remembered window may be
+	// gone. Pick the largest visible tile using the close recovery policy.
+	if n == nil || n.count == 0 {return m.windows[close_focus_candidate(m, s)]}
+	active := m.windows[n.order[0]]
+	if active == nil || active.space != s.id || !managed(active) {return nil}
+	return active
+}
+
 scroll_direction :: proc(m: ^Manager, s: ^Space, w: ^Window, direction: string) -> ^Window {
 	n := layout.find(s.view.root, w.id)
 	if n == nil {

@@ -1861,19 +1861,26 @@ stack_touch_horizontal :: proc(state: ^State, delta, velocity: f64, ended: bool)
 		return
 	}
 	if t.horizontal_tabs {
-		// One step per swipe, like the BSP Space switch. Directional focus
-		// walks the tabs (top bar), continues into the adjacent column and
-		// past the end of the strip into the adjacent Space.
+		// Step within the stack for either indicator position. At its
+		// boundary continue into the adjacent column, then into the
+		// adjacent Space past the end of the strip.
 		t.horizontal_travel -= delta
 		if !t.horizontal_switched && math.abs(t.horizontal_travel) >= TOUCH_TAB_STEP_TRAVEL {
 			t.horizontal_switched = true
-			direction := t.horizontal_travel > 0 ? "east" : "west"
-			if select_window(m, direction) == nil {
-				if err := space_gesture_switch(m, s.id, t.horizontal_travel > 0 ? 1 : -1, true);
-				   err != "" {
-					fmt.eprintln("shoji: three-finger Space swipe:", err)
+			anchor := scroll_focus_anchor(m, s)
+			if anchor == nil {return}
+			selector := t.horizontal_travel > 0 ? "stack.next" : "stack.prev"
+			if select_window(m, selector, anchor.id) == nil {
+				selector = t.horizontal_travel > 0 ? "east" : "west"
+				if select_window(m, selector, anchor.id) == nil {
+					if err := space_gesture_switch(m, s.id, t.horizontal_travel > 0 ? 1 : -1, true);
+					   err != "" {
+						fmt.eprintln("shoji: three-finger Space swipe:", err)
+					}
+					return
 				}
-			} else if response := execute(m, {"window", "--focus", direction}); response.failed {
+			}
+			if response := execute(m, {"window", "--focus", selector}); response.failed {
 				fmt.eprintln("shoji: three-finger tab swipe:", response.text)
 			}
 		}
@@ -1887,11 +1894,14 @@ stack_touch_horizontal :: proc(state: ^State, delta, velocity: f64, ended: bool)
 		// A swipe that starts at the end of the strip continues into Spaces.
 		// Latch before switching so later samples cannot pan the new Space.
 		direction := t.horizontal_travel > 0 ? "east" : "west"
-		current := layout.find(s.view.root, m.focused)
+		anchor := scroll_focus_anchor(m, s)
 		first := layout.first(s.view.root)
 		empty := first == nil || first.count == 0
 		if math.abs(t.horizontal_travel) >= TOUCH_TAB_STEP_TRAVEL &&
-		   (empty || current != nil && select_window(m, direction) == nil) {
+		   (empty ||
+				   anchor != nil &&
+					   layout.find(s.view.root, anchor.id) != nil &&
+					   select_window(m, direction, anchor.id) == nil) {
 			t.horizontal_switched = true
 			if t.horizontal_active {
 				t.horizontal_active = false
@@ -1939,10 +1949,9 @@ stack_touch_horizontal :: proc(state: ^State, delta, velocity: f64, ended: bool)
 TOUCH_TAB_STEP_TRAVEL :: .08
 
 touch_focus_tabbed :: proc(m: ^Manager, s: ^Space) -> bool {
-	if s.view.layout != .Scroll {
-		return false
-	}
-	n := layout.find(s.view.root, m.focused)
+	anchor := scroll_focus_anchor(m, s)
+	if anchor == nil {return false}
+	n := layout.find(s.view.root, anchor.id)
 	return n != nil && n.column_tabbed && n.count > 1
 }
 

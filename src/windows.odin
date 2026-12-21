@@ -115,6 +115,11 @@ window_command_one :: proc(m: ^Manager, args: []string) -> Response {
 		   args[0] == "--minimize" ||
 		   args[0] == "--deminimize") &&
 	   len(args) == 2 {
+		if selector == "" && args[0] == "--focus" && w != nil && !layout_admitted(w) {
+			if anchor := scroll_focus_anchor(m, space_by_id(m, w.space)); anchor != nil {
+				w = anchor
+			}
+		}
 		w = select_window(m, args[1], w != nil ? w.id : 0)
 	}
 	if w == nil {
