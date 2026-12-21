@@ -406,9 +406,11 @@ run :: proc(config_path: string, payload_path: string = "", validation_pid: i32 
 			layout_snapshot_tick(&state, runtime_health.config.report.finished, time.now())
 			desktop_commands_tick(&commands, &state, &last_refresh, time.now())
 			moving := motion_active(&state)
-			display := CGMainDisplayID()
+			display: u32
 			if s := space_by_id(&state.manager, state.manager.active_space); s != nil {
 				display = s.display
+			} else {
+				display = CGMainDisplayID()
 			}
 			display_clock_prepare(
 				&state.display_clock,
