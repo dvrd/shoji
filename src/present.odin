@@ -1233,14 +1233,18 @@ surface_create :: proc(
 	}
 	SLSSetWindowOpacity(state.connection, surface.id, false)
 	SLSSetWindowResolution(state.connection, surface.id, scale)
-	_, observed_level := window_query_appearance(state.connection, owner)
-	level, level_known := observed_level.?
-	sublevel, sublevel_known := window_sublevel(state.connection, owner).?
-	if !level_known || !sublevel_known {
-		return {}, "could not read surface owner layer"
+	// Standalone surfaces have no owner to inherit from. Keep the
+	// WindowServer default layer instead of querying window ID zero.
+	if owner != 0 {
+		_, observed_level := window_query_appearance(state.connection, owner)
+		level, level_known := observed_level.?
+		sublevel, sublevel_known := window_sublevel(state.connection, owner).?
+		if !level_known || !sublevel_known {
+			return {}, "could not read surface owner layer"
+		}
+		SLSSetWindowLevel(state.connection, surface.id, level)
+		SLSSetWindowSubLevel(state.connection, surface.id, sublevel)
 	}
-	SLSSetWindowLevel(state.connection, surface.id, level)
-	SLSSetWindowSubLevel(state.connection, surface.id, sublevel)
 	success = true
 	return surface, ""
 }
