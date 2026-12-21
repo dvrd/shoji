@@ -1797,8 +1797,6 @@ stack_touch_horizontal :: proc(state: ^State, delta, velocity: f64, ended: bool)
 	if s == nil ||
 	   !s.visible ||
 	   s.view.layout != t.horizontal_layout ||
-	   (s.view.layout == .Scroll && w != nil && w.space == s.id &&
-	    !managed(w) && fullscreen_presentation(m, s, w, w.frame)) ||
 	   m.suspended ||
 	   m.gesture_active ||
 	   state.mouse.drag.window != 0 {
@@ -1810,11 +1808,20 @@ stack_touch_horizontal :: proc(state: ^State, delta, velocity: f64, ended: bool)
 	if t.horizontal_switched {
 		return
 	}
-	if s.view.layout == .BSP {
+	covered :=
+		s.view.layout == .Scroll &&
+		(s.fullscreen ||
+				(w != nil && w.space == s.id && !managed(w) &&
+						fullscreen_presentation(m, s, w, w.frame)))
+	if covered && t.horizontal_active {
+		s.view.scroll.dragging = false
+		t.horizontal_active = false
+	}
+	if s.view.layout == .BSP || covered {
 		t.horizontal_travel -= delta
 		if !t.horizontal_switched && math.abs(t.horizontal_travel) >= .08 {
 			t.horizontal_switched = true
-			if err := space_gesture_switch(m, s.id, t.horizontal_travel > 0 ? 1 : -1); err != "" {
+			if err := space_gesture_switch(m, s.id, t.horizontal_travel > 0 ? 1 : -1, covered); err != "" {
 				fmt.eprintln("shoji: three-finger Space swipe:", err)
 			}
 		}

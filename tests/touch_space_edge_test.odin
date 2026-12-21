@@ -143,3 +143,49 @@ three_finger_scroll_edge_stays_on_its_display_and_latches_failed_switches :: pro
 	testing.expect(t, state.stack_touch.horizontal_switched)
 	testing.expect(t, !s.view.scroll.dragging && !state.stack_touch.horizontal_active)
 }
+
+@(test)
+three_finger_swipe_leaves_a_native_fullscreen_space :: proc(t: ^testing.T) {
+	state: mac.State; r: Recorder; niri_fixture(&state.manager, &r)
+	defer mac.manager_destroy(&state.manager); defer delete(r.actions)
+	m := &state.manager; desktop := m.spaces[0]
+	niri_open(m, 2)
+	full := mac.add_space(m, 200, desktop.display, desktop.index + 1, desktop.view.frame)
+	full.view.layout = desktop.view.layout
+	full.fullscreen = true
+	video := mac.add_window(m, {
+		id = 50, role = "AXWindow", subrole = "AXStandardWindow",
+		space = full.id, display = desktop.display, fullscreen = true, frame = m.displays[0].frame,
+	})
+	desktop.visible, full.visible = false, true
+	m.displays[0].active_space, m.active_space = full.id, full.id
+	mac.focus_window(m, video.id)
+	for delta in ([2]f64{-.1, .1}) {
+		resize(&r.actions, 0)
+		edge_swipe(&state, full, delta)
+		count, target := space_focus_actions(&r)
+		testing.expect_value(t, count, 1)
+		testing.expect_value(t, target, desktop.id)
+		testing.expect(t, !full.view.scroll.dragging && !state.stack_touch.horizontal_active)
+	}
+}
+
+@(test)
+three_finger_swipe_over_a_borderless_video_switches_spaces :: proc(t: ^testing.T) {
+	state: mac.State; r: Recorder; niri_fixture(&state.manager, &r)
+	defer mac.manager_destroy(&state.manager); defer delete(r.actions)
+	m := &state.manager; s := m.spaces[0]
+	mac.add_space(m, 200, s.display, s.index + 1, s.view.frame)
+	niri_open(m, 2)
+	video := mac.add_window(m, {
+		id = 50, role = "AXWindow", floating = true,
+		space = s.id, display = s.display, frame = m.displays[0].frame,
+	})
+	mac.focus_window(m, video.id)
+	resize(&r.actions, 0)
+	edge_swipe(&state, s, -.1)
+	count, target := space_focus_actions(&r)
+	testing.expect_value(t, count, 1)
+	testing.expect_value(t, target, u64(200))
+	testing.expect(t, !s.view.scroll.dragging && !state.stack_touch.horizontal_active)
+}
