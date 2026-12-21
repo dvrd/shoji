@@ -2902,6 +2902,8 @@ Workspace_State :: struct {
 	last_poll:                       time.Time,
 	dock_element, dock_observer:     Ref,
 	mission_active, desired_mission: bool,
+	exposure_window:                 u32,
+	exposure_checked:                time.Time,
 }
 workspace_listener_class: objc.Class
 workspace_listener_states: map[rawptr]^State

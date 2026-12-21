@@ -411,6 +411,7 @@ run :: proc(config_path: string, payload_path: string = "", validation_pid: i32 
 			action_now := time.now()
 			state.manager.scroll_time = time.duration_seconds(time.diff(time.Time{}, action_now))
 			motion_trace_record(&state.manager.motion_trace, {kind = "loop"})
+			exposure_tick(&state, action_now)
 			workspace_tick(&state)
 			addition_reload_tick(&reload, state.workspace_events.dock_pid, time.now())
 			if !startup_config_start(

@@ -92,3 +92,34 @@ window_change_during_scan_discards_its_readings :: proc(t: ^testing.T) {
 	_, _, found := mac.window_scan_take(&state.scan, 42, element)
 	testing.expect(t, !found)
 }
+
+@(test)
+exposure_suspends_decorations_until_the_window_returns :: proc(t: ^testing.T) {
+	state: mac.State; r: Recorder
+	fixture(&state.manager, &r)
+	defer mac.manager_destroy(&state.manager); defer delete(r.actions)
+	mac.focus_window(&state.manager, 1)
+	exposed := proc(_: ^mac.State, _: u32) -> bool {return true}
+	normal := proc(_: ^mac.State, _: u32) -> bool {return false}
+	now := time.now()
+	mac.exposure_tick(&state, now, normal); mac.workspace_tick(&state, detect_dock = false)
+	testing.expect(t, !state.manager.suspended)
+	now = time.time_add(now, mac.EXPOSURE_POLL)
+	mac.exposure_tick(&state, now, exposed); mac.workspace_tick(&state, detect_dock = false)
+	testing.expect(t, state.manager.suspended)
+	mac.focus_window(&state.manager, 0)
+	now = time.time_add(now, mac.EXPOSURE_POLL)
+	mac.exposure_tick(&state, now, exposed); mac.workspace_tick(&state, detect_dock = false)
+	testing.expect(t, state.manager.suspended)
+	now = time.time_add(now, mac.EXPOSURE_POLL)
+	mac.exposure_tick(&state, now, normal); mac.workspace_tick(&state, detect_dock = false)
+	testing.expect(t, !state.manager.suspended)
+}
+
+@(test)
+exposure_compares_presented_size_with_logical_size :: proc(t: ^testing.T) {
+	testing.expect(t, mac.exposure_scaled({8, 50, 1712, 1059}, {1114, 352, 519, 321}))
+	testing.expect(t, !mac.exposure_scaled({8, 50, 1712, 1059}, {8, 50, 1712, 1059}))
+	testing.expect(t, !mac.exposure_scaled({8, 50, 1712, 1059}, {-900, 50, 1712, 1059}))
+	testing.expect(t, !mac.exposure_scaled({}, {}))
+}
