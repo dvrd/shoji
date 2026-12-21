@@ -250,6 +250,35 @@ desktop_commands_tick :: proc(
 	command_server_tick(server, &state.manager)
 }
 
+LOOP_ACTIVE :: 0.016
+LOOP_IDLE :: 0.05
+LOOP_QUIET_AFTER :: 500 * time.Millisecond
+RUN_LOOP_TIMED_OUT :: 3
+loop_resting: bool
+
+loop_interval :: proc(last_activity, now: time.Time) -> f64 {
+	return time.diff(last_activity, now) < LOOP_QUIET_AFTER ? LOOP_ACTIVE : LOOP_IDLE
+}
+
+loop_busy :: proc(state: ^State) -> bool {
+	return(
+		motion_active(state) ||
+		state.scan.running ||
+		state.dirty ||
+		state.structural_dirty ||
+		state.focus_dirty ||
+		state.window_dirty ||
+		state.mouse.buttons != 0 ||
+		state.mouse.tab_pending != 0 ||
+		state.close_focus.space != 0 ||
+		len(state.opening_windows) > 0 \
+	)
+}
+
+loop_wake :: proc "contextless" () {
+	if sync.atomic_load(&loop_resting) {CFRunLoopStop(CFRunLoopGetMain())}
+}
+
 run :: proc(config_path: string, payload_path: string = "", validation_pid: i32 = 0) -> int {
 	pool := pool_push(); defer pool_pop(pool)
 	reload: Addition_Reload
@@ -399,6 +428,7 @@ run :: proc(config_path: string, payload_path: string = "", validation_pid: i32 
 	}
 	window_scan_start(&state.scan)
 	defer window_scan_stop(&state.scan)
+	last_activity := time.now()
 	scratch: mem.Dynamic_Arena
 	mem.dynamic_arena_init(&scratch)
 	defer mem.dynamic_arena_destroy(&scratch)
@@ -407,8 +437,12 @@ run :: proc(config_path: string, payload_path: string = "", validation_pid: i32 
 		pool := pool_push(); defer pool_pop(pool)
 		{
 			context.temp_allocator = mem.dynamic_arena_allocator(&scratch)
-			CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.016, true)
+			interval := loop_interval(last_activity, time.now())
+			sync.atomic_store(&loop_resting, interval == LOOP_IDLE)
+			handled := CFRunLoopRunInMode(kCFRunLoopDefaultMode, interval, true) != RUN_LOOP_TIMED_OUT
+			sync.atomic_store(&loop_resting, false)
 			action_now := time.now()
+			if handled || !config_started || loop_busy(&state) {last_activity = action_now}
 			state.manager.scroll_time = time.duration_seconds(time.diff(time.Time{}, action_now))
 			motion_trace_record(&state.manager.motion_trace, {kind = "loop"})
 			exposure_tick(&state, action_now)

@@ -1609,6 +1609,7 @@ stack_touch_callback :: proc "c" (
 	defer sync.mutex_unlock(&stack_touch_shared.mutex)
 	if stack_touch_shared.enabled {
 		stack_swipe_sample(&stack_touch_shared.tracker, contacts[:int(count)], timestamp)
+		if count >= 3 {loop_wake()}
 	}
 }
 

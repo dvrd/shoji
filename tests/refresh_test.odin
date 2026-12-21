@@ -123,3 +123,14 @@ exposure_compares_presented_size_with_logical_size :: proc(t: ^testing.T) {
 	testing.expect(t, !mac.exposure_scaled({8, 50, 1712, 1059}, {-900, 50, 1712, 1059}))
 	testing.expect(t, !mac.exposure_scaled({}, {}))
 }
+
+@(test)
+idle_loop_slows_only_after_quiet_time :: proc(t: ^testing.T) {
+	now := time.now()
+	testing.expect_value(t, mac.loop_interval(now, now), f64(mac.LOOP_ACTIVE))
+	testing.expect_value(t, mac.loop_interval(now, time.time_add(now, mac.LOOP_QUIET_AFTER)), f64(mac.LOOP_IDLE))
+	state: mac.State
+	testing.expect(t, !mac.loop_busy(&state))
+	state.window_dirty = true
+	testing.expect(t, mac.loop_busy(&state))
+}

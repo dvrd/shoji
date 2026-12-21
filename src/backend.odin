@@ -41,6 +41,7 @@ Size :: struct {
 AX_Callback :: proc "c" (observer, element, notification: Ref, user: rawptr)
 @(default_calling_convention = "c")
 foreign cf {
+	CFRunLoopStop :: proc(loop: Ref) ---
 	CFEqual :: proc(a, b: Ref) -> bool ---
 	CFRetain :: proc(ref: Ref) -> Ref ---
 	CFStringCreateWithCString :: proc(allocator: Ref, text: cstring, encoding: u32) -> Ref ---
