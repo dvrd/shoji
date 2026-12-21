@@ -251,6 +251,7 @@ Application :: struct {
 
 State :: struct {
 	layout_snapshot: Layout_Snapshot,
+	scan: Window_Scan,
 	callback_scratch: Callback_Scratch,
 	opening_tracking: bool,
 	opening_collecting: bool,
@@ -308,6 +309,7 @@ State :: struct {
 
 mark_structural :: proc(state: ^State) {
 	state.structural_dirty = true
+	state.scan.revision += 1
 }
 
 created_role_relevant :: proc(notification, role: string) -> bool {

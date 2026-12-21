@@ -212,9 +212,17 @@ desktop_refresh_tick :: proc(
 		}
 	}
 	if opening_defers_refresh(state, last^, now) {return}
-	if !state.dirty && !state.structural_dirty && time.diff(last^, now) < time.Second {
-		if refresh_pending(state, now) {return}
+	if !state.dirty && !state.structural_dirty {
+		due := time.diff(last^, now) >= time.Second
+		if !due || state.scan.running {
+			if refresh_pending(state, now) {
+				if !due {return}
+			} else {
+				state.dirty = true
+			}
+		}
 	}
+	if !window_scan_ready(state, now) {return}
 	started := time.tick_now()
 	defer motion_trace_record(
 		&state.manager.motion_trace,
@@ -238,6 +246,7 @@ desktop_commands_tick :: proc(
 ) {
 	desktop_refresh_tick(state, last, now, collect)
 	close_focus_tick(state, time.now())
+	if state.scan.running && (state.dirty || state.structural_dirty) {return}
 	command_server_tick(server, &state.manager)
 }
 
@@ -388,6 +397,8 @@ run :: proc(config_path: string, payload_path: string = "", validation_pid: i32 
 	if err := command_server_start(&commands, fd); err != "" {
 		fmt.eprintln("shoji:", err); return 1
 	}
+	window_scan_start(&state.scan)
+	defer window_scan_stop(&state.scan)
 	scratch: mem.Dynamic_Arena
 	mem.dynamic_arena_init(&scratch)
 	defer mem.dynamic_arena_destroy(&scratch)
@@ -681,6 +692,10 @@ application_windows :: proc(
 ) -> Ref {
 	if app.ax_retry_at != (time.Time{}) && time.diff(now, app.ax_retry_at) > 0 {return nil}
 	list, status := read(app.element, "AXWindows")
+	return application_windows_result(app, now, list, status)
+}
+
+application_windows_result :: proc(app: ^Application, now: time.Time, list: Ref, status: i32) -> Ref {
 	if status == AX_CANNOT_COMPLETE {
 		app.ax_retry_at = time.time_add(now, time.Second)
 	} else {
@@ -705,6 +720,7 @@ application_destroy :: proc(app: Application) {
 refresh :: proc(state: ^State) {
 	state.opening_collecting = true
 	defer {state.opening_collecting = false}
+	defer if !state.scan.running {window_scan_release(&state.scan)}
 	defer {
 		if !state.read_only && state.manager.shadow_configured {
 			if err := apply_window_shadows(&state.manager); err != "" {
@@ -716,19 +732,17 @@ refresh :: proc(state: ^State) {
 	defer pool_pop(pool)
 	refresh_displays(state)
 	m := &state.manager
-	apps := intrinsics.objc_send(^objc.Object, workspace(), "runningApplications")
+	if len(state.scan.applications) == 0 {applications_read(&state.scan.applications)}
 	frontmost := intrinsics.objc_send(^objc.Object, workspace(), "frontmostApplication")
 	frontmost_pid := intrinsics.objc_send(i32, frontmost, "processIdentifier")
 	accessory_owners, owners_known := accessory_window_owners()
 	seen := make(map[u32]bool, context.temp_allocator)
 	seen_apps := make(map[i32]bool, context.temp_allocator)
-	for i in 0 ..< intrinsics.objc_send(uint, apps, "count") {
-		running := intrinsics.objc_send(^objc.Object, apps, "objectAtIndex:", i)
-		pid := intrinsics.objc_send(i32, running, "processIdentifier")
+	for reading in state.scan.applications {
+		running, pid, policy, hidden := reading.running, reading.pid, reading.policy, reading.hidden
 		if pid == getpid() {
 			continue
 		}
-		policy := intrinsics.objc_send(int, running, "activationPolicy")
 		if !observe_application(state, pid, policy) {
 			continue
 		}
@@ -736,7 +750,7 @@ refresh :: proc(state: ^State) {
 		app, exists := state.applications[pid]
 		if !poll_application_windows(pid, policy, frontmost_pid, accessory_owners, owners_known) {
 			if exists {
-				app.hidden = intrinsics.objc_send(bool, running, "isHidden")
+				app.hidden = hidden
 				state.applications[pid] = app
 			}
 			continue
@@ -744,10 +758,14 @@ refresh :: proc(state: ^State) {
 		if !exists {
 			app = application_create(running, pid, policy)
 		}
-		hidden := intrinsics.objc_send(bool, running, "isHidden")
 		app.hidden = hidden
 		app.policy = policy
-		list := application_windows(&app, time.now())
+		list: Ref
+		if value, status, found := window_scan_take(&state.scan, pid, app.element); found {
+			list = application_windows_result(&app, time.now(), value, status)
+		} else {
+			list = application_windows(&app, time.now())
+		}
 		if app.observer == nil && app.ax_retry_at == (time.Time{}) {
 			application_observe(state, pid, &app)
 		}
