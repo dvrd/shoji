@@ -621,7 +621,6 @@ install_transaction_gate :: proc(task: u32, slide: u64, allocate: proc "c" (_: u
 	}
 	result.windowserver_pid = u64(posix.getpid())
 	defer gate_last_status = result
-	defer write_file(TGATE_STATUS_PATH, &result, size_of(result))
 	result.table_unslid = gate_target.table_unslid
 	result.slide = slide
 	table_live := gate_target.table_unslid + slide
@@ -920,6 +919,10 @@ control_thread :: proc "c" (_: rawptr) -> rawptr {
 	// Control enters only through authenticated Mach messages. The retired
 	// file channel must not bypass the signed-client identity policy.
 	buffer: struct #align(16) {bytes: Gate_Buffer}
+	// Publish only once the receiver exists. An earlier snapshot without a
+	// port could race the attach helper and report Not_Started.
+	published := gate.tgate_publish_status(TGATE_STATUS_PATH, &gate_last_status, false)
+	next_check := gate_deadline(mach_absolute_time())
 	for {
 		if gate_mach_port != 0 {
 			code := gate.gate_mach_msg(&buffer.bytes[0], gate.gate_receive_audit_options(), 0, len(buffer.bytes), gate_mach_port, 10, 0)
@@ -928,6 +931,13 @@ control_thread :: proc "c" (_: rawptr) -> rawptr {
 			}
 		}
 		if gate_mach_port == 0 {usleep(1_000)}
+		now := mach_absolute_time()
+		if now >= next_check {
+			if gate.tgate_publish_status(TGATE_STATUS_PATH, &gate_last_status, published) {
+				published = true
+			}
+			next_check = gate_deadline(now)
+		}
 	}
 }
 
@@ -1127,7 +1137,6 @@ install_observer :: proc() {
 	gate_register_service(task)
 	gate_last_status.mach_port = u64(gate_mach_port)
 	gate_last_status.mach_code = i64(gate_mach_register_code)
-	write_file(TGATE_STATUS_PATH, &gate_last_status, size_of(gate_last_status))
 	thread: posix.pthread_t
 	worker := transmute(proc "c" (rawptr) -> rawptr)uintptr(inject.sign_function(u64(uintptr(rawptr(control_thread)))))
 	thread_result := posix.pthread_create(&thread, nil, worker, nil)

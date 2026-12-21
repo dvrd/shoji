@@ -23,23 +23,11 @@ import gate "windowserver/gate"
 // `windowserver_gate on`). Every operation returns `handled`, and an
 // unhandled result means "do today's behavior".
 // Any transport failure, identity mismatch or ownership loss latches the
-// adapter to .Lost so later calls short-circuit to the fallback path. The
-// daemon's default paths never require the adapter, so Shoji works unchanged
-// when the payload is absent, disabled or refuses Shoji.
+// adapter to .Lost so later calls short-circuit to the fallback path until
+// the daemon's attach loop gets a fresh connection.
 
 WS_TGATE_STATUS_PATH :: gate.TGATE_STATUS_PATH
 WS_HELLO_NONCE :: 0x53484f4a
-
-ws_tgate_present :: proc() -> bool {
-	fd := posix.open(WS_TGATE_STATUS_PATH, {.NOFOLLOW})
-	if fd < 0 {
-		return false
-	}
-	defer posix.close(fd)
-	buffer: [8]u8
-	n := posix.read(fd, &buffer[0], len(buffer))
-	return n == len(buffer) && string(buffer[:]) == "WSOBTGAT"
-}
 
 // ------------------------------------------------------------------------
 // Adapter
@@ -177,9 +165,7 @@ ws_adapter_call :: proc(
 	reply, ok = ws_adapter_raw(a, command, arg0, arg1, items)
 	if !ok || reply.status == WS_STATUS_NOT_OWNER {
 		a.state = .Lost
-		if ok {
-			a.status = reply.status
-		}
+		a.status = ok ? reply.status : 0
 		return {}, false
 	}
 	if reply.status != WS_STATUS_OK {
@@ -490,7 +476,8 @@ ws_mach_exchange :: proc(
 	if !gate.gate_store_u32(msg.bytes[:], 12, reply_port) {
 		return
 	}
-	options := u32(gate.MACH_MSG_SEND) | u32(gate.MACH_MSG_RECEIVE) | u32(gate.MACH_RCV_TIMEOUT)
+	// A full request queue can also stall the daemon before the receive starts.
+	options := u32(gate.MACH_MSG_SEND | gate.MACH_SEND_TIMEOUT | gate.MACH_MSG_RECEIVE | gate.MACH_RCV_TIMEOUT)
 	// A hold serializes all transaction dispatch, so production holds are
 	// frame-scale; 250 ms bounds a stuck gate.
 	if gate.gate_mach_msg(&msg.bytes[0], options, u32(n), len(msg.bytes), reply_port, 250, 0) !=
@@ -589,7 +576,10 @@ ws_adapter_describe :: proc(a: ^Ws_Adapter) -> string {
 			identity,
 		)
 	case .Lost:
-		return fmt.tprintf("WindowServer adapter lost (status %d); using native paths", a.status)
+		if a.status == WS_STATUS_NOT_OWNER {
+			return "WindowServer gate ownership lost, using native paths"
+		}
+		return "WindowServer gate connection lost, using native paths"
 	}
 	return ""
 }
@@ -1212,8 +1202,8 @@ ws_watch_tick :: proc(w: ^Ws_Watch, state: ^State, now: time.Time) {
 // right on the session rendezvous, so the config run is never blocked.
 //
 // Lifetime: the rendezvous receive right is registered on the first attempt
-// and kept until shutdown. A WindowServer restart ends the login session and
-// with it this daemon, so a served gate is never re-attached in place.
+// and kept until shutdown. A lost connection gets a fresh send right and
+// HELLO through the same helper. The interrupted operation is never replayed.
 
 
 WS_ATTACH_ATTEMPTS :: 5
@@ -1300,11 +1290,14 @@ ws_attach_control :: proc(user: rawptr, value: string) -> Response {
 		if r.state == .Off || r.state == .Failed {
 			r.state = .Waiting
 			r.attempts, r.retry_delay, r.next_attempt = 0, 0, {}
+			r.failed_event = false
 			health.bounded_set(&r.cause, "")
 		}
 	case "off":
 		ws_attach_disconnect(r)
 		r.state = .Off
+		r.failed_event = false
+		health.bounded_set(&r.cause, "")
 	}
 	return success()
 }
@@ -1320,10 +1313,15 @@ ws_attach_tick :: proc(r: ^Ws_Attach_Runtime, now: time.Time) {
 	if r.output_open && !health.output_tail_drain(&r.output, r.output_fd) {
 		ws_attach_close_output(r)
 	}
-	if r.state == .Attaching {
-		if ws_attach_receive(r) {
-			return
-		}
+	if r.state == .Serving && r.ws.state == .Lost {
+		cause := ws_adapter_describe(r.ws)
+		ws_attach_disconnect(r)
+		ws_attach_failed_attempt(r, cause, false, now)
+	}
+	// Delivery can precede the helper's exit. Never overwrite an unreaped
+	// child on loss or a quick off/on, and keep its timeout active.
+	if r.child != 0 {
+		if r.state == .Attaching {ws_attach_receive(r)}
 		if !r.killed && time.diff(r.child_start, now) > WS_ATTACH_CHILD_LIMIT {
 			posix.kill(posix.pid_t(r.child), .SIGKILL)
 			r.killed = true
@@ -1333,6 +1331,8 @@ ws_attach_tick :: proc(r: ^Ws_Attach_Runtime, now: time.Time) {
 	if r.state != .Waiting || time.diff(now, r.next_attempt) > 0 {
 		return
 	}
+	// Count failures before spawn too, including rendezvous registration.
+	r.attempts += 1
 	if err := ws_attach_spawn(r, now); err != "" {
 		ws_attach_failed_attempt(r, err, false, now)
 	}
@@ -1340,7 +1340,7 @@ ws_attach_tick :: proc(r: ^Ws_Attach_Runtime, now: time.Time) {
 
 ws_attach_spawn :: proc(r: ^Ws_Attach_Runtime, now: time.Time) -> string {
 	if r.ws.state == .Serving {
-		r.state = .Serving
+		ws_attach_serving(r)
 		return ""
 	}
 	if r.rendezvous == 0 {
@@ -1362,7 +1362,6 @@ ws_attach_spawn :: proc(r: ^Ws_Attach_Runtime, now: time.Time) -> string {
 	r.output = {}
 	r.output_fd, r.output_open = output_fd, output_fd >= 0
 	r.child, r.child_start, r.killed = pid, now, false
-	r.attempts += 1
 	r.state = .Attaching
 	return ""
 }
@@ -1408,6 +1407,11 @@ ws_attach_receive :: proc(r: ^Ws_Attach_Runtime) -> bool {
 	if r.ws.state != .Serving {
 		return false
 	}
+	ws_attach_serving(r)
+	return true
+}
+
+ws_attach_serving :: proc(r: ^Ws_Attach_Runtime) {
 	r.manager.layout_batch = ws_layout_batch
 	r.manager.ws_debug = ws_debug
 	r.manager.ws_windows = ws_windows
@@ -1415,8 +1419,9 @@ ws_attach_receive :: proc(r: ^Ws_Attach_Runtime) -> bool {
 	r.manager.ws_move = ws_move_debug
 	r.manager.ws_coverage = ws_coverage_report
 	r.state = .Serving
+	r.attempts, r.retry_delay, r.next_attempt = 0, 0, {}
+	r.failed_event = false
 	health.bounded_set(&r.cause, "")
-	return true
 }
 
 // Pure retry policy, unit-tested.
@@ -1448,15 +1453,20 @@ ws_attach_child_finished :: proc(r: ^Ws_Attach_Runtime, pid, status: i32, now: t
 	}
 	ws_attach_close_output(r)
 	exit := health.child_exit_from_status(status)
-	if r.state == .Off {
+	if r.state != .Attaching {
 		return true
 	}
-	connected := r.state == .Serving || ws_attach_receive(r)
-	if connected {
+	if ws_attach_receive(r) {
 		return true
 	}
 	cause := health.output_tail_last_line(&r.output)
-	if cause == "" {
+	if exit.kind == .Exited && exit.code == 0 {
+		// A successful delivery doesn't imply a successful HELLO.
+		cause = "gate helper exited without a usable connection"
+		if r.ws.state == .Refused || r.ws.state == .Absent {
+			cause = ws_adapter_describe(r.ws)
+		}
+	} else if cause == "" {
 		cause = health.child_exit_text(exit)
 	}
 	give_up := ws_attach_exit_outcome(exit, false, r.attempts) == .Give_Up
@@ -1692,16 +1702,14 @@ ws_report_cli :: proc(args: []string) -> int {
 	} else {
 		fmt.println("payload: not installed")
 	}
-	// The status file outlives the WindowServer that wrote it. Only a status
-	// naming the running WindowServer means the payload is loaded, which is
-	// the test --ws-attach applies before it decides to inject.
+	// A missing record cannot distinguish an absent payload from a failed
+	// install. Only the privileged helper can check the loaded images.
 	_, resident := attach.ws_attach_read_status(attach.ws_attach_find_windowserver())
-	fmt.printf(
-		"payload resident: %v (status file %s%s)\n",
-		resident,
-		WS_TGATE_STATUS_PATH,
-		!resident && ws_tgate_present() ? ", left by an earlier WindowServer" : "",
-	)
+	if resident {
+		fmt.printf("payload resident: true (status file %s)\n", WS_TGATE_STATUS_PATH)
+	} else {
+		fmt.printf("payload resident: unverified (no valid current status at %s)\n", WS_TGATE_STATUS_PATH)
+	}
 
 	self: [20]u8
 	self_ok := attach.csops(i32(posix.getpid()), 5, &self, len(self)) == 0

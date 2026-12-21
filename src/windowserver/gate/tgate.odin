@@ -6,6 +6,7 @@ package gate
 // the payload, so readers must match windowserver_pid against the live server.
 
 import "base:intrinsics"
+import "core:sys/posix"
 import "core:time"
 
 foreign import gate_system "system:System"
@@ -25,6 +26,39 @@ Tgate_Status :: struct {
 	mach_code:                                    i64,
 	dispatch_site, table_copy:                    u64,
 	windowserver_pid:                             u64,
+}
+
+// Only the serving process publishes its own completed record. Cleanup of
+// /private/tmp can remove it during a long session. In that case restore
+// just the missing name, never overwrite an existing file or follow a link.
+tgate_publish_status :: proc(path: cstring, status: ^Tgate_Status, missing_only: bool) -> bool {
+	if status.windowserver_pid != u64(posix.getpid()) ||
+	   status.magic != TGATE_MAGIC || status.version != TGATE_VERSION ||
+	   status.mach_port == 0 || status.mach_code != 0 {
+		return false
+	}
+	if missing_only {
+		st: posix.stat_t
+		if posix.lstat(path, &st) == .OK || posix.errno() != .ENOENT {return false}
+	}
+	// No allocator on the control thread. Readers see a complete snapshot.
+	name: [256]u8
+	suffix :: ".XXXXXX"
+	n := len(string(path))
+	if n + len(suffix) >= len(name) {return false}
+	copy(name[:], string(path))
+	copy(name[n:], suffix)
+	tmp := cstring(&name[0])
+	fd := posix.mkstemp(tmp)
+	if fd < 0 {return false}
+	defer posix.close(fd)
+	defer posix.unlink(tmp)
+	if posix.write(fd, cast([^]u8)status, size_of(Tgate_Status)) != size_of(Tgate_Status) ||
+	   posix.fchmod(fd, {.IRUSR, .IWUSR, .IRGRP, .IROTH}) != .OK {
+		return false
+	}
+	if missing_only {return posix.link(tmp, path) == .OK}
+	return posix.rename(tmp, path) == 0
 }
 
 // Accepts only a complete current-version status written for `windowserver`.

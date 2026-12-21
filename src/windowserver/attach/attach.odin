@@ -166,6 +166,10 @@ ws_attach_load :: proc(
 				"the loaded Shoji payload failed to install (status %d); restart WindowServer",
 				install,
 			)
+		} else if refreshed, ready := ws_attach_wait_status(result.windowserver); ready {
+			// A running gate can replace a record removed by tmp cleanup.
+			// Keep the same owner, format and live PID checks as initial attach.
+			return refreshed, .None
 		}
 		return {}, .Stale_Payload
 	case .Unreadable:
@@ -229,11 +233,12 @@ ws_attach_find_windowserver :: proc() -> i32 {
 }
 
 ws_attach_read_status :: proc(windowserver: i32) -> (status: gate.Tgate_Status, ok: bool) {
-	fd := posix.open(gate.TGATE_STATUS_PATH, {.NOFOLLOW, .CLOEXEC})
+	fd := posix.open(gate.TGATE_STATUS_PATH, {.NOFOLLOW, .NONBLOCK, .CLOEXEC})
 	if fd < 0 {return}
 	defer posix.close(fd)
 	st: posix.stat_t
-	if posix.fstat(fd, &st) != .OK {return}
+	if posix.fstat(fd, &st) != .OK || !posix.S_ISREG(st.st_mode) ||
+	   st.st_mode & {.IWGRP, .IWOTH} != {} {return}
 	// One extra byte detects a file longer than the expected status.
 	data: [size_of(gate.Tgate_Status) + 1]u8
 	n := posix.read(fd, &data[0], len(data))

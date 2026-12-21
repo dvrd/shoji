@@ -181,3 +181,35 @@ privileged_commands_accept_only_root_only_paths :: proc(t: ^testing.T) {
 		testing.expect_value(t, support.privileged_paths_error(binary), "")
 	}
 }
+
+@(test)
+gate_status_republished_only_if_missing_for_same_process :: proc(t: ^testing.T) {
+	file, err := os.create_temp_file("", "shoji-gate-status-*")
+	if !testing.expect(t, err == nil) {return}
+	path := strings.clone_to_cstring(os.name(file), context.temp_allocator)
+	os.close(file)
+	defer os.remove(string(path))
+	pid := i32(posix.getpid())
+	status := gate.Tgate_Status{
+		magic = gate.TGATE_MAGIC,
+		version = gate.TGATE_VERSION,
+		windowserver_pid = u64(pid),
+	}
+	testing.expect(t, !gate.tgate_publish_status(path, &status, false))
+	status.mach_port = 42
+	testing.expect(t, gate.tgate_publish_status(path, &status, false))
+	status.mach_port = 43
+	testing.expect(t, !gate.tgate_publish_status(path, &status, true))
+	for expected in ([2]u64{42, 43}) {
+		if expected == 43 {
+			testing.expect(t, os.remove(string(path)) == nil)
+			status.windowserver_pid += 1
+			testing.expect(t, !gate.tgate_publish_status(path, &status, true))
+			status.windowserver_pid -= 1
+			testing.expect(t, gate.tgate_publish_status(path, &status, true))
+		}
+		data, read_err := os.read_entire_file(string(path), context.temp_allocator)
+		decoded, valid := gate.tgate_status_decode(data, gate.UID, pid)
+		testing.expect(t, read_err == nil && valid && decoded.mach_port == expected)
+	}
+}
