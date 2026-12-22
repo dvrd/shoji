@@ -30,3 +30,28 @@ Transform :: struct {
 resting_transform :: proc(x, y: f64) -> Transform {
 	return {a = 1, d = 1, tx = -x, ty = -y}
 }
+Conceal_Step :: enum {
+	Drop,
+	Reveal,
+	Conceal,
+}
+conceal_step :: proc(record: Conceal_Record, owner: i32, exists, client_alive: bool) -> Conceal_Step {
+	if !exists || owner != record.owner {return .Drop}
+	if record.reveal || !client_alive {return .Reveal}
+	return .Conceal
+}
+conceal_settle :: proc(
+	previous: Conceal_Record,
+	tracked: bool,
+	request: Conceal_Record,
+	exists, applied: bool,
+) -> (
+	next: Conceal_Record,
+	keep: bool,
+) {
+	if !request.reveal {return applied ? request : previous, applied || tracked}
+	if applied || !tracked || !exists || request.owner != previous.owner {return {}, false}
+	next = previous
+	next.reveal = true
+	return next, true
+}

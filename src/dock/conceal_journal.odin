@@ -14,6 +14,7 @@ Conceal_Record :: struct {
 	window: u32,
 	owner:  i32,
 	client: i32,
+	reveal: bool,
 }
 
 Conceal_File :: struct {

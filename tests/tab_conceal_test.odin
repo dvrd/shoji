@@ -4,6 +4,7 @@ import mac "../src"
 import dock "../src/dock"
 import layout "../src/layout"
 import "core:fmt"
+import "core:os"
 import "core:strings"
 import "core:sys/posix"
 import "core:testing"
@@ -194,6 +195,78 @@ conceal_journal_round_trips_and_rejects_bad_records :: proc(t: ^testing.T) {
 	again, _, found_again, err_again := dock.conceal_journal_read(path)
 	testing.expect(t, found_again && err_again == "")
 	testing.expect_value(t, again.boot, u64(1))
+}
+
+@(test)
+conceal_journal_keeps_a_pending_reveal_and_reads_older_records :: proc(t: ^testing.T) {
+	path := fmt.tprintf("/tmp/shoji-test-concealed-reveal-%d.json", posix.getpid())
+	defer posix.unlink(strings.clone_to_cstring(path, context.temp_allocator))
+	entries := []dock.Conceal_Record{
+		{window = 1, owner = 2, client = 3, reveal = true},
+		{window = 4, owner = 5, client = 6},
+	}
+	testing.expect_value(t, dock.conceal_journal_write(path, 1, entries), "")
+	file, _, found, err := dock.conceal_journal_read(path)
+	testing.expect(t, found && err == "")
+	if testing.expect_value(t, len(file.entries), 2) {
+		testing.expect_value(t, file.entries[0], entries[0])
+		testing.expect_value(t, file.entries[1], entries[1])
+	}
+	older := `{"version":1,"boot":7,"entries":[{"window":1,"owner":2,"client":3}]}`
+	testing.expect(t, os.write_entire_file(path, transmute([]u8)older) == nil)
+	file, _, found, err = dock.conceal_journal_read(path)
+	testing.expect(t, found && err == "")
+	if testing.expect_value(t, len(file.entries), 1) {
+		testing.expect_value(t, file.entries[0], dock.Conceal_Record{window = 1, owner = 2, client = 3})
+	}
+}
+
+@(test)
+conceal_failed_reveal_is_retried_instead_of_hiding_again :: proc(t: ^testing.T) {
+	hidden := dock.Conceal_Record{window = 1, owner = 2, client = 3}
+	reveal := dock.Conceal_Record{window = 1, owner = 2, client = 3, reveal = true}
+	testing.expect_value(t, dock.conceal_step(hidden, 2, true, true), dock.Conceal_Step.Conceal)
+	next, keep := dock.conceal_settle(hidden, true, reveal, true, false)
+	testing.expect(t, keep && next.reveal)
+	testing.expect_value(t, dock.conceal_step(next, 2, true, true), dock.Conceal_Step.Reveal)
+	testing.expect_value(t, dock.conceal_step(next, 2, true, false), dock.Conceal_Step.Reveal)
+	again, kept := dock.conceal_settle(next, true, hidden, true, false)
+	testing.expect(t, kept && again.reveal)
+	again, kept = dock.conceal_settle(next, true, hidden, true, true)
+	testing.expect(t, kept)
+	testing.expect_value(t, again, hidden)
+	_, kept = dock.conceal_settle(next, true, reveal, true, true)
+	testing.expect(t, !kept)
+}
+
+@(test)
+conceal_failure_keeps_the_previous_record :: proc(t: ^testing.T) {
+	hidden := dock.Conceal_Record{window = 1, owner = 2, client = 3}
+	request := dock.Conceal_Record{window = 1, owner = 2, client = 9}
+	next, keep := dock.conceal_settle(hidden, true, request, true, false)
+	testing.expect(t, keep)
+	testing.expect_value(t, next, hidden)
+	_, keep = dock.conceal_settle({}, false, request, true, false)
+	testing.expect(t, !keep)
+	next, keep = dock.conceal_settle({}, false, request, true, true)
+	testing.expect(t, keep)
+	testing.expect_value(t, next, request)
+}
+
+@(test)
+conceal_record_is_dropped_with_its_window :: proc(t: ^testing.T) {
+	hidden := dock.Conceal_Record{window = 1, owner = 2, client = 3}
+	reveal := dock.Conceal_Record{window = 1, owner = 2, client = 3, reveal = true}
+	reused := dock.Conceal_Record{window = 1, owner = 8, client = 3, reveal = true}
+	_, keep := dock.conceal_settle(hidden, true, reveal, false, false)
+	testing.expect(t, !keep)
+	_, keep = dock.conceal_settle(hidden, true, reused, true, false)
+	testing.expect(t, !keep)
+	_, keep = dock.conceal_settle({}, false, reveal, true, false)
+	testing.expect(t, !keep)
+	testing.expect_value(t, dock.conceal_step(hidden, 0, false, true), dock.Conceal_Step.Drop)
+	testing.expect_value(t, dock.conceal_step(hidden, 8, true, false), dock.Conceal_Step.Drop)
+	testing.expect_value(t, dock.conceal_step(hidden, 2, true, false), dock.Conceal_Step.Reveal)
 }
 
 @(test)

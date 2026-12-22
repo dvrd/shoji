@@ -376,11 +376,7 @@ tick_proxy_recovery :: proc() {
 }
 CONCEALED_LIMIT :: 256
 CONCEALED_CHECK_INTERVAL :: 250 * time.Millisecond
-Concealed :: struct {
-	owner:  i32,
-	client: i32,
-}
-concealed: map[u32]Concealed
+concealed: map[u32]dock.Conceal_Record
 concealed_checked: time.Time
 conceal_boot: u64
 
@@ -391,27 +387,24 @@ peer_pid :: proc(fd: i32) -> i32 {
 }
 
 conceal_request :: proc(id: u32, conceal: bool, client: i32, diagnostic: ^dock.Native_Failure) -> dock.Status {
-	if !conceal {
-		delete_key(&concealed, id)
-		result := conceal_window(id, false, diagnostic)
-		if result == .OK {conceal_persist()}
-		return result
-	}
-	if client <= 0 {return .Operation_Failed}
 	owner, exists := payload_recovery_owner(nil, id)
-	if !exists {return .Operation_Failed}
-	if len(concealed) >= CONCEALED_LIMIT && id not_in concealed {return .Operation_Failed}
-	concealed[id] = {owner, client}
-	result := conceal_window(id, true, diagnostic)
-	if result != .OK {delete_key(&concealed, id); return result}
-	conceal_persist()
+	previous, tracked := concealed[id]
+	if conceal {
+		if client <= 0 || !exists {return .Operation_Failed}
+		if len(concealed) >= CONCEALED_LIMIT && !tracked {return .Operation_Failed}
+	}
+	result := conceal_window(id, conceal, diagnostic)
+	request := dock.Conceal_Record{id, owner, client, !conceal}
+	next, keep := dock.conceal_settle(previous, tracked, request, exists, result == .OK)
+	if keep {concealed[id] = next} else {delete_key(&concealed, id)}
+	if result == .OK || keep != tracked || next != previous {conceal_persist()}
 	return result
 }
 
 conceal_persist :: proc() {
 	if conceal_boot == 0 {return}
 	entries := make([dynamic]dock.Conceal_Record, 0, len(concealed), context.temp_allocator)
-	for id, entry in concealed {append(&entries, dock.Conceal_Record{id, entry.owner, entry.client})}
+	for _, entry in concealed {append(&entries, entry)}
 	path := dock.conceal_journal_path(u32(m.getuid()))
 	if err := dock.conceal_journal_write(path, conceal_boot, entries[:]); err != "" {
 		fmt.eprintln("shoji-sa: conceal journal:", err)
@@ -426,10 +419,13 @@ tick_concealed :: proc() {
 	done := make([dynamic]u32, 0, 8, context.temp_allocator)
 	for id, entry in concealed {
 		owner, exists := payload_recovery_owner(nil, id)
-		if !exists || owner != entry.owner {append(&done, id);continue}
-		if posix.kill(posix.pid_t(entry.client), posix.Signal(0)) != .OK && posix.errno() == .ESRCH {
+		client_alive := posix.kill(posix.pid_t(entry.client), posix.Signal(0)) == .OK || posix.errno() != .ESRCH
+		switch dock.conceal_step(entry, owner, exists, client_alive) {
+		case .Drop:
+			append(&done, id)
+		case .Reveal:
 			if conceal_window(id, false, nil) == .OK {append(&done, id)}
-		} else {
+		case .Conceal:
 			_ = conceal_window(id, true, nil)
 		}
 	}
@@ -777,13 +773,13 @@ initialize_payload :: proc "c" (unused: rawptr) {
 	pool := m.pool_push();defer m.pool_pop(pool)
 	discover();g.caps += {.Transaction_Diagnostics, .Window_Layer_Keys, .Space_Transaction, .Window_Conceal, .Window_Present};if g.add != nil {g.caps += {.Tracked_Space_Create}}
 	fades = make(map[u32]Fade);hidden_proxies = make(map[u32]dock.Entry)
-	concealed = make(map[u32]Concealed)
+	concealed = make(map[u32]dock.Conceal_Record)
 	presented = make(map[u32]Presented)
 	path := dock.conceal_journal_path(u32(m.getuid()))
 	file, _, found, read_err := dock.conceal_journal_read(path)
 	if read_err != "" {fmt.eprintln("shoji-sa: conceal journal:", read_err)}
 	if found && read_err == "" {
-		for entry in file.entries {concealed[entry.window] = {entry.owner, entry.client}}
+		for entry in file.entries {concealed[entry.window] = entry}
 		conceal_boot = file.boot + 1
 	}
 	if conceal_boot == 0 {conceal_boot = 1}
