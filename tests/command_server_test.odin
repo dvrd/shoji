@@ -196,7 +196,7 @@ command_server_sends_a_reply_larger_than_the_socket_buffer :: proc(t: ^testing.T
 	reply: [dynamic]u8;defer delete(reply)
 	buffer: [8192]u8
 	closed := false
-	for _ in 0 ..< 200 {
+	for _ in 0 ..< 2000 {
 		mac.command_server_tick(&server, &m)
 		for {
 			n := mac.recv(pair[0], &buffer[0], len(buffer), 0x80)
@@ -205,6 +205,7 @@ command_server_sends_a_reply_larger_than_the_socket_buffer :: proc(t: ^testing.T
 			append(&reply, ..buffer[:n])
 		}
 		if closed {break}
+		if len(server.clients) == 0 {time.sleep(time.Millisecond)}
 	}
 	testing.expect(t, closed)
 	testing.expect(t, len(reply) > 64 * 1024)

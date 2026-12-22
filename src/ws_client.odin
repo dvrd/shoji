@@ -1958,6 +1958,10 @@ addition_payload_path :: proc() -> (path: string, err: string) {
 	if binary_err != nil {
 		return "", "cannot resolve shoji executable path"
 	}
+	return addition_payload_beside(binary)
+}
+
+addition_payload_beside :: proc(binary: string) -> (path: string, err: string) {
 	dir := filepath.dir(binary)
 	contents := filepath.dir(dir)
 	candidates := [2]string {

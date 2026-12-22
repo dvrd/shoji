@@ -118,9 +118,17 @@ service_status_shows_gate_failure_cause :: proc(t: ^testing.T) {
 
 @(test)
 dock_payload_resolves_beside_the_executable :: proc(t: ^testing.T) {
-	path, err := mac.addition_payload_path()
+	root, root_err := os.make_directory_temp("", "shoji-payload-*", context.temp_allocator)
+	if !testing.expect(t, root_err == nil) {return}
+	defer os.remove_all(root)
+	binary := strings.concatenate({root, "/shoji"}, context.temp_allocator)
+	payload := strings.concatenate({root, "/shoji-sa.dylib"}, context.temp_allocator)
+	_, missing := mac.addition_payload_beside(binary)
+	testing.expect(t, strings.contains(missing, "not found beside"))
+	testing.expect(t, os.write_entire_file(payload, "payload") == nil)
+	path, err := mac.addition_payload_beside(binary)
 	testing.expect_value(t, err, "")
-	testing.expect(t, strings.has_suffix(path, "/bin/shoji-sa.dylib"))
+	testing.expect_value(t, path, payload)
 }
 
 @(test)
