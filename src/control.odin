@@ -2903,6 +2903,8 @@ Workspace_State :: struct {
 	dock_element, dock_observer:     Ref,
 	mission_active, desired_mission: bool,
 	exposure_window:                 u32,
+	launched:                        [16]i32,
+	launched_count:                  int,
 	exposure_checked:                time.Time,
 }
 workspace_listener_class: objc.Class
@@ -2918,6 +2920,10 @@ workspace_notification :: proc "c" (object, selector, notification: ^objc.Object
 		return
 	}
 	name := objc_text(intrinsics.objc_send(^objc.Object, notification, "name"))
+	if name == "NSWorkspaceWillLaunchApplicationNotification" ||
+	   name == "NSWorkspaceDidLaunchApplicationNotification" {
+		launch_record(state, notification_pid(notification))
+	}
 	workspace_record(state, name)
 }
 
@@ -2993,6 +2999,8 @@ workspace_start :: proc(state: ^State) -> bool {
 	names := [][]string {
 		{
 			"NSWorkspaceDidWakeNotification",
+			"NSWorkspaceWillLaunchApplicationNotification",
+			"NSWorkspaceDidLaunchApplicationNotification",
 			"NSWorkspaceActiveDisplayDidChangeNotification",
 			"NSWorkspaceActiveSpaceDidChangeNotification",
 			"NSWorkspaceDidHideApplicationNotification",

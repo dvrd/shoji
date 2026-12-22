@@ -253,6 +253,7 @@ Application :: struct {
 State :: struct {
 	layout_snapshot: Layout_Snapshot,
 	scan: Window_Scan,
+	launches: [dynamic]Launch,
 	callback_scratch: Callback_Scratch,
 	opening_tracking: bool,
 	opening_collecting: bool,
@@ -383,10 +384,10 @@ window_destroyed :: proc(state: ^State, element: Ref) {
 	}
 }
 
-observe :: proc(state: ^State, observer, element: Ref, name: string) {
+observe :: proc(state: ^State, observer, element: Ref, name: string) -> bool {
 	notification := cf_string(name)
 	defer CFRelease(notification)
-	AXObserverAddNotification(observer, element, notification, state)
+	return AXObserverAddNotification(observer, element, notification, state) == 0
 }
 
 state_init :: proc(state: ^State) {
@@ -422,6 +423,7 @@ state_destroy :: proc(state: ^State) {
 		application_destroy(app)
 	}
 	delete(state.applications)
+	delete(state.launches)
 	manager_destroy(&state.manager)
 }
 

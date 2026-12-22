@@ -264,6 +264,7 @@ loop_busy :: proc(state: ^State) -> bool {
 	return(
 		motion_active(state) ||
 		state.scan.running ||
+		len(state.launches) > 0 ||
 		state.dirty ||
 		state.structural_dirty ||
 		state.focus_dirty ||
@@ -447,6 +448,7 @@ run :: proc(config_path: string, payload_path: string = "", validation_pid: i32 
 			motion_trace_record(&state.manager.motion_trace, {kind = "loop"})
 			exposure_tick(&state, action_now)
 			workspace_tick(&state)
+			launch_tick(&state, action_now)
 			addition_reload_tick(&reload, state.workspace_events.dock_pid, time.now())
 			if !startup_config_start(
 				config,
@@ -701,8 +703,12 @@ application_create :: proc(
 
 application_observe :: proc(state: ^State, pid: i32, app: ^Application) {
 	if AXObserverCreate(pid, observer_callback, &app.observer) == 0 {
+		if !observe(state, app.observer, app.element, "AXWindowCreated") {
+			CFRelease(app.observer)
+			app.observer = nil
+			return
+		}
 		for name in ([]string {
-				"AXWindowCreated",
 				"AXCreated",
 				"AXFocusedWindowChanged",
 				"AXApplicationActivated",
