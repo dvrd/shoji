@@ -264,6 +264,7 @@ loop_busy :: proc(state: ^State) -> bool {
 	return(
 		motion_active(state) ||
 		state.scan.running ||
+		state.focus_worker.window != 0 ||
 		len(state.launches) > 0 ||
 		state.dirty ||
 		state.structural_dirty ||
@@ -429,6 +430,8 @@ run :: proc(config_path: string, payload_path: string = "", validation_pid: i32 
 	}
 	window_scan_start(&state.scan)
 	defer window_scan_stop(&state.scan)
+	focus_worker_start(&state.focus_worker)
+	defer focus_worker_stop(&state.focus_worker)
 	last_activity := time.now()
 	scratch: mem.Dynamic_Arena
 	mem.dynamic_arena_init(&scratch)
@@ -449,6 +452,7 @@ run :: proc(config_path: string, payload_path: string = "", validation_pid: i32 
 			exposure_tick(&state, action_now)
 			workspace_tick(&state)
 			launch_tick(&state, action_now)
+			focus_worker_tick(&state, action_now)
 			addition_reload_tick(&reload, state.workspace_events.dock_pid, time.now())
 			if !startup_config_start(
 				config,
@@ -1071,6 +1075,9 @@ refresh_set_focus :: proc(state: ^State, id: u32) -> bool {
 
 refresh_focus :: proc(state: ^State, tracked_only := false) -> bool {
 	m := &state.manager
+	if state.focus_worker.window != 0 && m.focused == state.focus_worker.window {
+		return refresh_set_focus(state, m.focused)
+	}
 	front := intrinsics.objc_send(^objc.Object, workspace(), "frontmostApplication")
 	pid := intrinsics.objc_send(i32, front, "processIdentifier")
 	if app, ok := state.applications[pid]; ok && app.ax_retry_at == (time.Time{}) {
@@ -1443,6 +1450,7 @@ display_clock_take :: proc(clock: ^Display_Clock, now: time.Time) -> (bool, time
 
 Frame_Updates :: struct {
 	depth:       int,
+	presented:   bool,
 	user:        rawptr,
 	set_enabled: proc(user: rawptr, connection: i32, enabled: bool) -> i32,
 }
@@ -1472,11 +1480,24 @@ frame_updates_begin :: proc(state: ^State) -> string {
 	return ""
 }
 
+frame_updates_present :: proc(state: ^State) -> string {
+	if state.frame_updates.depth == 0 || state.frame_updates.presented {return ""}
+	if code := frame_updates_set(state, true); code != 0 {
+		return fmt.tprintf("could not present frame batch (%d)", code)
+	}
+	state.frame_updates.presented = true
+	return ""
+}
+
 frame_updates_end :: proc(state: ^State) -> string {
 	if state.frame_updates.depth <= 0 {
 		return "unbalanced frame presentation batch"
 	}
 	state.frame_updates.depth -= 1
+	if state.frame_updates.depth == 0 && state.frame_updates.presented {
+		state.frame_updates.presented = false
+		return ""
+	}
 	if state.frame_updates.depth == 0 {
 		if code := frame_updates_set(state, true); code != 0 {
 			return fmt.tprintf("could not present frame batch (%d)", code)

@@ -208,6 +208,7 @@ Manager :: struct {
 	backend:                                                      Backend,
 	backend_user:                                                 rawptr,
 	focus_presented:                                              proc(user: rawptr),
+	tabs_presented:                                               proc(user: rawptr),
 	layout_batch:                                                 Layout_Batch,
 	present:                                                      proc(
 		user: rawptr,

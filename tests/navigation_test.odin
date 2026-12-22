@@ -316,3 +316,26 @@ tracked_tab_activity_does_not_schedule_desktop_sweeps :: proc(t: ^testing.T) {
 	mac.observer_callback(nil, unknown, notice, &state)
 	testing.expect(t, state.dirty)
 }
+
+@(test)
+tab_bar_is_presented_before_the_window_is_raised :: proc(t: ^testing.T) {
+	m: mac.Manager; r: Recorder; tab_fixture(&m, &r)
+	defer mac.manager_destroy(&m); defer delete(r.actions)
+	resize(&r.actions, 0)
+	Presented :: struct {
+		manager: ^mac.Manager,
+		focused: u32,
+		actions: int,
+		calls:   int,
+	}
+	@(static) seen: Presented
+	seen = {manager = &m, actions = -1}
+	m.tabs_presented = proc(user: rawptr) {
+		seen.focused, seen.actions = seen.manager.focused, len((^Recorder)(user).actions)
+		seen.calls += 1
+	}
+	testing.expect(t, !mac.execute(&m, {"window", "--focus", "stack.next"}).failed)
+	testing.expect_value(t, seen.calls, 1)
+	testing.expect_value(t, seen.focused, u32(2))
+	testing.expect_value(t, seen.actions, 0)
+}

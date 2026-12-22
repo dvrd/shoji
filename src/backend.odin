@@ -253,6 +253,7 @@ Application :: struct {
 State :: struct {
 	layout_snapshot: Layout_Snapshot,
 	scan: Window_Scan,
+	focus_worker: Focus_Worker,
 	launches: [dynamic]Launch,
 	callback_scratch: Callback_Scratch,
 	opening_tracking: bool,
@@ -397,7 +398,20 @@ state_init :: proc(state: ^State) {
 	state.connection = SLSMainConnectionID()
 	state.dirty = true
 	manager_init(&state.manager, perform_native, state)
-	state.manager.focus_presented = proc(user: rawptr) {focus_ring_tick((^State)(user))}
+	state.manager.tabs_presented = proc(user: rawptr) {
+		state := (^State)(user)
+		if state.read_only || state.focus_ring_held || state.tab_indicator.count == 0 {return}
+		w := state.manager.windows[state.manager.focused]
+		if w == nil {return}
+		state.tab_indicator.restack_held = true
+		tab_indicator_tick(state, w.frame, w.id)
+		state.tab_indicator.restack_held = false
+	}
+	state.manager.focus_presented = proc(user: rawptr) {
+		state := (^State)(user)
+		focus_ring_tick(state)
+		if err := frame_updates_present(state); err != "" {fmt.eprintln("shoji: tab indicator:", err)}
+	}
 	state.manager.present = viewport_present
 	state.manager.resize_fade = true
 	state.manager.scroll_animate = true
@@ -541,6 +555,16 @@ perform_native :: proc(user: rawptr, action: Action) -> string {
 		if superseded := ws_focus_cancel(&state.ws); superseded != 0 {
 			motion_trace_record(&state.manager.motion_trace, {kind = "ws-focus-receipt-superseded", window = superseded})
 		}
+		if action.tab_switch && state.focus_worker.enabled {
+			activated := server_window_focus(state.connection, w.id)
+			if activated && !application_has_sibling_window(&state.manager, w) {
+				focus_worker_hold(&state.focus_worker, w.id, w.pid, time.now())
+			} else {
+				focus_worker_submit(&state.focus_worker, w.id, w.pid, element, time.now(), !activated)
+			}
+			break
+		}
+		focus_worker_cancel(&state.focus_worker)
 		receipt_generation: u32
 		watching := false
 		if !action.tab_switch {

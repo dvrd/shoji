@@ -50,6 +50,7 @@ focus_ring_opening_hold :: proc(state: ^State, w: ^Window) -> bool {
 }
 
 Tab_Indicator_State :: struct {
+	restack_held: bool,
 	bars:        [layout.MAX_STACK]Feedback_Window,
 	tabs:        [layout.MAX_STACK]Tab_Indicator,
 	count:       int,
@@ -131,7 +132,7 @@ tab_indicator_tick :: proc(state: ^State, frame: Rect, relative: u32) {
 		}
 	}
 	indicator.count = count
-	if count > 0 && indicator.order_dirty && backend.reorder != nil {
+	if count > 0 && indicator.order_dirty && !indicator.restack_held && backend.reorder != nil {
 		indicator.order_dirty = false
 		surfaces: [layout.MAX_STACK]Owned_Surface; surface_count := 0
 		for i in 0 ..< count {
@@ -476,19 +477,26 @@ native_focus_ring_reorder :: proc(state: ^State, owner: u32, surfaces: []Owned_S
 		return "could not read focus owner layer"
 	}
 	sublevel := focus_ring_sublevel(owner_sublevel)
+	transaction := SLSTransactionCreate(state.connection)
+	if transaction == nil {return "could not order focus ring above its owner"}
+	defer CFRelease(transaction)
 	for surface in surfaces {
 		if SLSSetWindowLevel(state.connection, surface.id, level) != 0 ||
-		   SLSSetWindowSubLevel(state.connection, surface.id, sublevel) != 0 ||
-		   SLSOrderWindow(state.connection, surface.id, 1, owner) != 0 {
+		   SLSSetWindowSubLevel(state.connection, surface.id, sublevel) != 0 {
 			return "could not order focus ring above its owner"
 		}
+		SLSTransactionOrderWindow(transaction, surface.id, 1, owner)
 	}
+	SLSTransactionCommit(transaction, 0)
 	return ""
 }
 
 @(default_calling_convention = "c")
 foreign feedback_sls {
 	SLSOrderWindow :: proc(cid: i32, window: u32, order: i32, relative: u32) -> i32 ---
+	SLSTransactionCreate :: proc(cid: i32) -> Ref ---
+	SLSTransactionOrderWindow :: proc(transaction: Ref, window: u32, order: i32, relative: u32) ---
+	SLSTransactionCommit :: proc(transaction: Ref, synchronous: i32) ---
 	SLSSetWindowTags :: proc(cid: i32, window: u32, tags: ^u64, count: uint) -> i32 ---
 }
 @(default_calling_convention = "c")

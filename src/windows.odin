@@ -96,13 +96,18 @@ window_focus :: proc(m: ^Manager, w: ^Window, s: ^Space, n: ^layout.Node) -> Res
 	old_order: [layout.MAX_STACK]u32
 	if tabbed && n.order[0] != w.id {
 		old_order = n.order
+		focus_window(m, w.id)
+		if m.tabs_presented != nil {m.tabs_presented(m.backend_user)}
 		raised = perform(m, {
 			kind = .Order, window = w.id, relative = old_order[0], value = 1, tab_switch = true,
 		}) == ""
 		if raised {
-			focus_window(m, w.id)
 			if w.concealed {tab_conceal_pass(m, s, false)}
 			if m.focus_presented != nil {m.focus_presented(m.backend_user)}
+		} else {
+			focus_window(m, old_focus)
+			m.last_focused, n.order = old_last, old_order
+			if m.tabs_presented != nil {m.tabs_presented(m.backend_user)}
 		}
 	}
 	if err := perform(m, {kind = .Focus, window = w.id, tab_switch = raised}); err != "" {
