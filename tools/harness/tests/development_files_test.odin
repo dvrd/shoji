@@ -5,6 +5,8 @@ import tc "../../common"
 import d "../../dev/dev"
 import "core:mem"
 import "core:os"
+import "core:path/filepath"
+import "core:strings"
 import "core:testing"
 import support "../../../src/support"
 
@@ -191,4 +193,62 @@ native_abi_normalization_is_idempotent_and_rejects_unknown_binaries :: proc(
 	testing.expect(t, i.normalize_bytes(bytes[:4]) != "")
 	bytes[11] = 0
 	testing.expect(t, i.normalize_bytes(bytes[:]) != "")
+}
+
+@(test)
+windowserver_payload_task_tracks_every_imported_package :: proc(
+	t: ^testing.T,
+) {
+	arena: mem.Dynamic_Arena; mem.dynamic_arena_init(&arena)
+	defer mem.dynamic_arena_destroy(&arena)
+	context.allocator = mem.dynamic_arena_allocator(&arena)
+	context.temp_allocator = context.allocator
+	root := tc.project_root()
+	taskfile, err := support.read(support.join(root, "Taskfile.yml"))
+	testing.expect_value(t, err, "")
+	_, _, task := strings.partition(taskfile, "\n  build:windowserver-payload:\n")
+	_, _, sources := strings.partition(task, "\n    sources: [")
+	sources, _, _ = strings.partition(sources, "]\n")
+	packages := make([dynamic]string)
+	append(&packages, "src/payloads/windowserver")
+	for index := 0; index < len(packages); index += 1 {
+		folder := packages[index]
+		testing.expectf(
+			t,
+			strings.contains(sources, support.cat("'", folder, "/*.odin'")),
+			"build:windowserver-payload does not track %s",
+			folder,
+		)
+		files, read_error := os.read_all_directory_by_path(
+			support.join(root, folder),
+			context.allocator,
+		)
+		testing.expect(t, read_error == nil)
+		for file in files {
+			if !strings.has_suffix(file.name, ".odin") {
+				continue
+			}
+			text, failure := support.read(file.fullpath)
+			testing.expect_value(t, failure, "")
+			for line in strings.split_lines(text) {
+				if !strings.has_prefix(line, "import ") {
+					continue
+				}
+				_, _, quoted := strings.partition(line, "\"")
+				target, _, _ := strings.partition(quoted, "\"")
+				if strings.contains(target, ":") {
+					continue
+				}
+				imported, _ := filepath.clean(support.join(folder, target))
+				known := false
+				for name in packages {
+					known ||= name == imported
+				}
+				if !known {
+					append(&packages, imported)
+				}
+			}
+		}
+	}
+	testing.expect(t, len(packages) > 1)
 }
