@@ -32,6 +32,7 @@ Focus_Ring :: struct {
 	order_dirty:   bool,
 	concealed:     bool,
 	failed_at:     time.Tick,
+	rest_frame:    Rect,
 	bars:          [8]Feedback_Window,
 	pending:       u32,
 	pending_since: time.Tick,
@@ -464,7 +465,12 @@ focus_ring_tick :: proc(state: ^State) {
 			relative = presentation.id
 		}
 	}
-	at_rest := w.id not_in state.animations && state.focus_scroll_pending == 0 && state.mouse.buttons == 0
+	at_rest :=
+		w.id not_in state.animations &&
+		state.focus_scroll_pending == 0 &&
+		state.mouse.buttons == 0 &&
+		state.focus_ring.rest_frame == frame
+	state.focus_ring.rest_frame = frame
 	if s := space_by_id(&state.manager, w.space); s != nil {
 		at_rest =
 			at_rest &&

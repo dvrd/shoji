@@ -1171,3 +1171,30 @@ floating_ring_follows_a_resize_that_sent_no_notification :: proc(t: ^testing.T) 
 	mac.focus_ring_tick(&state)
 	testing.expect_value(t, r.applied, 1)
 }
+
+@(test)
+stretched_ring_is_redrawn_only_after_its_window_settles :: proc(t: ^testing.T) {
+	state: mac.State; actions: Recorder; r: Animation_Recorder
+	fixture(&state.manager, &actions)
+	defer mac.manager_destroy(&state.manager); defer delete(actions.actions)
+	state.event_user = &r
+	state.feedback_backend = {
+		create  = feedback_create,
+		destroy = feedback_destroy,
+		update  = feedback_update,
+	}
+	defer mac.feedback_stop(&state)
+	testing.expect_value(t, mac.flush(&state.manager, state.manager.spaces[0]), "")
+	w := state.manager.windows[1]
+	mac.focus_ring_tick(&state)
+	mac.focus_ring_tick(&state)
+	before := state.focus_ring.bars[0].surface
+	for _ in 0 ..< 5 {
+		w.frame.w += 20
+		mac.focus_ring_tick(&state)
+		testing.expect_value(t, state.focus_ring.bars[0].surface.id, before.id)
+	}
+	mac.focus_ring_tick(&state)
+	bar := state.focus_ring.bars[0]
+	testing.expect_value(t, bar.surface.frame.w, bar.plan.frame.w)
+}
