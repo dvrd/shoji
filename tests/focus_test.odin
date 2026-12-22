@@ -1,6 +1,7 @@
 package tests
 
 import mac "../src"
+import "base:runtime"
 import "core:testing"
 import "core:time"
 
@@ -159,4 +160,32 @@ application_activation_rereads_native_focus :: proc(t: ^testing.T) {
 	state.focus_dirty = false
 	mac.workspace_tick(&state, false)
 	testing.expect(t, !state.focus_dirty)
+}
+
+temp_bytes_used :: proc() -> uint {
+	return (^runtime.Default_Temp_Allocator)(context.temp_allocator.data).arena.total_used
+}
+
+@(test)
+focus_worker_frees_temporary_memory_between_jobs :: proc(t: ^testing.T) {
+	@(static) used_before, used_after: [2]uint
+	@(static) runs: int
+	runs = 0
+	w: mac.Focus_Worker
+	mac.focus_worker_start(&w, proc(_: i32, _: mac.Ref) -> bool {
+		used_before[runs] = temp_bytes_used()
+		mac.CFRelease(mac.cf_string("AXRaise"))
+		used_after[runs] = temp_bytes_used()
+		runs += 1
+		return true
+	})
+	defer mac.focus_worker_stop(&w)
+	element := mac.cf_string("window"); defer mac.CFRelease(element)
+	for _ in 0 ..< 2 {
+		mac.focus_worker_submit(&w, 1, 42, element, time.now())
+		focus_wait(&w)
+	}
+	testing.expect_value(t, runs, 2)
+	testing.expect(t, used_after[0] > 0)
+	testing.expect_value(t, used_before[1], 0)
 }

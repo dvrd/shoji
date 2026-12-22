@@ -101,6 +101,7 @@ focus_worker_stop :: proc(w: ^Focus_Worker) {
 focus_worker_run :: proc(data: rawptr) {
 	w := (^Focus_Worker)(data)
 	for {
+		defer free_all(context.temp_allocator)
 		sync.sema_wait(&w.wake)
 		if sync.atomic_load(&w.stop) {return}
 		sync.mutex_lock(&w.mutex)

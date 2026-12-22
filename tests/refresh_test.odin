@@ -94,6 +94,39 @@ window_change_during_scan_discards_its_readings :: proc(t: ^testing.T) {
 }
 
 @(test)
+background_scan_frees_temporary_memory_between_scans :: proc(t: ^testing.T) {
+	@(static) used_before, used_after: [2]uint
+	@(static) runs: int
+	runs = 0
+	state: mac.State
+	element := mac.cf_string("scan element"); defer mac.CFRelease(element)
+	state.applications = make(map[i32]mac.Application); defer delete(state.applications)
+	state.applications[42] = {element = element}
+	mac.window_scan_start(&state.scan, proc(_: mac.Ref, name: string) -> (mac.Ref, i32) {
+		used_before[runs] = temp_bytes_used()
+		list := mac.cf_string(name)
+		used_after[runs] = temp_bytes_used()
+		runs += 1
+		return list, 0
+	})
+	defer mac.window_scan_stop(&state.scan)
+	for _ in 0 ..< 2 {
+		now := time.now()
+		testing.expect(t, !mac.window_scan_ready(&state, now))
+		ready := false
+		for _ in 0 ..< 2000 {
+			if ready = mac.window_scan_ready(&state, now); ready {break}
+			time.sleep(time.Millisecond)
+		}
+		testing.expect(t, ready)
+		mac.window_scan_release(&state.scan)
+	}
+	testing.expect_value(t, runs, 2)
+	testing.expect(t, used_after[0] > 0)
+	testing.expect_value(t, used_before[1], 0)
+}
+
+@(test)
 exposure_suspends_decorations_until_the_window_returns :: proc(t: ^testing.T) {
 	state: mac.State; r: Recorder
 	fixture(&state.manager, &r)

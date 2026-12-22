@@ -56,6 +56,7 @@ window_scan_stop :: proc(scan: ^Window_Scan) {
 window_scan_worker :: proc(data: rawptr) {
 	scan := (^Window_Scan)(data)
 	for {
+		defer free_all(context.temp_allocator)
 		sync.sema_wait(&scan.wake)
 		if sync.atomic_load(&scan.stop) {return}
 		pool := pool_push()
