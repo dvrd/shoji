@@ -464,6 +464,7 @@ Presented :: struct {
 	clip: bool,
 }
 presented: map[u32]Presented
+presented_checked: time.Tick
 
 present_apply :: proc(req: dock.Present_Request, client: i32, diagnostic: ^dock.Native_Failure) -> dock.Status {
 	if client <= 0 {return .Operation_Failed}
@@ -540,6 +541,9 @@ present_restore :: proc(id: u32, entry: Presented) -> dock.Status {
 
 tick_presented :: proc() {
 	if len(presented) == 0 {return}
+	now := time.tick_now()
+	if time.tick_diff(presented_checked, now) < dock.WATCH_TICK_INTERVAL {return}
+	presented_checked = now
 	done := make([dynamic]u32, 0, 8, context.temp_allocator)
 	for id, entry in presented {
 		owner, exists := payload_recovery_owner(nil, id)
@@ -756,10 +760,15 @@ Request :: struct {
 	native_failure: dock.Native_Failure,
 	created_space: u64,
 	client: i32,
+	next_tick: time.Duration,
+}
+next_tick_interval :: proc() -> time.Duration {
+	return dock.tick_interval(len(fades), len(hidden_proxies) + len(concealed) + len(presented))
 }
 main_request :: proc "c" (user: rawptr) {
 	req := (^Request)(user);context = req.ctx
 	pool := m.pool_push();defer m.pool_pop(pool)
+	defer req.next_tick = next_tick_interval()
 	if req.tick {tick_fades();tick_proxy_recovery();tick_concealed();tick_presented();return}
 	if !dock.validate(req.op, req.bytes) {req.result = .Invalid_Message;return}
 	if req.op == .Handshake {req.result = .OK;return}
@@ -789,6 +798,7 @@ listen_fd: i32 = -1
 serve :: proc "c" (unused: rawptr) -> rawptr {
 	context = runtime.default_context()
 	dispatch_sync_f(dispatch_get_main_queue(), nil, sign_c(initialize_payload))
+	schedule := dock.Tick_Schedule{armed = true, due = time.tick_now()}
 	for {
 		scratch: mem.Dynamic_Arena;mem.dynamic_arena_init(&scratch)
 		{
@@ -797,20 +807,25 @@ serve :: proc "c" (unused: rawptr) -> rawptr {
 				fd     = listen_fd,
 				events = 1,
 			}
-			if m.poll(&ready, 1, 8) > 0 && ready.revents & 1 != 0 {
-				fd := m.accept(listen_fd, nil, nil)
-				if fd >= 0 {serve_one(fd)}
+			timeout := dock.tick_schedule_timeout(schedule, time.tick_now())
+			if m.poll(&ready, 1, timeout) != 0 {
+				fd: i32 = -1
+				if ready.revents & 1 != 0 {fd = m.accept(listen_fd, nil, nil)}
+				if fd >= 0 {serve_one(fd, &schedule)} else {time.sleep(dock.FADE_TICK_INTERVAL)}
 			}
-			req := Request {
-				tick = true,
-				ctx  = context,
+			if dock.tick_schedule_due(schedule, time.tick_now()) {
+				req := Request {
+					tick = true,
+					ctx  = context,
+				}
+				dispatch_sync_f(dispatch_get_main_queue(), &req, sign_c(main_request))
+				dock.tick_schedule_restart(&schedule, time.tick_now(), req.next_tick)
 			}
-			dispatch_sync_f(dispatch_get_main_queue(), &req, sign_c(main_request))
 		}
 		mem.dynamic_arena_destroy(&scratch)
 	}
 }
-serve_one :: proc(fd: i32) {
+serve_one :: proc(fd: i32, schedule: ^dock.Tick_Schedule) {
 	defer m.close(fd);m.prepare_socket(fd)
 	deadline := time.time_add(time.now(), 2 * time.Second)
 	uid, gid: u32
@@ -831,6 +846,7 @@ serve_one :: proc(fd: i32) {
 		client = peer_pid(fd),
 	}
 	dispatch_sync_f(dispatch_get_main_queue(), &req, sign_c(main_request))
+	dock.tick_schedule_shorten(schedule, time.tick_now(), req.next_tick)
 	if req.result != .OK && req.native_failure.stage != .None {
 		reply := dock.Packet{valid = true}
 		dock.pack(&reply, dock.Status.Native_Error)
