@@ -1617,8 +1617,24 @@ addition_exchange :: proc(
 ) {
 	fd := addition_connect()
 	if fd < 0 {
+		addition_cached_valid = false
 		return {}, "Dock scripting addition is not loaded; use --load-sa"
 	}; defer close(fd)
+
+	return addition_exchange_on(fd, packet, handshake, created_space)
+}
+
+addition_exchange_on :: proc(
+	fd: i32,
+	packet: ^dock.Packet,
+	handshake: bool = false,
+	created_space: ^u64 = nil,
+) -> (
+	dock.Capabilities,
+	string,
+) {
+	answered := false
+	defer if !answered {addition_cached_valid = false}
 
 	uid, gid: u32
 	if getpeereid(fd, &uid, &gid) != 0 || uid != getuid() {
@@ -1642,10 +1658,12 @@ addition_exchange :: proc(
 		r := dock.reader(data[:])
 		stage := dock.unpack(&r, dock.Native_Stage)
 		code := dock.unpack(&r, i32)
+		answered = true
 		return {}, fmt.tprintf("scripting addition failed at %v (native error %d)", stage, code)
 	}
 
 	if status[0] != u8(dock.Status.OK) {
+		answered = true
 		return {}, fmt.tprintf("scripting addition returned %v", dock.Status(status[0]))
 	}
 
@@ -1659,6 +1677,7 @@ addition_exchange :: proc(
 			return {}, "incompatible scripting-addition protocol"
 		}
 
+		answered = true
 		return caps, ""
 	}
 
@@ -1674,6 +1693,7 @@ addition_exchange :: proc(
 		}
 	}
 
+	answered = true
 	return {}, ""
 }
 
@@ -1702,7 +1722,7 @@ addition_check :: proc() -> (dock.Capabilities, string) {
 }
 
 addition_space_transaction :: proc(_: rawptr, target: u64, wid: u32, source: u64) -> string {
-	caps, err := addition_check()
+	caps, err := addition_capabilities()
 	if err != "" {
 		return err
 	}
@@ -1717,7 +1737,9 @@ addition_space_transaction :: proc(_: rawptr, target: u64, wid: u32, source: u64
 	return err
 }
 
+@(thread_local)
 addition_cached_valid: bool
+@(thread_local)
 addition_cached_caps: dock.Capabilities
 
 addition_capabilities :: proc() -> (dock.Capabilities, string) {
@@ -1841,14 +1863,11 @@ addition_present :: proc(req: dock.Present_Request) -> string {
 	dock.pack(&packet, req.tx)
 	dock.pack(&packet, req.ty)
 	_, err = addition_exchange(&packet)
-	if err != "" {
-		addition_cached_valid = false
-	}
 	return err
 }
 
 addition_action :: proc(action: Action) -> string {
-	caps, err := addition_check(); if err != "" {
+	caps, err := addition_capabilities(); if err != "" {
 		return err
 	}
 
@@ -2202,6 +2221,7 @@ addition_reload_load_finished :: proc(
 ) {
 	r.phase = .Check
 	if success {
+		addition_cached_valid = false
 		r.loaded = true
 		r.next_attempt = now
 		return

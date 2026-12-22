@@ -3073,6 +3073,7 @@ workspace_set_dock_pid :: proc(state: ^State, pid: i32) {
 	if pid == w.dock_pid {
 		return
 	}
+	addition_cached_valid = false
 	workspace_unobserve_dock(state)
 	if pid != 0 {
 		if w.last_dock_pid != 0 && pid != w.last_dock_pid {

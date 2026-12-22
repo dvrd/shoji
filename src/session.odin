@@ -1271,7 +1271,7 @@ refresh_effects :: proc(state: ^State) {
 		}
 	}
 	if !state.read_only {
-		if _, err := addition_check(); err == "" {
+		if _, err := addition_capabilities(); err == "" {
 			if err := apply_window_layers(m); err != "" {
 				fmt.eprintln("shoji: layer:", err)
 			}
