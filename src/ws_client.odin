@@ -1717,8 +1717,103 @@ addition_space_transaction :: proc(_: rawptr, target: u64, wid: u32, source: u64
 	return err
 }
 
-addition_present :: proc(req: dock.Present_Request) -> string {
+addition_cached_valid: bool
+addition_cached_caps: dock.Capabilities
+
+addition_capabilities :: proc() -> (dock.Capabilities, string) {
+	if addition_cached_valid {
+		return addition_cached_caps, ""
+	}
 	caps, err := addition_check()
+	if err != "" {
+		return {}, err
+	}
+	addition_cached_valid, addition_cached_caps = true, caps
+	return caps, ""
+}
+
+resize_window_bounds :: proc(user: rawptr, id: u32) -> (Rect, bool) {
+	state := (^State)(user)
+	r: Rect
+	if SLSGetWindowBounds(state.connection, id, &r) != 0 {
+		return {}, false
+	}
+	return r, true
+}
+
+resize_transform_swept_at: f64
+resize_transform_full_at: f64
+resize_transform_noted: bool
+
+resize_transform_tick :: proc(state: ^State) {
+	m := &state.manager
+	if m.scale_present == nil || m.suspended || m.gesture_active {
+		return
+	}
+	now := m.scroll_time
+	sweep := now - resize_transform_swept_at >= 1
+	if sweep {
+		resize_transform_swept_at = now
+	}
+	full := sweep && now - resize_transform_full_at >= 5
+	if full {
+		resize_transform_full_at = now
+	}
+	for id, w in m.windows {
+		recent := now - w.resize_settled_at < 1
+		swept :=
+			full ||
+			sweep && (id == m.focused || w.resize_settled_at > 0 && now - w.resize_settled_at < 10)
+		if !(recent || swept) ||
+		   !managed(w) ||
+		   w.concealed ||
+		   w.resize_scaled ||
+		   w.opening.phase != .Admitted ||
+		   id in state.animations ||
+		   id in state.resize_covers {
+			continue
+		}
+		s := space_by_id(m, w.space)
+		if s == nil ||
+		   !s.visible ||
+		   s.view.scroll.dragging ||
+		   s.view.scroll.motion.active ||
+		   s.view.scroll.geometry_active {
+			continue
+		}
+		t: Animation_Transform
+		r: Rect
+		if SLSGetWindowTransform(state.connection, id, &t) != 0 ||
+		   SLSGetWindowBounds(state.connection, id, &r) != 0 {
+			continue
+		}
+		if t.b != 0 || t.c != 0 || math.abs(t.a - 1) > 1e-6 || math.abs(t.d - 1) > 1e-6 {
+			continue
+		}
+		if math.abs(t.tx + r.x) < 0.5 && math.abs(t.ty + r.y) < 0.5 {
+			continue
+		}
+		req := dock.Present_Request {
+			window = id,
+			mask   = dock.PRESENT_TRANSFORM,
+			a      = 1,
+			d      = 1,
+			tx     = -r.x,
+			ty     = -r.y,
+		}
+		if err := resize_scale_present(state, req); err != "" && !resize_transform_noted {
+			resize_transform_noted = true
+			fmt.eprintln("shoji: transform repair:", err)
+		}
+	}
+}
+
+resize_scale_present :: proc(_: rawptr, req: dock.Present_Request) -> string {
+	return addition_present(req)
+}
+
+addition_present :: proc(req: dock.Present_Request) -> string {
+	caps, err := addition_capabilities()
 	if err != "" {
 		return err
 	}
@@ -1746,6 +1841,9 @@ addition_present :: proc(req: dock.Present_Request) -> string {
 	dock.pack(&packet, req.tx)
 	dock.pack(&packet, req.ty)
 	_, err = addition_exchange(&packet)
+	if err != "" {
+		addition_cached_valid = false
+	}
 	return err
 }
 
@@ -2221,6 +2319,11 @@ size_feedback_observe :: proc(w: ^Window, generation: u64, observed: Rect, now: 
 	}
 	f.pending = false
 	changed := false
+	if observed.w > f.intent.w + 1 && observed.w > f.expected.w + 1 {
+		w.learned_min_width = observed.w
+	} else if math.abs(observed.w - f.intent.w) <= 1 && f.intent.w < w.learned_min_width {
+		w.learned_min_width = f.intent.w
+	}
 	if math.abs(observed.w - f.intent.w) <= 1 {
 		if f.width_valid {
 			f.width_valid, changed = false, true
@@ -2319,7 +2422,6 @@ size_feedback_frame :: proc(w: ^Window, frame: Rect) -> Rect {
 	return r
 }
 
-
 frame_size_feedback_tick :: proc(state: ^State, now: time.Time) {
 	seconds := time.duration_seconds(time.diff(time.Time{}, now))
 	m := &state.manager
@@ -2364,12 +2466,17 @@ frame_size_feedback_tick :: proc(state: ^State, now: time.Time) {
 		if SLSGetWindowBounds(state.connection, id, &observed) != 0 {
 			f.checked_at = seconds; continue
 		}
+		learned := w.learned_min_width
 		if size_feedback_observe(w, generation, observed, seconds) {
+			if w.learned_min_width > learned + 1 {
+				minimum_width_notice(m, w)
+			}
 			w.frame = observed
 			if err := flush(m, s, true); err != "" {
 				fmt.eprintln("shoji: accepted size:", err)
 			}
-			state.dirty = true
+			w.pending_refresh = .Geometry
+			state.window_dirty = true
 		}
 	}
 }

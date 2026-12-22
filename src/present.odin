@@ -30,6 +30,8 @@ Focus_Ring :: struct {
 	config:        Focus_Ring_Config,
 	failed:        bool,
 	order_dirty:   bool,
+	concealed:     bool,
+	failed_at:     time.Tick,
 	bars:          [8]Feedback_Window,
 	pending:       u32,
 	pending_since: time.Tick,
@@ -55,6 +57,8 @@ Tab_Indicator_State :: struct {
 	tabs:        [layout.MAX_STACK]Tab_Indicator,
 	count:       int,
 	order_dirty: bool,
+	concealed:   bool,
+	retry_at:    time.Tick,
 }
 
 tab_indicator_stop :: proc(state: ^State) {
@@ -67,7 +71,7 @@ tab_indicator_stop :: proc(state: ^State) {
 	state.tab_indicator = {}
 }
 
-tab_indicator_tick :: proc(state: ^State, frame: Rect, relative: u32) {
+tab_indicator_tick :: proc(state: ^State, frame: Rect, relative: u32, at_rest := false) {
 	relative := relative
 	tabs, count := tab_indicators(&state.manager, frame)
 	if count > 0 {
@@ -118,11 +122,17 @@ tab_indicator_tick :: proc(state: ^State, frame: Rect, relative: u32) {
 					fmt.eprintln("shoji: tab indicator:", err)
 				}
 			} else {
+				if time.tick_diff(time.tick_now(), indicator.retry_at) > 0 {
+					continue
+				}
 				old := bar.surface
 				err: string
 				bar.surface, err = backend.create(state, plan)
 				if err != "" {
 					fmt.eprintln("shoji: tab indicator:", err)
+					bar.surface = old
+					indicator.retry_at = time.tick_add(time.tick_now(), 500 * time.Millisecond)
+					continue
 				}
 				if old.id != 0 {
 					backend.destroy(state, old)
@@ -132,6 +142,18 @@ tab_indicator_tick :: proc(state: ^State, frame: Rect, relative: u32) {
 		}
 	}
 	indicator.count = count
+	if at_rest {
+		for i in 0 ..< count {
+			if feedback_rebuild_stale(state, &indicator.bars[i]) {
+				indicator.order_dirty = true
+			}
+		}
+	}
+	if indicator.concealed {
+		indicator.concealed = false
+		indicator.order_dirty = true
+		feedback_surfaces_alpha(state, indicator.bars[:count], 1)
+	}
 	if count > 0 && indicator.order_dirty && !indicator.restack_held && backend.reorder != nil {
 		indicator.order_dirty = false
 		surfaces: [layout.MAX_STACK]Owned_Surface; surface_count := 0
@@ -145,6 +167,52 @@ tab_indicator_tick :: proc(state: ^State, frame: Rect, relative: u32) {
 			fmt.eprintln("shoji: tab indicator:", err)
 		}
 	}
+}
+
+feedback_surfaces_alpha :: proc(state: ^State, bars: []Feedback_Window, alpha: f32) {
+	for bar in bars {
+		if bar.surface.id != 0 {
+			SLSSetWindowAlpha(state.connection, bar.surface.id, alpha)
+		}
+	}
+}
+
+focus_ring_conceal :: proc(state: ^State) {
+	if state.connection == 0 || state.feedback_backend.create != nil {
+		focus_ring_stop(state); return
+	}
+	if !state.focus_ring.concealed {
+		feedback_surfaces_alpha(state, state.focus_ring.bars[:], 0)
+		state.focus_ring.concealed = true
+	}
+}
+
+tab_indicator_conceal :: proc(state: ^State) {
+	if state.connection == 0 || state.feedback_backend.create != nil {
+		tab_indicator_stop(state); return
+	}
+	if !state.tab_indicator.concealed {
+		feedback_surfaces_alpha(state, state.tab_indicator.bars[:], 0)
+		state.tab_indicator.concealed = true
+	}
+}
+
+feedback_rebuild_stale :: proc(state: ^State, bar: ^Feedback_Window) -> bool {
+	if bar.surface.id == 0 || bar.surface.frame.w <= 0 || bar.surface.frame.h <= 0 {
+		return false
+	}
+	if math.abs(bar.surface.frame.w - bar.plan.frame.w) < 0.5 &&
+	   math.abs(bar.surface.frame.h - bar.plan.frame.h) < 0.5 {
+		return false
+	}
+	backend := feedback_backend(state)
+	fresh, err := backend.create(state, bar.plan)
+	if err != "" || fresh.id == 0 {
+		return false
+	}
+	backend.destroy(state, bar.surface)
+	bar.surface = fresh
+	return true
 }
 
 focus_ring_stop :: proc(state: ^State) {
@@ -210,6 +278,7 @@ focus_ring_fail :: proc(state: ^State, err: string) {
 		}
 	}
 	state.focus_ring.failed = true
+	state.focus_ring.failed_at = time.tick_now()
 	fmt.eprintln("shoji: focus ring:", err)
 }
 
@@ -337,16 +406,19 @@ focus_ring_tick :: proc(state: ^State) {
 	   s != nil && s.view.layout == .Scroll && managed(w) && w.id not_in state.animations {
 		moving :=
 			s.view.scroll.dragging || s.view.scroll.motion.active || s.view.scroll.geometry_active
-		if moving {
+		if moving && !(s.view.scroll.geometry_active && !s.view.scroll.dragging) {
 			state.focus_scroll_pending = w.id
 			state.focus_scroll_deadline = CACurrentMediaTime() + 1
 		}
 		if s.view.scroll.motion.active {
-			focus_ring_stop(state)
-			tab_indicator_stop(state)
+			focus_ring_conceal(state)
+			tab_indicator_conceal(state)
 			return
 		}
-		if moving || state.focus_scroll_pending == w.id {
+		if s.view.scroll.geometry_active && !s.view.scroll.dragging {
+			frame = w.frame
+			state.focus_scroll_pending = 0
+		} else if moving || state.focus_scroll_pending == w.id {
 			if state.manager.camera_hold && state.feedback_batch_origin {
 				frame = w.frame
 			} else {
@@ -383,7 +455,15 @@ focus_ring_tick :: proc(state: ^State) {
 			relative = presentation.id
 		}
 	}
-	tab_indicator_tick(state, frame, relative)
+	at_rest := w.id not_in state.animations && state.focus_scroll_pending == 0 && state.mouse.buttons == 0
+	if s := space_by_id(&state.manager, w.space); s != nil {
+		at_rest =
+			at_rest &&
+			!s.view.scroll.dragging &&
+			!s.view.scroll.motion.active &&
+			!s.view.scroll.geometry_active
+	}
+	tab_indicator_tick(state, frame, relative, at_rest)
 	plans, valid := focus_ring_plans(&state.manager, frame)
 	if !valid {
 		focus_ring_stop(state); return
@@ -414,7 +494,11 @@ focus_ring_tick :: proc(state: ^State) {
 		state.focus_ring.order_dirty = true
 	}
 	if state.focus_ring.failed {
-		return
+		if time.tick_since(state.focus_ring.failed_at) < 500 * time.Millisecond {
+			return
+		}
+		state.focus_ring.failed = false
+		state.focus_ring.order_dirty = true
 	}
 	backend := feedback_backend(state)
 	for plan, i in plans {
@@ -450,6 +534,18 @@ focus_ring_tick :: proc(state: ^State) {
 			focus_ring_fail(state, err); return
 		}
 		bar.plan = plan
+	}
+	if at_rest {
+		for &bar in state.focus_ring.bars {
+			if feedback_rebuild_stale(state, &bar) {
+				state.focus_ring.order_dirty = true
+			}
+		}
+	}
+	if state.focus_ring.concealed {
+		state.focus_ring.concealed = false
+		state.focus_ring.order_dirty = true
+		feedback_surfaces_alpha(state, state.focus_ring.bars[:], 1)
 	}
 	if state.focus_ring.order_dirty && backend.reorder != nil {
 		state.focus_ring.order_dirty = false
@@ -515,6 +611,7 @@ foreign feedback_cg {
 	CGContextSetLineWidth :: proc(ctx: Ref, width: f64) ---
 	CGContextFillRect :: proc(ctx: Ref, rect: Rect) ---
 	CGContextStrokeRect :: proc(ctx: Ref, rect: Rect) ---
+	CGContextClipToRect :: proc(ctx: Ref, rect: Rect) ---
 }
 
 native_feedback_create :: proc(
@@ -682,7 +779,6 @@ feedback_stop :: proc(state: ^State) {
 	for _, window in state.feedback {backend.destroy(state, window.surface)}
 	delete(state.feedback); state.feedback = nil
 }
-
 
 Drag_Edge_Config :: struct {
 	enabled:             bool,
@@ -1161,6 +1257,7 @@ foreign surface_sls {
 	SLSSetWindowLevel :: proc(cid: i32, window: u32, level: i32) -> i32 ---
 	SLSSetWindowSubLevel :: proc(cid: i32, window: u32, level: i32) -> i32 ---
 	SLSSetWindowTransform :: proc(cid: i32, window: u32, transform: Animation_Transform) -> i32 ---
+	SLSGetWindowTransform :: proc(cid: i32, window: u32, transform: ^Animation_Transform) -> i32 ---
 	SLSMoveWindowWithGroup :: proc(cid: i32, window: u32, point: ^Surface_Point) -> i32 ---
 }
 @(default_calling_convention = "c")
@@ -1284,6 +1381,28 @@ RESIZE_COVER_DELAY :: .65
 RESIZE_COVER_OUT :: .6
 RESIZE_COVER_FADE :: .1
 RESIZE_COVER_MAX :: 3.0
+RESIZE_COVER_PAINT :: .09
+RESIZE_COVER_READY :: .16
+RESIZE_COVER_RECOVER :: .15
+RESIZE_COVER_SNAP :: 24
+
+resize_cover_cap :: proc(cover: ^Resize_Cover, now: f64, ready: bool, hold := false) -> f64 {
+	dt := cover.cap_at > 0 ? clamp(now - cover.cap_at, 0, .1) : 0
+	cover.cap_at = now
+	if !ready {
+		cover.ready_since = 0
+		cover.reveal_cap = max(0, cover.reveal_cap - dt / RESIZE_COVER_RECOVER)
+	} else {
+		if cover.ready_since == 0 {
+			cover.ready_since = now
+		}
+		if !hold && now - cover.ready_since >= RESIZE_COVER_PAINT {
+			cover.reveal_cap = min(1, cover.reveal_cap + dt / RESIZE_COVER_READY)
+		}
+	}
+	t := cover.reveal_cap
+	return t * t * (3 - 2 * t)
+}
 Resize_Cover :: struct {
 	window_generation:                                    u64,
 	surface:                                              Owned_Surface,
@@ -1297,6 +1416,10 @@ Resize_Cover :: struct {
 	geometry_clock:                                       f64,
 	generation:                                           u64,
 	blend_from:                                           f64,
+	ready_since, reveal_cap, cap_at:                      f64,
+	last_actual:                                          Rect,
+	unchanged_since:                                      f64,
+	awaits_paint:                                         bool,
 }
 Resize_Geometry :: struct {
 	from, target:    Rect,
@@ -1407,7 +1530,7 @@ capture_snapshot :: proc(
 	if !valid || !capture_fits(&state.capture_memory, estimate) {
 		return nil, 0, "resize capture memory budget exhausted"
 	}
-	image := resize_snapshot(state, window)
+	image := resize_snapshot(state, window, scale)
 	if image == nil {
 		return nil, 0, "could not capture resize contents"
 	}
@@ -1426,7 +1549,8 @@ Resize_Snapshots :: struct {
 	background_ready:                          bool,
 	revealing:                                 bool,
 	old_alpha:                                 f64,
-	live_blend:                                bool,
+	content:                                   [2]f64,
+	drawn:                                     [2]f64,
 }
 Resize_Cover_Backend :: struct {
 	create:  proc(state: ^State, window: u32, frame: Rect) -> (Owned_Surface, string),
@@ -1452,9 +1576,10 @@ foreign resize_cg {
 	CGBitmapContextCreateImage :: proc "c" (ctx: Ref) -> Ref ---
 	CGContextSetAlpha :: proc "c" (ctx: Ref, alpha: f64) ---
 }
-resize_snapshot :: proc(state: ^State, window: u32) -> Ref {
+resize_snapshot :: proc(state: ^State, window: u32, scale: f64 = 2) -> Ref {
 	window := window
-	images := SLSHWCaptureWindowList(state.connection, &window, 1, (1 << 11) | (1 << 8))
+	resolution: i32 = scale > 1 ? (1 << 8) : (1 << 9)
+	images := SLSHWCaptureWindowList(state.connection, &window, 1, (1 << 11) | resolution)
 	if images == nil {
 		return nil
 	}; defer CFRelease(images)
@@ -1518,11 +1643,16 @@ native_resize_cover_create :: proc(
 	if w.pid != getpid() && !CGPreflightScreenCaptureAccess() {
 		return {}, "Screen Recording permission is required for content fades"
 	}
-	surface_bytes, valid := capture_surface_bytes(frame, 1)
+	extent := frame
+	if s := space_by_id(&state.manager, w.space); s != nil {
+		extent.w = max(extent.w, s.view.frame.w)
+		extent.h = max(extent.h, s.view.frame.h)
+	}
+	surface_bytes, valid := capture_surface_bytes(extent, 1)
 	if !valid || !capture_reserve(&state.capture_memory, surface_bytes) {
 		return {}, "resize capture memory budget exhausted"
 	}
-	image, image_bytes, capture_error := capture_snapshot(state, window, frame, 2)
+	image, image_bytes, capture_error := capture_snapshot(state, window, frame, 1)
 	if capture_error != "" {
 		capture_release(&state.capture_memory, surface_bytes)
 		return {}, capture_error
@@ -1534,7 +1664,7 @@ native_resize_cover_create :: proc(
 			capture_release(&state.capture_memory, surface_bytes + image_bytes)
 		}
 	}
-	surface, err := surface_create(state, frame, window, (1 << 1) | (1 << 9), 13, 1)
+	surface, err := surface_create(state, extent, window, (1 << 1) | (1 << 9), 13, 1)
 	if err != "" {
 		return {}, err
 	}
@@ -1545,6 +1675,7 @@ native_resize_cover_create :: proc(
 		initial       = image,
 		initial_bytes = image_bytes,
 		surface_bytes = surface_bytes,
+		content       = {frame.w, frame.h},
 	}
 	success = true
 	return surface, ""
@@ -1578,16 +1709,49 @@ native_resize_cover_update :: proc(
 		return "resize snapshot disappeared"
 	}
 	if cover, exists := state.resize_covers[window]; exists && cover.synchronized {
-		if !images.live_blend {
-			r := Rect{0, 0, surface.frame.w, surface.frame.h}
-			CGContextClearRect(surface.ctx, r)
+		size := [2]f64{min(math.round(frame.w), surface.frame.w), min(math.round(frame.h), surface.frame.h)}
+		if size != images.drawn {
+			if !images.background_ready {
+				images.background = resize_background(images.initial)
+				images.background_ready = true
+			}
+			top, old := surface.frame.h, images.drawn
+			paint :: proc(ctx: Ref, images: ^Resize_Snapshots, top: f64, r: Rect) {
+				if r.w <= 0 || r.h <= 0 {
+					return
+				}
+				CGContextSaveGState(ctx)
+				CGContextClipToRect(ctx, r)
+				bg := images.background
+				CGContextSetRGBFillColor(ctx, bg[0], bg[1], bg[2], 1)
+				CGContextFillRect(ctx, r)
+				CGContextDrawImage(
+					ctx,
+					{0, top - images.content[1], images.content[0], images.content[1]},
+					images.initial,
+				)
+				CGContextRestoreGState(ctx)
+			}
 			CGContextSetAlpha(surface.ctx, 1)
-			CGContextDrawImage(surface.ctx, r, images.initial)
+			if old == {} {
+				CGContextClearRect(surface.ctx, {0, 0, surface.frame.w, surface.frame.h})
+				paint(surface.ctx, &images, top, {0, top - size[1], size[0], size[1]})
+			} else {
+				paint(surface.ctx, &images, top, {old[0], top - size[1], size[0] - old[0], size[1]})
+				paint(surface.ctx, &images, top, {0, top - size[1], size[0], size[1] - old[1]})
+				if size[0] < old[0] {
+					CGContextClearRect(surface.ctx, {size[0], top - old[1], old[0] - size[0], old[1]})
+				}
+				if size[1] < old[1] {
+					CGContextClearRect(surface.ctx, {0, top - old[1], old[0], old[1] - size[1]})
+				}
+			}
 			CGContextFlush(surface.ctx)
-			images.live_blend = true
+			images.drawn = size
 		}
 		state.resize_snapshots[surface.id] = images
-		return resize_cover_present(state, surface, window, frame, 1 - alpha)
+		placed := Rect{frame.x, frame.y, surface.frame.w, surface.frame.h}
+		return resize_cover_present(state, surface, window, placed, 1 - alpha)
 	}
 	if !images.background_ready && !revealing && alpha < 1 {
 		images.background = resize_background(images.initial)
@@ -1746,6 +1910,9 @@ resize_cover_frame :: proc(
 	if s == nil || !s.visible || w.minimized || w.hidden || w.fullscreen {
 		return
 	}
+	if n := layout.find(s.view.root, window); n != nil && n.column_tabbed && n.order[0] != window {
+		return
+	}
 	cover, exists := state.resize_covers[window]
 	if exists && (cover.pid != w.pid || cover.window_generation != w.generation) {
 		resize_cover_remove(state, window)
@@ -1789,6 +1956,13 @@ resize_cover_frame :: proc(
 	surface, err := resize_cover_backend(state).create(state, window, old)
 	if err != "" {
 		state.resize_cover_retry = now + 2
+		if !CGPreflightScreenCaptureAccess() {
+			if !resize_fade_permission_noted {
+				resize_fade_permission_noted = true
+				fmt.eprintln("shoji: resize fade:", err)
+			}
+			return
+		}
 		fmt.eprintln("shoji: resize fade:", err)
 		return
 	}
@@ -1906,7 +2080,13 @@ resize_cover_tick :: proc(state: ^State, now: f64) {
 				geometry.clock,
 			)
 		} else if cover.synchronized {
-			resize_cover_remove(state, window); continue
+			if !cover.awaits_paint {
+				resize_cover_remove(state, window); continue
+			}
+			cover.alpha = 1
+			if cover.reveal_cap >= 1 {
+				resize_cover_remove(state, window); continue
+			}
 		}
 		if !cover.synchronized &&
 		   (cover.frame.w != model_frame.w || cover.frame.h != model_frame.h) {
@@ -1919,6 +2099,25 @@ resize_cover_tick :: proc(state: ^State, now: f64) {
 		}
 		settled :=
 			math.abs(actual.w - cover.frame.w) <= 2 && math.abs(actual.h - cover.frame.h) <= 2
+		if w.resize_scaled {
+			cover.awaits_paint = true
+		}
+		if cover.synchronized && cover.awaits_paint {
+			final := cover.geometry_target
+			stable :=
+				math.abs(actual.w - cover.last_actual.w) < .5 &&
+				math.abs(actual.h - cover.last_actual.h) < .5
+			if !stable || cover.unchanged_since == 0 {
+				cover.unchanged_since = now
+			}
+			cover.last_actual = actual
+			near :=
+				math.abs(actual.w - final.w) <= RESIZE_COVER_SNAP &&
+				math.abs(actual.h - final.h) <= RESIZE_COVER_SNAP
+			ready := near || (stable && !moving && now - cover.unchanged_since >= .12)
+			capped := resize_cover_cap(&cover, now, ready, hold = moving)
+			cover.alpha = moving ? 0 : min(cover.alpha, capped)
+		}
 		if !cover.synchronized &&
 		   resize_cover_step(
 			   &cover,
@@ -2005,6 +2204,8 @@ foreign animation_cg {
 	CGPreflightScreenCaptureAccess :: proc() -> bool ---
 	CGContextDrawImage :: proc(ctx: Ref, rect: Rect, image: Ref) ---
 }
+
+resize_fade_permission_noted: bool
 
 animation_swap :: proc(proxy: Animation_Proxy, hide: bool) -> string {
 	packet := dock.begin(hide ? dock.Opcode.Proxy_In : dock.Opcode.Proxy_Out)

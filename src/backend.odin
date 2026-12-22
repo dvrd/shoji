@@ -98,7 +98,6 @@ foreign sls {
 	SLSCopyManagedDisplaySpaces :: proc(connection: i32) -> Ref ---
 	SLSCopyActiveMenuBarDisplayIdentifier :: proc(connection: i32) -> Ref ---
 	SLSCopySpacesForWindows :: proc(connection, selector: i32, windows: Ref) -> Ref ---
-	SLSGetWindowLevel :: proc(connection: i32, window: u32, level: ^i32) -> i32 ---
 	SLSGetWindowSubLevel :: proc(connection: i32, window: u32) -> i32 ---
 	SLSGetWindowTags :: proc(connection: i32, window: u32, tags: ^u64, size: uint) -> i32 ---
 	SLSWindowIsOrderedIn :: proc(connection: i32, window: u32, ordered: ^u8) -> i32 ---
@@ -413,6 +412,10 @@ state_init :: proc(state: ^State) {
 		if err := frame_updates_present(state); err != "" {fmt.eprintln("shoji: tab indicator:", err)}
 	}
 	state.manager.present = viewport_present
+	state.manager.scale_present = resize_scale_present
+	state.manager.window_bounds = resize_window_bounds
+	state.manager.resize_configure = resize_configure
+	state.manager.resize_configure_hidden = resize_configure_hidden
 	state.manager.resize_fade = true
 	state.manager.scroll_animate = true
 	state.manager.scroll_frame_pacing = true
@@ -509,7 +512,17 @@ perform_native :: proc(user: rawptr, action: Action) -> string {
 	   action.kind == .Scale ||
 	   action.kind == .Conceal {
 		err := addition_action(action); if err == "" {
-			if !action.tab_switch {state.dirty = true}
+			if !action.tab_switch {
+				#partial switch action.kind {
+				case .Order, .Shadow, .Conceal, .Scale, .Opacity:
+					if target := state.manager.windows[action.window]; target != nil {
+						target.pending_refresh = .Geometry
+						state.window_dirty = true
+					}
+				case:
+					state.dirty = true
+				}
+			}
 			focus_ring_note_action(state, action)
 		}; return err
 	}
@@ -657,12 +670,13 @@ window_is_root :: proc(
 	state: ^State,
 	id: u32,
 	element, application: Ref,
-) -> (root: bool, parent: u32) {
+) -> (root: Maybe(bool), parent: u32) {
 	id := id
 	number := CFNumberCreate(nil, 3, &id); defer CFRelease(number)
 	array := CFArrayCreate(nil, &number, 1, nil); defer CFRelease(array)
 	query := SLSWindowQueryWindows(state.connection, array, 1)
 	parent_id: u32
+	known := false
 	if query != nil {
 		defer CFRelease(query)
 		iterator := SLSWindowQueryResultCopyWindows(query)
@@ -671,8 +685,12 @@ window_is_root :: proc(
 			if SLSWindowIteratorGetCount(iterator) == 1 &&
 			   SLSWindowIteratorAdvance(iterator) {
 				parent_id = SLSWindowIteratorGetParentID(iterator)
+				known = true
 			}
 		}
+	}
+	if !known {
+		return nil, 0
 	}
 	parent = parent_id
 	if parent_id == 0 {return true, 0}

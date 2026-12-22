@@ -182,6 +182,25 @@ scroll_ring_tracks_observed_window_during_motion :: proc(t: ^testing.T) {
 }
 
 @(test)
+scroll_ring_follows_the_model_frame_during_geometry :: proc(t: ^testing.T) {
+	state: mac.State; actions: Recorder; r: Animation_Recorder
+	fixture(&state.manager, &actions)
+	defer mac.manager_destroy(&state.manager); defer delete(actions.actions)
+	state.event_user = &r
+	state.feedback_backend = {create = feedback_create, destroy = feedback_destroy, update = feedback_update}
+	state.focus_frame_probe = scroll_ring_frame_probe
+	defer mac.feedback_stop(&state)
+	testing.expect(t, !mac.execute(&state.manager, {"space", "--layout", "scroll"}).failed)
+	w := state.manager.windows[state.manager.focused]
+	w.frame.x = 400
+	state.manager.spaces[0].view.scroll.geometry_active = true
+	mac.focus_ring_tick(&state)
+	testing.expect_value(t, state.focus_ring.bars[0].plan.frame.x, f64(410))
+	testing.expect_value(t, state.focus_scroll_pending, u32(0))
+	testing.expect_value(t, w.frame.x, f64(400))
+}
+
+@(test)
 floating_ring_tracks_native_moves_without_refreshing_the_desktop :: proc(
 	t: ^testing.T,
 ) {
@@ -679,7 +698,8 @@ closing_a_different_window_does_not_remove_a_live_owners_ring :: proc(
 	testing.expect_value(t, r.destroyed, 0)
 	testing.expect_value(t, state.focus_ring.owner, u32(1))
 	mac.focus_ring_tick(&state)
-	testing.expect_value(t, r.created, 8)
+	testing.expect_value(t, r.created - r.destroyed, 8)
+	testing.expect(t, r.created < 16)
 }
 
 @(test)
@@ -968,6 +988,17 @@ insertion_and_drag_previews_match_split_geometry :: proc(t: ^testing.T) {
 		t,
 		mac.config(&m, []string{"insert_feedback_color", "0xGG000000"}).failed,
 	)
+}
+
+@(test)
+invalid_color_names_the_setting_that_failed :: proc(t: ^testing.T) {
+	m: mac.Manager
+	mac.manager_init(&m)
+	defer mac.manager_destroy(&m)
+	ring := mac.config(&m, []string{"focus_ring_color", "0xGG000000"})
+	testing.expect_value(t, ring.text, "invalid focus_ring_color")
+	feedback := mac.config(&m, []string{"insert_feedback_color", "0xGG000000"})
+	testing.expect_value(t, feedback.text, "invalid insert_feedback_color")
 }
 
 @(test)

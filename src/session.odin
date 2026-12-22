@@ -19,6 +19,7 @@ import ipc "ipc"
 import layout "layout"
 
 foreign import libc "system:c"
+foreign import screen_cf "system:CoreFoundation.framework"
 
 @(default_calling_convention = "c")
 foreign libc {
@@ -112,7 +113,7 @@ refresh_changed_windows :: proc(state: ^State) -> (needs_flush, ok: bool) {
 	state.window_dirty = false
 	for id, w in state.manager.windows {
 		change := w.pending_refresh
-		if change == .None {continue}
+		if change == .None || w.resize_scaled {continue}
 		w.pending_refresh = .None
 		if state.applications[w.pid].ax_retry_at != (time.Time{}) {continue}
 		element := state.windows[id]
@@ -281,6 +282,73 @@ loop_wake :: proc "contextless" () {
 	if sync.atomic_load(&loop_resting) {CFRunLoopStop(CFRunLoopGetMain())}
 }
 
+SCREEN_CAPTURE_SETTINGS :: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+
+@(default_calling_convention = "c")
+foreign screen_cf {
+	CFUserNotificationCreate :: proc(allocator: Ref, timeout: f64, flags: uint, error: ^i32, dictionary: Ref) -> Ref ---
+	CFUserNotificationReceiveResponse :: proc(notification: Ref, timeout: f64, response: ^uint) -> i32 ---
+}
+
+screen_capture_alert: Ref
+
+screen_capture_guide :: proc() {
+	if CGPreflightScreenCaptureAccess() || screen_capture_alert != nil {
+		return
+	}
+	keys := [4]Ref {
+		cf_string("AlertHeader"),
+		cf_string("AlertMessage"),
+		cf_string("DefaultButtonTitle"),
+		cf_string("AlternateButtonTitle"),
+	}
+	values := [4]Ref {
+		cf_string("Shoji needs Screen Recording"),
+		cf_string(
+			"Window resize animations cross-fade from a snapshot of the window, which needs Screen Recording.\n\nIn System Settings, turn on Shoji under Screen & System Audio Recording, then restart Shoji (shoji service restart).",
+		),
+		cf_string("Open System Settings"),
+		cf_string("Not Now"),
+	}
+	defer for i in 0 ..< 4 {
+		CFRelease(keys[i]); CFRelease(values[i])
+	}
+	dictionary := CFDictionaryCreate(nil, &keys[0], &values[0], 4, nil, nil)
+	if dictionary == nil {
+		return
+	}
+	defer CFRelease(dictionary)
+	error: i32
+	screen_capture_alert = CFUserNotificationCreate(nil, 0, 0, &error, dictionary)
+	if screen_capture_alert == nil {
+		fmt.eprintln("shoji: Screen Recording is off; content fades are disabled")
+	}
+}
+
+screen_capture_guide_tick :: proc() {
+	if screen_capture_alert == nil {
+		return
+	}
+	response: uint
+	if CFUserNotificationReceiveResponse(screen_capture_alert, 0, &response) != 0 {
+		return
+	}
+	CFRelease(screen_capture_alert)
+	screen_capture_alert = nil
+	if response & 3 != 0 {
+		return
+	}
+	argv := [3]cstring{"/usr/bin/open", SCREEN_CAPTURE_SETTINGS, nil}
+	environment := [1]cstring{nil}
+	pid: posix.pid_t
+	if posix.posix_spawn(&pid, "/usr/bin/open", nil, nil, &argv[0], &environment[0]) != .NONE {
+		fmt.eprintln("shoji: could not open System Settings")
+		return
+	}
+	status: i32
+	_ = posix.waitpid(pid, &status, {})
+}
+
 run :: proc(config_path: string, payload_path: string = "", validation_pid: i32 = 0) -> int {
 	pool := pool_push(); defer pool_pop(pool)
 	reload: Addition_Reload
@@ -422,6 +490,9 @@ run :: proc(config_path: string, payload_path: string = "", validation_pid: i32 
 		fmt.eprintln("shoji: waiting for the Dock payload before executing config")
 	}
 	fmt.eprintf("shoji: listening on %s\n", socket_name)
+	if validation_pid == 0 && state.manager.resize_fade {
+		screen_capture_guide()
+	}
 	last_refresh := time.now()
 	commands: Command_Server
 	defer command_server_stop(&commands)
@@ -520,6 +591,9 @@ run :: proc(config_path: string, payload_path: string = "", validation_pid: i32 
 			}
 			state.manager.scroll_time = time.duration_seconds(time.diff(time.Time{}, time.now()))
 			frame_size_feedback_tick(&state, time.now())
+			resize_transform_tick(&state)
+			resize_fade_tick(&state.manager)
+			screen_capture_guide_tick()
 			opening_tick(&state)
 			feedback_tick(&state)
 			if window, outcome, waited, resolved := ws_focus_tick(&state.ws, time.now());
@@ -563,7 +637,13 @@ health_start :: proc(h: ^Runtime_Health, m: ^Manager) {
 	notifier_start(&h.notifier)
 	m.health_report = health_report
 	m.health_notify_test = health_notify_test
+	m.health_notice = health_notice
 	m.health_user = h
+}
+
+health_notice :: proc(user: rawptr, title, body: string) {
+	h := (^Runtime_Health)(user)
+	notify(&h.notifier, title, body, time.now())
 }
 
 health_stop :: proc(h: ^Runtime_Health) {

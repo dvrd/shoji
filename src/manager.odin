@@ -4,6 +4,7 @@ import "core:fmt"
 import "core:math"
 import "core:strconv"
 import "core:strings"
+import "core:time"
 import dock "dock"
 import layout "layout"
 
@@ -28,6 +29,7 @@ Window :: struct {
 	size_feedback_reflow:                                     bool,
 	size_intent:                                              Size_Intent,
 	size_feedback:                                            Size_Feedback,
+	learned_min_width:                                        f64,
 	row_revision:                                             u64,
 	scroll_frame:                                             Scroll_Frame,
 	row_fixed, row_weight:                                    f64,
@@ -50,6 +52,10 @@ Window :: struct {
 	ax_stale:                                                 bool,
 	server_held:                                              bool,
 	concealed:                                                bool,
+	resize_basis, resize_request:                             Rect,
+	resize_scaled, resize_transformed:                        bool,
+	resize_faded:                                             bool,
+	resize_settled_at:                                        f64,
 	viewport_clipped:                                         bool,
 	clip_repaired:                                            bool,
 	clip_x, clip_y, clip_w, clip_h:                           i32,
@@ -150,6 +156,9 @@ Manager :: struct {
 	scroll_time:                                                  f64,
 	scroll_options:                                               layout.Scroll_Options,
 	native_resize_window:                                         u32,
+	resize_chase:                                                 bool,
+	resize_scale:                                                 bool,
+	resize_scale_noted:                                           bool,
 	feedback_color:                                               u32,
 	focus_ring:                                                   Focus_Ring_Config,
 	tab_indicator_top:                                            bool,
@@ -214,6 +223,27 @@ Manager :: struct {
 		user: rawptr,
 		req: dock.Present_Request,
 	) -> string,
+	resize_configure:                                             proc(
+		user: rawptr,
+		id: u32,
+		request: Rect,
+	) -> string,
+	resize_configure_hidden:                                      proc(
+		user: rawptr,
+		id: u32,
+		request: Rect,
+	) -> string,
+	window_bounds:                                                proc(
+		user: rawptr,
+		id: u32,
+	) -> (
+		Rect,
+		bool,
+	),
+	scale_present:                                                proc(
+		user: rawptr,
+		req: dock.Present_Request,
+	) -> string,
 	clip_noted:                                                   bool,
 	viewport_clip:                                                bool,
 	camera_hold:                                                  bool,
@@ -233,6 +263,7 @@ Manager :: struct {
 	health_report:                                                proc(user: rawptr) -> string,
 	health_user:                                                  rawptr,
 	health_notify_test:                                           proc(user: rawptr) -> Response,
+	health_notice:                                                proc(user: rawptr, title, body: string),
 	ws_gate_control:                                              proc(
 		user: rawptr,
 		value: string,
@@ -867,6 +898,169 @@ layout_batch_apply :: proc(m: ^Manager, deferred: []Deferred_Frame, live_resize:
 	return m.layout_batch(m.backend_user, moves)
 }
 
+resize_scale_matrix :: proc(basis, visual: Rect) -> (a, d, tx, ty: f64, ok: bool) {
+	if basis.w < 1 || basis.h < 1 || visual.w < 1 || visual.h < 1 {
+		return
+	}
+	a, d = basis.w / visual.w, basis.h / visual.h
+	tx, ty = -visual.x * a, -visual.y * d
+	return a, d, tx, ty, true
+}
+
+resize_scale_send :: proc(m: ^Manager, w: ^Window, a, d, tx, ty: f64) -> string {
+	if m.scale_present == nil {
+		return "resize scale is unavailable"
+	}
+	started := time.tick_now()
+	err := m.scale_present(
+		m.backend_user,
+		dock.Present_Request {
+			window = w.id,
+			mask = dock.PRESENT_TRANSFORM,
+			a = a,
+			d = d,
+			tx = tx,
+			ty = ty,
+		},
+	)
+	motion_trace_record(
+		&m.motion_trace,
+		{
+			kind = "resize-scale",
+			window = w.id,
+			value = a,
+			duration_ms = f64(time.tick_since(started)) / 1e6,
+		},
+	)
+	return err
+}
+
+Resize_Scale :: enum {
+	Normal,
+	Hold,
+	Settle,
+}
+
+resize_fade_send :: proc(m: ^Manager, w: ^Window, visible: bool) -> string {
+	alpha := f32(1)
+	if visible && w.opacity > 0 {
+		alpha = f32(w.opacity)
+	}
+	return m.scale_present(
+		m.backend_user,
+		dock.Present_Request{window = w.id, mask = dock.PRESENT_ALPHA, alpha = visible ? alpha : 0},
+	)
+}
+
+resize_fade_tick :: proc(m: ^Manager) {
+	for _, w in m.windows {
+		if w == nil || !w.resize_faded || w.resize_scaled {
+			continue
+		}
+		reveal := m.scroll_time - w.resize_settled_at >= 1
+		if s := space_by_id(m, w.space); s != nil {
+			if n := layout.find(s.view.root, w.id); n == nil || !n.column_tabbed || n.order[0] == w.id {
+				reveal = true
+			}
+		} else {
+			reveal = true
+		}
+		if !reveal && m.window_bounds != nil {
+			if b, ok := m.window_bounds(m.backend_user, w.id); ok &&
+			   math.abs(b.w - w.frame.w) < 2 &&
+			   math.abs(b.h - w.frame.h) < 2 {
+				reveal = true
+			}
+		}
+		if reveal {
+			resize_fade_restore(m, w)
+		}
+	}
+}
+
+resize_fade_restore :: proc(m: ^Manager, w: ^Window) {
+	if !w.resize_faded {
+		return
+	}
+	w.resize_faded = false
+	if err := resize_fade_send(m, w, true); err != "" {
+		fmt.eprintln("shoji: resize: could not show hidden tab", w.id, err)
+	}
+}
+
+resize_scale_abort :: proc(m: ^Manager, w: ^Window, err: string) -> Resize_Scale {
+	if w.resize_transformed {
+		_ = resize_scale_send(m, w, 1, 1, -w.frame.x, -w.frame.y)
+	}
+	resize_fade_restore(m, w)
+	w.resize_scaled, w.resize_transformed = false, false
+	m.resize_scale = false
+	if !m.resize_scale_noted {
+		m.resize_scale_noted = true
+		fmt.eprintln("shoji: resize scale:", err)
+	}
+	return .Normal
+}
+
+resize_scale_step :: proc(m: ^Manager, s: ^Space, w: ^Window, visual: Rect) -> Resize_Scale {
+	if s.view.layout != .Scroll || !m.resize_scale || m.scale_present == nil || !w.scroll_frame.valid {
+		return .Normal
+	}
+	target := w.scroll_frame.target
+	if !s.view.scroll.geometry_active {
+		return w.resize_scaled ? .Settle : .Normal
+	}
+	if !w.resize_scaled {
+		if math.abs(target.w - w.frame.w) <= 1.5 && math.abs(target.h - w.frame.h) <= 1.5 {
+			return .Normal
+		}
+		w.resize_scaled, w.resize_transformed = true, false
+		w.resize_request = w.frame
+	}
+	if n := layout.find(s.view.root, w.id); w.concealed || (n != nil && n.column_tabbed && n.order[0] != w.id) {
+		if !w.concealed && !w.resize_faded {
+			err := resize_fade_send(m, w, false)
+			if err == "" {
+				w.resize_faded = true
+			} else {
+				fmt.eprintln("shoji: resize: could not hide tab", w.id, err)
+			}
+			motion_trace_record(&m.motion_trace, {kind = "resize-fade", window = w.id, space = s.id})
+		}
+		w.frame = visual
+		return .Hold
+	}
+	if math.abs(target.w - w.resize_request.w) > 1.5 || math.abs(target.h - w.resize_request.h) > 1.5 {
+		request := Rect{visual.x, visual.y, target.w, target.h}
+		err: string
+		if m.resize_configure != nil {
+			err = m.resize_configure(m.backend_user, w.id, request)
+		} else {
+			err = perform(m, Action{kind = .Frame, window = w.id, frame = request, direct = true})
+		}
+		if err != "" {
+			return resize_scale_abort(m, w, err)
+		}
+		w.resize_request = request
+	}
+	w.resize_basis = w.resize_request
+	if m.window_bounds != nil {
+		if bounds, ok := m.window_bounds(m.backend_user, w.id); ok && bounds.w >= 1 && bounds.h >= 1 {
+			w.resize_basis = bounds
+		}
+	}
+	a, d, tx, ty, ok := resize_scale_matrix(w.resize_basis, visual)
+	if !ok {
+		return resize_scale_abort(m, w, "resize scale has an empty rect")
+	}
+	if err := resize_scale_send(m, w, a, d, tx, ty); err != "" {
+		return resize_scale_abort(m, w, err)
+	}
+	w.resize_transformed = true
+	w.frame = visual
+	return .Hold
+}
+
 flush :: proc(m: ^Manager, s: ^Space, live_resize: bool = false) -> string {
 	if m.suspended || m.gesture_active || s == nil || s.view.layout == .Float {
 		return ""
@@ -984,7 +1178,13 @@ flush :: proc(m: ^Manager, s: ^Space, live_resize: bool = false) -> string {
 				size_feedback_invalidate(w)
 				r = size_feedback_frame(w, r)
 			}
-			if math.abs(w.frame.x - r.x) < 1.5 &&
+			scale := resize_scale_step(m, s, w, r)
+			if scale == .Hold {
+				w.ax_stale = false
+				continue
+			}
+			if scale != .Settle &&
+			   math.abs(w.frame.x - r.x) < 1.5 &&
 			   math.abs(w.frame.y - r.y) < 1.5 &&
 			   math.abs(w.frame.w - r.w) < 1.5 &&
 			   math.abs(w.frame.h - r.h) < 1.5 &&
@@ -1002,20 +1202,46 @@ flush :: proc(m: ^Manager, s: ^Space, live_resize: bool = false) -> string {
 				append(&camera_moves, Deferred_Frame{w, r})
 				continue
 			}
-			if err := perform(
-				m,
-				Action {
-					kind = .Frame,
-					window = w.id,
-					frame = r,
-					live_resize = live_resize,
-					direct = s.view.layout == .Scroll && m.scroll_animate,
-				},
-			); err != "" {
+			frame_err: string
+			if scale == .Settle && w.resize_faded && m.resize_configure_hidden != nil {
+				frame_err = m.resize_configure_hidden(m.backend_user, w.id, r)
+			} else {
+				frame_err = perform(
+					m,
+					Action {
+						kind = .Frame,
+						window = w.id,
+						frame = r,
+						live_resize = live_resize,
+						direct = s.view.layout == .Scroll && m.scroll_animate,
+					},
+				)
+			}
+			if err := frame_err; err != "" {
+				resize_fade_restore(m, w)
 				return err
 			}
 			w.frame = r
 			w.ax_stale = false
+			if scale == .Settle {
+				if w.resize_transformed {
+					_ = resize_scale_send(m, w, 1, 1, -r.x, -r.y)
+				}
+				w.resize_scaled, w.resize_transformed = false, false
+				w.resize_settled_at = m.scroll_time
+			}
+		}
+		if m.resize_scale && !s.view.scroll.geometry_active {
+			pending := false
+			for _, scaled in m.windows {
+				if scaled != nil && scaled.resize_scaled {
+					pending = true
+					break
+				}
+			}
+			if !pending {
+				m.resize_scale = false
+			}
 		}
 		if s.view.layout == .Scroll &&
 		   n.column_tabbed &&

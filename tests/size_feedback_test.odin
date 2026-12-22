@@ -267,3 +267,24 @@ tiled_window_keeps_the_size_its_app_settled_at :: proc(t: ^testing.T) {
 	testing.expect(t, !w.size_feedback.height_valid)
 	testing.expect_value(t, w.frame.h, w.size_intent.h)
 }
+
+@(test)
+a_refused_width_is_learned_but_a_reflowed_one_is_not :: proc(t: ^testing.T) {
+	refused := feedback_window()
+	e.size_feedback_request(&refused, {0, 0, 500, 400}, {0, 0, 900, 400}, 0)
+	e.size_feedback_observe(&refused, refused.size_feedback.generation, {0, 0, 700, 400}, 0.2)
+	e.size_feedback_observe(&refused, refused.size_feedback.generation, {0, 0, 700, 400}, 0.28)
+	testing.expect_value(t, refused.learned_min_width, f64(700))
+
+	reflowed := feedback_window()
+	e.size_feedback_request(&reflowed, {0, 0, 700, 400}, {0, 0, 500, 400}, 0)
+	e.size_feedback_observe(&reflowed, reflowed.size_feedback.generation, {0, 0, 700, 400}, 0.2)
+	e.size_feedback_observe(&reflowed, reflowed.size_feedback.generation, {0, 0, 700, 400}, 0.28)
+	testing.expect_value(t, reflowed.learned_min_width, f64(0))
+
+	refused.size_intent.w = 400
+	e.size_feedback_request(&refused, {0, 0, 400, 400}, {0, 0, 700, 400}, 1)
+	e.size_feedback_observe(&refused, refused.size_feedback.generation, {0, 0, 400, 400}, 1.2)
+	e.size_feedback_observe(&refused, refused.size_feedback.generation, {0, 0, 400, 400}, 1.28)
+	testing.expect_value(t, refused.learned_min_width, f64(400))
+}
