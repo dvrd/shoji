@@ -78,6 +78,7 @@ Timebase_Info :: struct {
 
 observer_original: Ordering_Callback
 observer_start_calls, observer_calls: u64
+observer_restartable: bool
 observer_entry: u64
 observer_branch: u32
 observer_timebase: Timebase_Info
@@ -848,6 +849,29 @@ control_thread :: proc "c" (_: rawptr) -> rawptr {
 	}
 }
 
+install_abandoned :: proc(
+	result: ^Install_Result,
+	barrier: ^gate.Execution_Barrier,
+	task: u32,
+	page_size: u64,
+	deallocate: gate.Deallocate,
+) {
+	result.threads = u64(gate.barrier_last_count)
+	result.setup_code = i64(gate.barrier_last_failure)
+	result.barrier_run_state = i64(gate.barrier_last_run_state)
+	result.barrier_suspend_count = i64(gate.barrier_last_suspend_count)
+	if barrier.active {
+		result.barrier_leave_code = 1
+		result.status = 9
+		return
+	}
+	observer_original = nil
+	deallocate(task, result.trampoline, page_size)
+	result.trampoline = 0
+	result.status = gate.INSTALL_STATUS_BUSY
+	observer_restartable = true
+}
+
 install_observer :: proc() {
 	result := Install_Result {
 		magic = {'W', 'S', 'O', 'B', 'I', 'N', 'S', 'T'},
@@ -941,14 +965,10 @@ install_observer :: proc() {
 		entered := false
 		for _ in 0 ..< 64 {
 			if gate.enter_execution_barrier(&barrier, deallocate) {entered = true; break}
-			usleep(10_000)
+			usleep(gate.BARRIER_RETRY_MICROSECONDS)
 		}
 		if !entered {
-			result.status = 5
-			result.threads = u64(gate.barrier_last_count)
-			result.setup_code = i64(gate.barrier_last_failure)
-			result.barrier_run_state = i64(gate.barrier_last_run_state)
-			result.barrier_suspend_count = i64(gate.barrier_last_suspend_count)
+			install_abandoned(&result, &barrier, task, page_size, deallocate)
 			return
 		}
 		result.threads = u64(barrier.count)
@@ -980,18 +1000,14 @@ install_observer :: proc() {
 		reentered := false
 		for _ in 0 ..< 64 {
 			if gate.enter_execution_barrier(&barrier, deallocate) {reentered = true; break}
-			usleep(10_000)
+			usleep(gate.BARRIER_RETRY_MICROSECONDS)
 		}
 		if !reentered {
 			if !gate.restore_inline_loop_via_alias(entry, expected, deallocate) {
 				write_file(STATUS_PATH, &result, size_of(result))
 				for {intrinsics.cpu_relax()}
 			}
-			result.status = 5
-			result.threads = u64(gate.barrier_last_count)
-			result.setup_code = i64(gate.barrier_last_failure)
-			result.barrier_run_state = i64(gate.barrier_last_run_state)
-			result.barrier_suspend_count = i64(gate.barrier_last_suspend_count)
+			install_abandoned(&result, &barrier, task, page_size, deallocate)
 			return
 		}
 		inside, checked := gate.barrier_has_pc_in_range(&barrier, entry + 4, gate.INLINE_PATCH_BYTES - 4)
@@ -1060,5 +1076,7 @@ shoji_ws_observer_start :: proc "c" () {
 	context = runtime.default_context()
 	marker := [16]u8{'W', 'S', 'O', 'B', 'S', 'T', 'A', 'R', 'T', 0, 0, 0, 0, 0, 0, 1}
 	write_file(STARTED_PATH, &marker, size_of(marker))
+	observer_restartable = false
 	install_observer()
+	if observer_restartable {intrinsics.atomic_store_explicit(&observer_start_calls, 0, .Release)}
 }

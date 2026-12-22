@@ -10,6 +10,7 @@ WS_PAYLOAD_PATH :: WS_PAYLOAD_DIR + "/shoji-ws.dylib"
 WS_CLIENTS_PATH :: WS_PAYLOAD_DIR + "/clients"
 
 WS_ATTACH_EXIT_REFUSED :: 3
+WS_ATTACH_EXIT_BUSY :: 4
 
 foreign import attach_system_info "system:System"
 @(default_calling_convention = "c")

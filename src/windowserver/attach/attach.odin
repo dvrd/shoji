@@ -29,6 +29,7 @@ Ws_Attach_Error :: enum {
 	Not_Started,
 	Stale_Payload,
 	Install_Failed,
+	Install_Busy,
 	Self_Identity,
 	Clients_Write,
 	Task_Port,
@@ -66,6 +67,8 @@ ws_attach_cli :: proc(args: []string) -> int {
 		     .Stale_Payload,
 		     .Install_Failed:
 			return WS_ATTACH_EXIT_REFUSED
+		case .Install_Busy:
+			return WS_ATTACH_EXIT_BUSY
 		}
 		return 1
 	}
@@ -141,7 +144,9 @@ ws_attach_load :: proc(
 	case .Clean:
 	case .Shoji_Payload:
 		result.detail = "a Shoji payload without a usable gate is loaded; restart WindowServer"
-		if install, ok := ws_attach_install_status(); ok && install != 0 {
+		install, known := ws_attach_install_status()
+		if ws_attach_restartable(install, known) {break}
+		if known && install != 0 {
 			result.detail = fmt.tprintf(
 				"the loaded Shoji payload failed to install (status %d); restart WindowServer",
 				install,
@@ -165,11 +170,19 @@ ws_attach_load :: proc(
 	status, ok = ws_attach_wait_status(result.windowserver)
 	if ok {return status, .None}
 	if install, install_ok := ws_attach_install_status(); install_ok && install != 0 {
+		if ws_attach_restartable(install, install_ok) {
+			result.detail = "WindowServer is too busy to install the gate; it can be tried again"
+			return {}, .Install_Busy
+		}
 		result.detail = fmt.tprintf("payload install status %d; restart WindowServer", install)
 		return {}, .Install_Failed
 	}
 	result.detail = "payload wrote no gate status"
 	return {}, .Not_Started
+}
+
+ws_attach_restartable :: proc(install: u64, known: bool) -> bool {
+	return known && install == gate.INSTALL_STATUS_BUSY
 }
 
 ws_attach_payload_safe :: proc(file_uid, file_mode, dir_uid, dir_mode: u32) -> bool {

@@ -4,6 +4,7 @@ import mac "../src"
 import gate "../src/windowserver/gate"
 import "core:strings"
 import "core:testing"
+import "core:time"
 import health "../src/health"
 import service "../src/service"
 import attach "../src/windowserver/attach"
@@ -95,6 +96,33 @@ ws_attach_retries_transient_failures_and_stops_on_refusal :: proc(t: ^testing.T)
 	testing.expect_value(t, mac.ws_attach_exit_outcome(refused, false, 1), Outcome.Give_Up)
 	last := u32(mac.WS_ATTACH_ATTEMPTS)
 	testing.expect_value(t, mac.ws_attach_exit_outcome(failed, false, last), Outcome.Give_Up)
+	busy := health.Child_Exit{.Exited, attach.WS_ATTACH_EXIT_BUSY}
+	testing.expect_value(t, mac.ws_attach_exit_outcome(busy, false, last), Outcome.Retry)
+	busy_last := u32(mac.WS_ATTACH_BUSY_ATTEMPTS)
+	testing.expect_value(t, mac.ws_attach_exit_outcome(busy, false, busy_last), Outcome.Give_Up)
+}
+
+@(test)
+ws_attach_waits_longer_only_while_windowserver_is_busy :: proc(t: ^testing.T) {
+	Busy_Runtime :: mac.Ws_Attach_Runtime
+	now := time.now()
+	for code in ([]int{attach.WS_ATTACH_EXIT_BUSY, 1, attach.WS_ATTACH_EXIT_REFUSED}) {
+		adapter: mac.Ws_Adapter
+		r := Busy_Runtime{ws = &adapter, state = .Attaching, child = 7, output_fd = -1}
+		r.attempts = mac.WS_ATTACH_ATTEMPTS
+		testing.expect(t, mac.ws_attach_child_finished(&r, 7, i32(code << 8), now))
+		expected: mac.Ws_Attach_State = code == attach.WS_ATTACH_EXIT_BUSY ? .Waiting : .Failed
+		testing.expect_value(t, r.state, expected)
+	}
+}
+
+@(test)
+ws_attach_restarts_a_resident_payload_only_after_a_busy_install :: proc(t: ^testing.T) {
+	testing.expect(t, attach.ws_attach_restartable(gate.INSTALL_STATUS_BUSY, true))
+	testing.expect(t, !attach.ws_attach_restartable(gate.INSTALL_STATUS_BUSY, false))
+	for status in ([]u64{0, 1, 4, 6, 7, 8, 9, 10, 25}) {
+		testing.expect(t, !attach.ws_attach_restartable(status, true))
+	}
 }
 
 @(test)

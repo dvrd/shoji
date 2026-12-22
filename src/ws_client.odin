@@ -1062,6 +1062,7 @@ ws_watch_tick :: proc(w: ^Ws_Watch, state: ^State, now: time.Time) {
 }
 
 WS_ATTACH_ATTEMPTS :: 5
+WS_ATTACH_BUSY_ATTEMPTS :: 12
 WS_ATTACH_RETRY_FIRST :: 2 * time.Second
 WS_ATTACH_RETRY_MAX :: 30 * time.Second
 WS_ATTACH_CHILD_LIMIT :: 15 * time.Second
@@ -1170,7 +1171,7 @@ ws_attach_tick :: proc(r: ^Ws_Attach_Runtime, now: time.Time) {
 	if r.state == .Serving && r.ws.state == .Lost {
 		cause := ws_adapter_describe(r.ws)
 		ws_attach_disconnect(r)
-		ws_attach_failed_attempt(r, cause, false, now)
+		ws_attach_failed_attempt(r, cause, r.attempts >= WS_ATTACH_ATTEMPTS, now)
 	}
 	if r.child != 0 {
 		if r.state == .Attaching {ws_attach_receive(r)}
@@ -1185,7 +1186,7 @@ ws_attach_tick :: proc(r: ^Ws_Attach_Runtime, now: time.Time) {
 	}
 	r.attempts += 1
 	if err := ws_attach_spawn(r, now); err != "" {
-		ws_attach_failed_attempt(r, err, false, now)
+		ws_attach_failed_attempt(r, err, r.attempts >= WS_ATTACH_ATTEMPTS, now)
 	}
 }
 
@@ -1284,7 +1285,8 @@ ws_attach_exit_outcome :: proc(
 	if exit.kind == .Exited && exit.code == attach.WS_ATTACH_EXIT_REFUSED {
 		return .Give_Up
 	}
-	if attempts >= WS_ATTACH_ATTEMPTS {
+	busy := exit.kind == .Exited && exit.code == attach.WS_ATTACH_EXIT_BUSY
+	if attempts >= (busy ? WS_ATTACH_BUSY_ATTEMPTS : WS_ATTACH_ATTEMPTS) {
 		return .Give_Up
 	}
 	return .Retry
@@ -1328,7 +1330,7 @@ ws_attach_failed_attempt :: proc(
 ) {
 	health.bounded_set(&r.cause, cause)
 	fmt.eprintf("shoji: gate: %s\n", cause)
-	if give_up || r.attempts >= WS_ATTACH_ATTEMPTS {
+	if give_up {
 		r.state = .Failed
 		r.failed_event = true
 		return

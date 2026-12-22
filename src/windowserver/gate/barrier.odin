@@ -21,6 +21,7 @@ barrier_last_run_state, barrier_last_suspend_count: i32
 barrier_last_count: u32
 barrier_last_failure: u32
 barrier_last_pc, barrier_nearest_pc: u64
+BARRIER_RETRY_MICROSECONDS :: 10_000
 Barrier_Thread_Info :: struct {
 	id, handle, queue: u64,
 }
@@ -132,7 +133,11 @@ barrier_has_pc_in_range :: proc(state: ^Execution_Barrier, start, size: u64) -> 
 enter_execution_barrier_avoiding :: proc(state: ^Execution_Barrier, deallocate: Deallocate, start, size: u64, attempts: int) -> bool {
 	if state == nil || attempts <= 0 {return false}
 	for _ in 0 ..< attempts {
-		if !enter_execution_barrier(state, deallocate) {return false}
+		if !enter_execution_barrier(state, deallocate) {
+			if state.active {return false}
+			barrier_usleep(BARRIER_RETRY_MICROSECONDS)
+			continue
+		}
 		inside, checked := barrier_has_pc_in_range(state, start, size)
 		if checked && !inside {
 			for _ in 0 ..< 10_000 {intrinsics.cpu_relax()}

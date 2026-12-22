@@ -112,6 +112,7 @@ supported_builds :: proc(allocator := context.temp_allocator) -> string {
 }
 
 TGATE_STATUS_PATH :: "/private/tmp/shoji-ws-observer-tgate.bin"
+INSTALL_STATUS_BUSY :: u64(5)
 OBSERVER_STATUS_PATH :: "/private/tmp/shoji-ws-observer-status.bin"
 OBSERVER_STARTED_PATH :: "/private/tmp/shoji-ws-observer-started.bin"
 OBSERVER_RESPONSE_PATH :: "/private/tmp/shoji-ws-observer-response.bin"
