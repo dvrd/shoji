@@ -189,3 +189,53 @@ close_focus_ignores_offscreen_columns_and_unfocused_window_closes :: proc(t: ^te
 	mac.remove_observed_window(&state, 2)
 	testing.expect_value(t, state.close_focus.space, u64(0))
 }
+
+@(test)
+closing_a_launcher_keeps_the_application_it_opened :: proc(t: ^testing.T) {
+	for unmanaged in ([]bool{true, false}) {
+		state: mac.State; r: Recorder
+		m := &state.manager; tab_fixture(m, &r)
+		defer mac.manager_destroy(m); defer delete(r.actions)
+		mac.execute(m, {"window", "3", "--focus"})
+		launcher := mac.discover_window(m, {
+			id = 90, pid = 300, role = "AXWindow", subrole = "AXDialog", floating = true,
+			space = 100, display = 10, frame = {0, 0, 400, 300},
+		})
+		launcher.floating = unmanaged
+		mac.refresh_set_focus(&state, 90)
+		testing.expect_value(t, m.focused, u32(90))
+		mac.remove_observed_window(&state, 90)
+		clear(&r.actions)
+		mac.close_focus_tick(
+			&state,
+			time.time_add(time.now(), 200 * time.Millisecond),
+			proc(_: ^mac.State) -> u32 {return 2},
+		)
+		testing.expect_value(t, m.focused, unmanaged ? u32(2) : u32(3))
+		testing.expect_value(t, state.close_focus.space, u64(0))
+		if unmanaged {
+			testing.expect_value(t, layout.find(m.spaces[0].view.root, 2).order[0], u32(2))
+			for a in r.actions {testing.expect(t, a.kind != .Focus)}
+		}
+	}
+}
+
+@(test)
+closing_a_launcher_without_native_focus_recovers_the_visible_tab :: proc(t: ^testing.T) {
+	state: mac.State; r: Recorder
+	m := &state.manager; tab_fixture(m, &r)
+	defer mac.manager_destroy(m); defer delete(r.actions)
+	mac.execute(m, {"window", "3", "--focus"})
+	mac.discover_window(m, {
+		id = 90, pid = 300, role = "AXWindow", subrole = "AXDialog", floating = true,
+		space = 100, display = 10, frame = {0, 0, 400, 300},
+	})
+	mac.refresh_set_focus(&state, 90)
+	mac.remove_observed_window(&state, 90)
+	missing := proc(_: ^mac.State) -> u32 {return 0}
+	now := time.now()
+	mac.close_focus_tick(&state, time.time_add(now, 200 * time.Millisecond), missing)
+	testing.expect_value(t, m.focused, u32(0))
+	mac.close_focus_tick(&state, time.time_add(now, 2 * mac.CLOSE_FOCUS_NATIVE_WAIT), missing)
+	testing.expect_value(t, m.focused, u32(3))
+}

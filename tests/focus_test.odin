@@ -132,3 +132,31 @@ already_activated_application_is_not_activated_again :: proc(t: ^testing.T) {
 	testing.expect(t, state.focus_worker.succeeded)
 	testing.expect_value(t, state.focus_worker.pid, i32(42))
 }
+
+@(test)
+confirmed_tab_focus_soon_yields_to_another_application :: proc(t: ^testing.T) {
+	state: mac.State; r: Recorder
+	focus_state(&state, &r, proc(_: i32, _: mac.Ref) -> bool {return true})
+	defer mac.manager_destroy(&state.manager); defer delete(r.actions)
+	defer mac.focus_worker_stop(&state.focus_worker)
+	now := time.now()
+	other := proc() -> i32 {return 7}
+	mac.focus_worker_hold(&state.focus_worker, 1, 42, now)
+	mac.focus_worker_tick(&state, now, proc() -> i32 {return 42})
+	mac.focus_worker_tick(&state, time.time_add(now, 100 * time.Millisecond), other)
+	testing.expect_value(t, state.focus_worker.window, u32(1))
+	mac.focus_worker_tick(&state, time.time_add(now, mac.FOCUS_CONFIRMED_LIMIT), other)
+	testing.expect_value(t, state.focus_worker.window, u32(0))
+	testing.expect(t, state.focus_dirty)
+}
+
+@(test)
+application_activation_rereads_native_focus :: proc(t: ^testing.T) {
+	state: mac.State; defer mac.manager_destroy(&state.manager)
+	mac.workspace_record(&state, "NSWorkspaceDidActivateApplicationNotification")
+	mac.workspace_tick(&state, false)
+	testing.expect(t, state.focus_dirty)
+	state.focus_dirty = false
+	mac.workspace_tick(&state, false)
+	testing.expect(t, !state.focus_dirty)
+}

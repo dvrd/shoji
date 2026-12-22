@@ -2905,6 +2905,7 @@ Workspace_State :: struct {
 	exposure_window:                 u32,
 	launched:                        [16]i32,
 	launched_count:                  int,
+	activated:                       bool,
 	exposure_checked:                time.Time,
 }
 workspace_listener_class: objc.Class
@@ -2945,6 +2946,8 @@ workspace_record :: proc(state: ^State, name: string) {
 	     "NSWorkspaceDidHideApplicationNotification",
 	     "NSWorkspaceDidUnhideApplicationNotification":
 		w.pending += {.Refresh}
+	case "NSWorkspaceDidActivateApplicationNotification":
+		w.activated = true
 	case "AXExposeShowAllWindows", "AXExposeShowFrontWindows", "AXExposeShowDesktop":
 		w.desired_mission = true
 	case "AXExposeExit":
@@ -3003,6 +3006,7 @@ workspace_start :: proc(state: ^State) -> bool {
 			"NSWorkspaceDidLaunchApplicationNotification",
 			"NSWorkspaceActiveDisplayDidChangeNotification",
 			"NSWorkspaceActiveSpaceDidChangeNotification",
+			"NSWorkspaceDidActivateApplicationNotification",
 			"NSWorkspaceDidHideApplicationNotification",
 			"NSWorkspaceDidUnhideApplicationNotification",
 		},
@@ -3124,7 +3128,8 @@ workspace_tick :: proc(state: ^State, detect_dock: bool = true) {
 	}
 	sync.mutex_lock(&w.mutex)
 	pending, mission := w.pending, w.desired_mission
-	w.pending = {}
+	if w.activated {state.focus_dirty = true}
+	w.pending, w.activated = {}, false
 	sync.mutex_unlock(&w.mutex)
 	if .Wake in pending {
 		mouse_wake(state, now)

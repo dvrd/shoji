@@ -873,10 +873,14 @@ refresh :: proc(state: ^State) {
 	opening_tick(state)
 }
 
+CLOSE_FOCUS_NATIVE_WAIT :: 400 * time.Millisecond
+
 Close_Focus_Recovery :: struct {
 	space:                  u64,
 	deadline, next_attempt: time.Time,
 	minimized:              u32,
+	unmanaged:              bool,
+	native_until:           time.Time,
 	last_generation:        u64,
 	peers:                  [layout.MAX_STACK]u32,
 }
@@ -936,6 +940,8 @@ remove_observed_window :: proc(state: ^State, id: u32) {
 			now := time.now()
 			state.close_focus = {
 				space        = s.id,
+				unmanaged    = w.floating,
+				native_until = time.time_add(now, CLOSE_FOCUS_NATIVE_WAIT),
 				deadline     = time.time_add(now, 2 * time.Second),
 				next_attempt = time.time_add(now, 50 * time.Millisecond),
 			}
@@ -973,7 +979,30 @@ close_focus_candidate :: proc(m: ^Manager, s: ^Space) -> u32 {
 	return best
 }
 
-close_focus_tick :: proc(state: ^State, now: time.Time = {}) {
+native_focused_window :: proc(state: ^State) -> u32 {
+	pid := native_frontmost_pid()
+	app, known := state.applications[pid]
+	if !known {return 0}
+	focused := attribute(app.element, "AXFocusedWindow")
+	if focused == nil {return 0}
+	defer CFRelease(focused)
+	return native_focus_owner(state, pid, focused)
+}
+
+close_focus_keep_native :: proc(state: ^State, id: u32) -> bool {
+	m := &state.manager
+	w := m.windows[id]
+	if w == nil || w.hidden || w.minimized || !refresh_set_focus(state, id) {return false}
+	flush_visible(m)
+	motion_trace_record(&m.motion_trace, {kind = "close-focus-native", window = id, space = w.space})
+	return true
+}
+
+close_focus_tick :: proc(
+	state: ^State,
+	now: time.Time = {},
+	native_focus: proc(state: ^State) -> u32 = native_focused_window,
+) {
 	p := &state.close_focus; m := &state.manager
 	if p.space == 0 {
 		return
@@ -1007,6 +1036,13 @@ close_focus_tick :: proc(state: ^State, now: time.Time = {}) {
 		trace = "minimize-focus-recovered"
 	} else {
 		if s.view.layout != .Scroll {p^ = {}; return}
+		if p.unmanaged {
+			if close_focus_keep_native(state, native_focus(state)) {p^ = {}; return}
+			if time.diff(p.native_until, now) < 0 {
+				p.next_attempt = time.time_add(now, 50 * time.Millisecond)
+				return
+			}
+		}
 		target = close_focus_candidate(m, s)
 		if target == 0 {return}
 	}

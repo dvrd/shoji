@@ -9,6 +9,7 @@ import "core:thread"
 import "core:time"
 
 FOCUS_HOLD_LIMIT :: 600 * time.Millisecond
+FOCUS_CONFIRMED_LIMIT :: 200 * time.Millisecond
 FOCUS_SETTLE :: 80 * time.Millisecond
 
 foreign import focus_sls "system:SkyLight.framework"
@@ -77,6 +78,7 @@ Focus_Worker :: struct {
 	window:                u32,
 	pid:                   i32,
 	deadline, settle_from: time.Time,
+	confirmed:             bool,
 }
 
 focus_worker_start :: proc(w: ^Focus_Worker, apply: Focus_Apply = native_tab_focus) {
@@ -138,6 +140,7 @@ focus_worker_expect :: proc(w: ^Focus_Worker, window: u32, pid: i32, now: time.T
 	w.generation += 1
 	w.window, w.pid = window, pid
 	w.deadline, w.settle_from = time.time_add(now, FOCUS_HOLD_LIMIT), {}
+	w.confirmed = false
 }
 
 focus_worker_hold :: proc(w: ^Focus_Worker, window: u32, pid: i32, now: time.Time) {
@@ -189,6 +192,11 @@ focus_worker_tick :: proc(state: ^State, now: time.Time, frontmost: proc() -> i3
 		if !finished || frontmost() != w.pid {
 			w.settle_from = {}
 			return
+		}
+		if !w.confirmed {
+			w.confirmed = true
+			limit := time.time_add(now, FOCUS_CONFIRMED_LIMIT)
+			if time.diff(limit, w.deadline) > 0 {w.deadline = limit}
 		}
 		if w.settle_from == (time.Time{}) {w.settle_from = now}
 		if time.diff(w.settle_from, now) < FOCUS_SETTLE {return}
