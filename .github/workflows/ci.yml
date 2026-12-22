@@ -28,7 +28,9 @@ jobs:
           echo "$PWD" >> "$GITHUB_PATH"
           cd ../..
           task build:tools
-          ./bin/dev toolchain --patch-only --build-compiler
+          ./bin/dev toolchain --patch-only
+          cd .toolchain/Odin
+          sh build_odin.sh release
       - name: Check and test
         run: |
           task test:compiler
