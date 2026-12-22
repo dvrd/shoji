@@ -24,3 +24,9 @@ restore :: proc(entry: Entry, backend: Backend, only_orphan: bool) -> Result {
 	if !backend.restore(backend.user, entry, proxy_valid) {return .Retry}
 	return .Restored
 }
+Transform :: struct {
+	a, b, c, d, tx, ty: f64,
+}
+resting_transform :: proc(x, y: f64) -> Transform {
+	return {a = 1, d = 1, tx = -x, ty = -y}
+}

@@ -56,6 +56,18 @@ animation_recovery_retains_failed_restores :: proc(t: ^testing.T) {
 	testing.expect_value(t, dock.restore({1, 2, 10, 20}, backend, false), dock.Result.Restored)
 }
 @(test)
+recovery_transform_rests_at_the_current_position :: proc(t: ^testing.T) {
+	testing.expect_value(
+		t,
+		dock.resting_transform(120, -340),
+		dock.Transform{a = 1, d = 1, tx = -120, ty = 340},
+	)
+	moved := dock.resting_transform(900, 25)
+	a, d, tx, ty, ok := mac.resize_scale_matrix({900, 25, 640, 480}, {900, 25, 640, 480})
+	testing.expect(t, ok)
+	testing.expect_value(t, moved, dock.Transform{a = a, d = d, tx = tx, ty = ty})
+}
+@(test)
 animation_journal_survives_reopen_and_keeps_failed_removal :: proc(t: ^testing.T) {
 	path := fmt.tprintf("/tmp/shoji-recovery-test-%d.json", posix.getpid())
 	defer os.remove(path)

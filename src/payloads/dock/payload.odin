@@ -19,9 +19,7 @@ foreign import cg "system:CoreGraphics.framework"
 
 Object :: ^objc.Object
 send :: intrinsics.objc_send
-Transform :: struct {
-	a, b, c, d, tx, ty: f64,
-}
+Transform :: dock.Transform
 PSN :: struct {
 	high, low: u32,
 }
@@ -468,7 +466,6 @@ Presented :: struct {
 	event: bool,
 	transform: bool,
 	clip: bool,
-	saved: Transform,
 }
 presented: map[u32]Presented
 
@@ -478,9 +475,6 @@ present_apply :: proc(req: dock.Present_Request, client: i32, diagnostic: ^dock.
 	if !exists {return .Operation_Failed}
 	if len(presented) >= PRESENTED_LIMIT && req.window not_in presented {return .Operation_Failed}
 	entry := presented[req.window]
-	if req.mask & dock.PRESENT_TRANSFORM != 0 && !entry.transform {
-		if SLSGetWindowTransform(g.cid, req.window, &entry.saved) != 0 {return .Operation_Failed}
-	}
 	region: m.Ref
 	defer if region != nil {_ = CGSReleaseRegion(region)}
 	if req.mask & (dock.PRESENT_EVENT | dock.PRESENT_CLIP) != 0 {
@@ -529,9 +523,11 @@ present_restore :: proc(id: u32, entry: Presented) -> dock.Status {
 			return .Operation_Failed
 		}
 	}
-	if entry.event {
-		frame: m.Rect
+	frame: m.Rect
+	if entry.event || entry.transform {
 		if m.SLSGetWindowBounds(g.cid, id, &frame) != 0 {return .Operation_Failed}
+	}
+	if entry.event {
 		local := m.Rect{0, 0, frame.w, frame.h}
 		if code := CGSNewRegionWithRect(&local, &region); code != 0 || region == nil {return .Operation_Failed}
 	}
@@ -541,7 +537,7 @@ present_restore :: proc(id: u32, entry: Presented) -> dock.Status {
 	if entry.alpha {SLSTransactionSetWindowSystemAlpha(transaction, id, 1)}
 	if entry.event && region != nil {SLSTransactionSetWindowEventShape(transaction, id, region)}
 	if entry.clip {SLSTransactionSetWindowGlobalClipShape(transaction, id, clip_region)}
-	if entry.transform {SLSTransactionSetWindowTransform(transaction, id, 0, 0, entry.saved)}
+	if entry.transform {SLSTransactionSetWindowTransform(transaction, id, 0, 0, dock.resting_transform(frame.x, frame.y))}
 	SLSTransactionCommit(transaction, 1)
 	return .OK
 }
