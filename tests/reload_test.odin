@@ -168,6 +168,38 @@ reload_restart_detection_survives_missing_dock_poll :: proc(t: ^testing.T) {
 }
 
 @(test)
+dock_poll_lists_processes_only_when_the_known_dock_is_gone :: proc(t: ^testing.T) {
+	@(static) dock: i32
+	@(static) lists: int
+	dock, lists = 42, 0
+	list := proc(pids: []i32) -> i32 {
+		lists += 1
+		copy(pids, []i32{0, 7, 42, 43})
+		return 4
+	}
+	is_dock := proc(pid: i32) -> bool {return dock != 0 && pid == dock}
+	testing.expect_value(t, mac.workspace_poll_dock(0, list, is_dock), i32(42))
+	testing.expect_value(t, lists, 1)
+	testing.expect_value(t, mac.workspace_poll_dock(42, list, is_dock), i32(42))
+	testing.expect_value(t, lists, 1)
+	dock = 43
+	testing.expect_value(t, mac.workspace_poll_dock(42, list, is_dock), i32(43))
+	testing.expect_value(t, lists, 2)
+	dock = 0
+	testing.expect_value(t, mac.workspace_poll_dock(43, list, is_dock), i32(0))
+	testing.expect_value(t, lists, 3)
+}
+
+@(test)
+dock_poll_rejects_an_ambiguous_listing :: proc(t: ^testing.T) {
+	list := proc(pids: []i32) -> i32 {
+		copy(pids, []i32{42, 43})
+		return 2
+	}
+	testing.expect_value(t, mac.workspace_poll_dock(0, list, proc(_: i32) -> bool {return true}), i32(0))
+}
+
+@(test)
 reload_existing_payload_avoids_injection_and_duplicate_notifications :: proc(t: ^testing.T) {
 	r: mac.Addition_Reload;rec: Reload_Recorder
 	reload_fixture(&r, &rec);defer delete(rec.phases)

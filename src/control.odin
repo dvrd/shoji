@@ -3084,9 +3084,25 @@ workspace_set_dock_pid :: proc(state: ^State, pid: i32) {
 	workspace_record(state, "AXExposeExit")
 }
 
-workspace_poll_dock :: proc() -> i32 {
+process_list :: proc(pids: []i32) -> i32 {
+	return darwin.proc_listallpids(raw_data(pids), i32(len(pids) * size_of(i32)))
+}
+
+process_is_dock :: proc(pid: i32) -> bool {
+	path: [posix.PATH_MAX]byte
+	wrote := darwin.proc_pidpath(posix.pid_t(pid), &path[0], u32(len(path)))
+	if wrote <= 0 || int(wrote) > len(path) {
+		return false
+	}
+	return strings.has_suffix(string(path[:wrote]), "/Dock.app/Contents/MacOS/Dock")
+}
+
+workspace_poll_dock :: proc(known: i32 = 0, list := process_list, is_dock := process_is_dock) -> i32 {
+	if known > 0 && is_dock(known) {
+		return known
+	}
 	pids: [4096]i32
-	n := darwin.proc_listallpids(&pids[0], i32(size_of(pids)))
+	n := list(pids[:])
 	if n <= 0 {
 		return 0
 	}
@@ -3096,16 +3112,11 @@ workspace_poll_dock :: proc() -> i32 {
 	}
 	found: i32
 	matches := 0
-	path: [posix.PATH_MAX]byte
 	for pid in pids[:count] {
 		if pid <= 0 {
 			continue
 		}
-		wrote := darwin.proc_pidpath(posix.pid_t(pid), &path[0], u32(len(path)))
-		if wrote <= 0 || int(wrote) > len(path) {
-			continue
-		}
-		if strings.has_suffix(string(path[:wrote]), "/Dock.app/Contents/MacOS/Dock") {
+		if is_dock(pid) {
 			matches += 1
 			found = pid
 		}
@@ -3121,7 +3132,7 @@ workspace_tick :: proc(state: ^State, detect_dock: bool = true) {
 	now := time.now()
 	if detect_dock && (w.last_poll == time.Time{} || time.diff(w.last_poll, now) >= time.Second) {
 		w.last_poll = now
-		pid := workspace_poll_dock()
+		pid := workspace_poll_dock(w.dock_pid)
 		workspace_set_dock_pid(state, pid)
 		if pid != 0 && w.dock_observer == nil {
 			w.dock_element = AXUIElementCreateApplication(pid)
