@@ -295,13 +295,23 @@ SCREEN_CAPTURE_SETTINGS :: "x-apple.systempreferences:com.apple.preference.secur
 @(default_calling_convention = "c")
 foreign screen_cf {
 	CFUserNotificationCreate :: proc(allocator: Ref, timeout: f64, flags: uint, error: ^i32, dictionary: Ref) -> Ref ---
-	CFUserNotificationReceiveResponse :: proc(notification: Ref, timeout: f64, response: ^uint) -> i32 ---
+	CFUserNotificationCreateRunLoopSource :: proc(allocator, notification: Ref, callback: proc "c" (_: Ref, _: uint), order: int) -> Ref ---
+	CFUserNotificationCancel :: proc(notification: Ref) -> i32 ---
 }
 
-screen_capture_alert: Ref
+Screen_Capture_Alert :: struct {
+	notification, source: Ref,
+	response:             Maybe(uint),
+}
+
+screen_capture_alert: Screen_Capture_Alert
+
+screen_capture_answered :: proc "c" (notification: Ref, response: uint) {
+	screen_capture_alert.response = response
+}
 
 screen_capture_guide :: proc() {
-	if CGPreflightScreenCaptureAccess() || screen_capture_alert != nil {
+	if CGPreflightScreenCaptureAccess() || screen_capture_alert.notification != nil {
 		return
 	}
 	keys := [4]Ref {
@@ -327,25 +337,45 @@ screen_capture_guide :: proc() {
 	}
 	defer CFRelease(dictionary)
 	error: i32
-	screen_capture_alert = CFUserNotificationCreate(nil, 0, 0, &error, dictionary)
-	if screen_capture_alert == nil {
+	alert := &screen_capture_alert
+	alert.notification = CFUserNotificationCreate(nil, 0, 0, &error, dictionary)
+	if alert.notification == nil {
 		fmt.eprintln("shoji: Screen Recording is off; content fades are disabled")
+		return
+	}
+	alert.source = CFUserNotificationCreateRunLoopSource(nil, alert.notification, screen_capture_answered, 0)
+	if alert.source == nil {
+		fmt.eprintln("shoji: Screen Recording is off; its alert could not be watched")
+		screen_capture_guide_stop(alert)
+		return
+	}
+	CFRunLoopAddSource(CFRunLoopGetMain(), alert.source, kCFRunLoopDefaultMode)
+}
+
+screen_capture_guide_stop :: proc(alert: ^Screen_Capture_Alert) {
+	if alert.source != nil {
+		CFRunLoopRemoveSource(CFRunLoopGetMain(), alert.source, kCFRunLoopDefaultMode)
+		CFRelease(alert.source)
+	}
+	if alert.notification != nil {
+		if alert.response == nil {CFUserNotificationCancel(alert.notification)}
+		CFRelease(alert.notification)
+	}
+	alert^ = {}
+}
+
+screen_capture_guide_tick :: proc(alert: ^Screen_Capture_Alert, open_settings := screen_capture_settings_open) {
+	response, answered := alert.response.?
+	if !answered {
+		return
+	}
+	screen_capture_guide_stop(alert)
+	if response & 3 == 0 {
+		open_settings()
 	}
 }
 
-screen_capture_guide_tick :: proc() {
-	if screen_capture_alert == nil {
-		return
-	}
-	response: uint
-	if CFUserNotificationReceiveResponse(screen_capture_alert, 0, &response) != 0 {
-		return
-	}
-	CFRelease(screen_capture_alert)
-	screen_capture_alert = nil
-	if response & 3 != 0 {
-		return
-	}
+screen_capture_settings_open :: proc() {
 	argv := [3]cstring{"/usr/bin/open", SCREEN_CAPTURE_SETTINGS, nil}
 	environment := [1]cstring{nil}
 	pid: posix.pid_t
@@ -501,6 +531,7 @@ run :: proc(config_path: string, payload_path: string = "", validation_pid: i32 
 	if validation_pid == 0 && state.manager.resize_fade {
 		screen_capture_guide()
 	}
+	defer screen_capture_guide_stop(&screen_capture_alert)
 	last_refresh := time.now()
 	commands: Command_Server
 	defer command_server_stop(&commands)
@@ -601,7 +632,7 @@ run :: proc(config_path: string, payload_path: string = "", validation_pid: i32 
 			frame_size_feedback_tick(&state, time.now())
 			resize_transform_tick(&state)
 			resize_fade_tick(&state.manager)
-			screen_capture_guide_tick()
+			screen_capture_guide_tick(&screen_capture_alert)
 			opening_tick(&state)
 			feedback_tick(&state)
 			if window, outcome, waited, resolved := ws_focus_tick(&state.ws, time.now());
