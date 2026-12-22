@@ -96,6 +96,11 @@ ws_adapter_claim :: proc(a: ^Ws_Adapter) {
 	a.state = .Serving
 }
 
+ws_adapter_recover :: proc(a: ^Ws_Adapter) {
+	ws_release(a, 0)
+	ws_watch(a, 0)
+}
+
 ws_adapter_raw :: proc(
 	a: ^Ws_Adapter,
 	command: gate.Gate_Command,
@@ -430,6 +435,7 @@ ws_adapter_connect :: proc(a: ^Ws_Adapter, task, service: u32) {
 	a.exchange = ws_mach_exchange
 	a.user = &a.mach
 	ws_adapter_claim(a)
+	ws_adapter_recover(a)
 	ws_adapter_capabilities(a)
 }
 

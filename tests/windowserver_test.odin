@@ -2,9 +2,11 @@ package tests
 
 import dock "../src/dock"
 import gate "../src/windowserver/gate"
+import "base:intrinsics"
 import "core:os"
 import "core:sys/posix"
 import "core:testing"
+import "core:thread"
 import inject "../src/inject"
 
 @(test)
@@ -445,6 +447,95 @@ windowserver_order_plan_is_validated_and_runs_once :: proc(t: ^testing.T) {
 	operation, relative := gate.order_unpack(gate.order_pack(-1, 77))
 	testing.expect_value(t, operation, i32(-1))
 	testing.expect_value(t, relative, u32(77))
+}
+
+@(test)
+windowserver_order_clear_never_resets_a_claimed_plan :: proc(t: ^testing.T) {
+	plan: gate.Order_Plan
+	testing.expect(t, gate.order_add(&plan, 42, 1, 0))
+	testing.expect(t, gate.order_add(&plan, 43, -1, 42))
+	testing.expect(t, gate.order_arm(&plan, 99))
+	testing.expect(t, gate.order_claim(&plan, 99))
+	testing.expect(t, !gate.order_clear(&plan))
+	testing.expect_value(t, plan.state, u32(gate.Order_State.Running))
+	testing.expect_value(t, plan.count, u32(2))
+	testing.expect_value(t, plan.trigger, u32(99))
+	testing.expect_value(t, plan.items[1].wid, u32(43))
+	gate.order_finish(&plan)
+	testing.expect(t, gate.order_clear(&plan))
+	testing.expect_value(t, plan.count, u32(0))
+}
+
+Order_Race :: struct {
+	plan:    gate.Order_Plan,
+	ready:   u32,
+	done:    u32,
+	torn:    int,
+}
+
+order_race_claim :: proc(race: ^Order_Race) {
+	intrinsics.atomic_store(&race.ready, 1)
+	for intrinsics.atomic_load(&race.done) == 0 {
+		if !gate.order_claim(&race.plan, 99) {continue}
+		for _ in 0 ..< 64 {
+			if intrinsics.volatile_load(&race.plan.count) != 2 || intrinsics.volatile_load(&race.plan.trigger) != 99 {
+				race.torn += 1
+				break
+			}
+		}
+		gate.order_finish(&race.plan)
+	}
+}
+
+@(test)
+windowserver_order_clear_races_a_claim_without_tearing_the_plan :: proc(t: ^testing.T) {
+	race: Order_Race
+	worker := thread.create_and_start_with_poly_data(&race, order_race_claim)
+	if !testing.expect(t, worker != nil) {return}
+	for intrinsics.atomic_load(&race.ready) == 0 {thread.yield()}
+	refused := 0
+	for _ in 0 ..< 20_000 {
+		for !gate.order_clear(&race.plan) {intrinsics.cpu_relax()}
+		if !gate.order_add(&race.plan, 42, 1, 0) || !gate.order_add(&race.plan, 43, -1, 42) || !gate.order_arm(&race.plan, 99) {
+			refused += 1
+		}
+	}
+	intrinsics.atomic_store(&race.done, 1)
+	thread.destroy(worker)
+	testing.expect_value(t, refused, 0)
+	testing.expect_value(t, race.torn, 0)
+}
+
+@(test)
+windowserver_same_owner_reconnect_frees_every_staged_slot :: proc(t: ^testing.T) {
+	pid, version: u32
+	hello := u32(gate.Gate_Command.Hello)
+	testing.expect_value(t, gate.gate_decide(&pid, &version, true, 10, 3, gate.GATE_VERSION, hello), i32(0))
+	hold: gate.Hold_Slot
+	watch: gate.Receipt_Slot
+	plan: gate.Order_Plan
+	_, armed := gate.hold_arm(&hold, 99, gate.HOLD_SCOPE_INLINE)
+	testing.expect(t, armed)
+	_, armed = gate.receipt_arm(&watch, 42)
+	testing.expect(t, armed)
+	testing.expect(t, gate.order_add(&plan, 42, 1, 0))
+	testing.expect(t, gate.order_arm(&plan, 99))
+	testing.expect(t, !gate.gate_should_reclaim(pid, version, 10, 3, true))
+	testing.expect_value(t, gate.gate_decide(&pid, &version, true, 11, 1, gate.GATE_VERSION, hello), i32(3))
+	testing.expect_value(t, gate.gate_decide(&pid, &version, true, 10, 3, gate.GATE_VERSION, hello), i32(0))
+	_, released := gate.hold_release(&hold, 0)
+	testing.expect_value(t, released, i32(0))
+	gate.receipt_cancel(&watch)
+	testing.expect(t, gate.order_clear(&plan))
+	testing.expect(t, !gate.hold_try_claim(&hold, 99, true))
+	testing.expect(t, !gate.receipt_fire(&watch, 42, 0, 1))
+	testing.expect(t, !gate.order_claim(&plan, 99))
+	_, armed = gate.hold_arm(&hold, 100, gate.HOLD_SCOPE_INLINE)
+	testing.expect(t, armed)
+	_, armed = gate.receipt_arm(&watch, 43)
+	testing.expect(t, armed)
+	testing.expect(t, gate.order_add(&plan, 42, 1, 0))
+	testing.expect(t, gate.order_arm(&plan, 100))
 }
 
 @(test)

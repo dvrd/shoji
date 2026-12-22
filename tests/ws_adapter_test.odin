@@ -15,6 +15,7 @@ Fake_Gate :: struct {
 	fail_at:   int,
 	bad_magic: bool,
 	items:     [32]int,
+	arg0:      [32]u64,
 	identity:  bool,
 	rejected:  bool,
 	uuid:      [16]u8,
@@ -39,6 +40,7 @@ fake_exchange :: proc(
 	index := g.calls
 	g.commands[index] = command
 	g.items[index] = len(items)
+	g.arg0[index] = arg0
 	g.calls += 1
 	if g.fail_at == g.calls || index >= g.count {return {}, false}
 	magic := u32(gate.GATE_REPLY_MAGIC)
@@ -169,6 +171,50 @@ ws_adapter_ownership_loss_latches_lost :: proc(t: ^testing.T) {
 	_, handled := shoji.ws_receipt(&a, 1)
 	testing.expect(t, !handled)
 	testing.expect_value(t, a.state, shoji.Ws_Adapter_State.Lost)
+}
+
+@(test)
+ws_adapter_recover_clears_an_older_stage_before_the_next_one :: proc(t: ^testing.T) {
+	g: Fake_Gate
+	fake_push(&g, 0)
+	fake_push(&g, 0, 99, 4)
+	fake_push(&g, 0)
+	fake_push(&g, 0, 42, 5)
+	a := fake_adapter(&g)
+	shoji.ws_adapter_recover(&a)
+	testing.expect_value(t, a.state, shoji.Ws_Adapter_State.Serving)
+	generation, handled := shoji.ws_space_place(&a, 42, 1, 2)
+	testing.expect(t, handled)
+	testing.expect_value(t, generation, 5)
+	testing.expect_value(t, g.calls, 4)
+	testing.expect_value(t, g.commands[1], gate.Gate_Command.Release)
+	testing.expect_value(t, g.arg0[1], u64(0))
+	testing.expect_value(t, g.commands[2], gate.Gate_Command.Watch)
+	testing.expect_value(t, g.arg0[2], u64(0))
+}
+
+@(test)
+ws_adapter_recover_tolerates_a_refusal_but_not_a_dead_connection :: proc(t: ^testing.T) {
+	g: Fake_Gate
+	fake_push(&g, 0)
+	fake_push(&g, shoji.WS_STATUS_MALFORMED)
+	fake_push(&g, shoji.WS_STATUS_MALFORMED)
+	a := fake_adapter(&g)
+	shoji.ws_adapter_recover(&a)
+	testing.expect_value(t, a.state, shoji.Ws_Adapter_State.Serving)
+	testing.expect_value(t, g.calls, 3)
+	g2: Fake_Gate
+	fake_push(&g2, 0)
+	b := fake_adapter(&g2)
+	shoji.ws_adapter_recover(&b)
+	testing.expect_value(t, b.state, shoji.Ws_Adapter_State.Lost)
+	testing.expect_value(t, g2.calls, 2)
+	g3: Fake_Gate
+	fake_push(&g3, shoji.WS_STATUS_OWNED, 777)
+	c := fake_adapter(&g3)
+	shoji.ws_adapter_recover(&c)
+	testing.expect_value(t, c.state, shoji.Ws_Adapter_State.Refused)
+	testing.expect_value(t, g3.calls, 1)
 }
 
 @(test)

@@ -22,8 +22,9 @@ order_unpack :: proc "contextless" (value: u64) -> (operation: i32, relative: u3
 }
 
 order_clear :: proc "contextless" (plan: ^Order_Plan) -> bool {
-	if intrinsics.atomic_load_explicit(&plan.state, .Acquire) == u32(Order_State.Running) {return false}
-	intrinsics.atomic_store_explicit(&plan.state, u32(Order_State.Idle), .Release)
+	state, _ := intrinsics.atomic_compare_exchange_strong_explicit(
+		&plan.state, u32(Order_State.Armed), u32(Order_State.Idle), .Acq_Rel, .Acquire)
+	if state == u32(Order_State.Running) {return false}
 	plan.count, plan.trigger = 0, 0
 	return true
 }

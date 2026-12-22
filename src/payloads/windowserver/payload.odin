@@ -197,8 +197,6 @@ gate_handle_message :: proc(buffer: ^Gate_Buffer) {
 	if request.command == u32(gate.Gate_Command.Hello) && gate_owner_pid != 0 &&
 	   gate.gate_should_reclaim(gate_owner_pid, gate_owner_pidversion, pid, pidversion, gate_owner_alive(gate_owner_pid)) {
 		gate_owner_pid, gate_owner_pidversion = 0, 0
-		gate_cancel_staged()
-		gate.receipt_cancel(&watch)
 	}
 	status := gate.gate_decide(&gate_owner_pid, &gate_owner_pidversion, audit_ok, pid, pidversion, request.version, request.command)
 	if status != 0 {
@@ -373,6 +371,7 @@ gate_handle_message :: proc(buffer: ^Gate_Buffer) {
 		receipt_status, receipt_result, receipt_ticks := gate.receipt_take(&watch, u32(arg0))
 		gate_reply(buffer, command, receipt_status, u64(u32(receipt_result)), receipt_ticks)
 	case .Hello:
+		gate_cancel_staged()
 		gate_reply(buffer, command, 0, u64(gate_owner_pid), arg0)
 	}
 }
@@ -396,6 +395,8 @@ gate_release :: proc(generation: u32) -> (target: u64, status: i32) {
 
 gate_cancel_staged :: proc() {
 	gate_release(0)
+	gate.receipt_cancel(&watch)
+	gate.order_clear(&order_plan)
 }
 
 gate_owner_alive :: proc(pid: u32) -> bool {
