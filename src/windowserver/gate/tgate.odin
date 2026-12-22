@@ -22,6 +22,15 @@ Tgate_Status :: struct {
 	windowserver_pid:                             u64,
 }
 
+TGATE_WAIT_LIMIT_MS :: 3_000
+
+tgate_wait_ms :: proc "contextless" (now, deadline: u64, numer, denom: u32) -> u32 {
+	if now >= deadline {return 0}
+	ticks := min(deadline - now, 1 << 32)
+	if numer == 0 || denom == 0 {return u32(min(ticks / 24_000 + 1, TGATE_WAIT_LIMIT_MS))}
+	return u32(min(ticks * u64(numer) / (u64(denom) * 1_000_000) + 1, TGATE_WAIT_LIMIT_MS))
+}
+
 tgate_publish_status :: proc(path: cstring, status: ^Tgate_Status, missing_only: bool) -> bool {
 	if status.windowserver_pid != u64(posix.getpid()) ||
 	   status.magic != TGATE_MAGIC || status.version != TGATE_VERSION ||

@@ -178,6 +178,18 @@ privileged_commands_accept_only_root_only_paths :: proc(t: ^testing.T) {
 }
 
 @(test)
+gate_control_wait_ends_at_the_next_status_check :: proc(t: ^testing.T) {
+	testing.expect_value(t, gate.tgate_wait_ms(1_000, 1_000, 125, 3), u32(0))
+	testing.expect_value(t, gate.tgate_wait_ms(1_001, 1_000, 125, 3), u32(0))
+	testing.expect_value(t, gate.tgate_wait_ms(0, 1, 125, 3), u32(1))
+	testing.expect_value(t, gate.tgate_wait_ms(0, 72_000_000, 125, 3), u32(3_000))
+	testing.expect_value(t, gate.tgate_wait_ms(69_600_000, 72_000_000, 125, 3), u32(101))
+	testing.expect_value(t, gate.tgate_wait_ms(0, 100_000_000, 1, 1), u32(101))
+	testing.expect_value(t, gate.tgate_wait_ms(0, 2_400_000, 0, 0), u32(101))
+	testing.expect_value(t, gate.tgate_wait_ms(0, max(u64), 125, 3), u32(3_000))
+}
+
+@(test)
 gate_status_republished_only_if_missing_for_same_process :: proc(t: ^testing.T) {
 	file, err := os.create_temp_file("", "shoji-gate-status-*")
 	if !testing.expect(t, err == nil) {return}

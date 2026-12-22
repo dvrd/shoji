@@ -830,13 +830,14 @@ control_thread :: proc "c" (_: rawptr) -> rawptr {
 	published := gate.tgate_publish_status(TGATE_STATUS_PATH, &gate_last_status, false)
 	next_check := gate_deadline(mach_absolute_time())
 	for {
+		wait := gate.tgate_wait_ms(mach_absolute_time(), next_check, observer_timebase.numer, observer_timebase.denom)
 		if gate_mach_port != 0 {
-			code := gate.gate_mach_msg(&buffer.bytes[0], gate.gate_receive_audit_options(), 0, len(buffer.bytes), gate_mach_port, 10, 0)
+			code := gate.gate_mach_msg(&buffer.bytes[0], gate.gate_receive_audit_options(), 0, len(buffer.bytes), gate_mach_port, wait, 0)
 			if code == 0 {
 				gate_handle_message(&buffer.bytes)
 			}
 		}
-		if gate_mach_port == 0 {usleep(1_000)}
+		if gate_mach_port == 0 {usleep(wait * 1_000)}
 		now := mach_absolute_time()
 		if now >= next_check {
 			if gate.tgate_publish_status(TGATE_STATUS_PATH, &gate_last_status, published) {
