@@ -119,6 +119,14 @@ refresh_changed_windows :: proc(state: ^State) -> (needs_flush, ok: bool) {
 		element := state.windows[id]
 		if w.opening.phase == .Pending && id in state.opening_guards {continue}
 		if element == nil || w.rules_pending || w.opening.phase == .Pending {return}
+		if provisional_role(w) {
+			app := state.applications[w.pid]
+			observation := collect_window(state, app, element, id, w.pid, app.policy, app.hidden, true)
+			if !(observation.frame_valid.? or_else false) {return}
+			opening_observe(state, app, element, observation)
+			needs_flush = true
+			continue
+		}
 		if change == .Geometry {
 			frame, valid := window_frame(element).?
 			if !valid || !valid_frame(frame) || attribute_bool(element, "AXFullScreen") != w.fullscreen ||

@@ -1139,3 +1139,35 @@ new_tab_keeps_the_tab_bar_while_the_window_is_prepared :: proc(t: ^testing.T) {
 	testing.expect_value(t, state.tab_indicator.count, 0)
 	testing.expect(t, w.opening.phase == .Pending)
 }
+
+@(test)
+floating_ring_follows_a_resize_that_sent_no_notification :: proc(t: ^testing.T) {
+	state: mac.State; actions: Recorder; r: Animation_Recorder
+	fixture(&state.manager, &actions)
+	defer mac.manager_destroy(&state.manager); defer delete(actions.actions)
+	state.event_user = &r
+	state.feedback_backend = {
+		create  = feedback_create,
+		destroy = feedback_destroy,
+		update  = feedback_update,
+	}
+	state.focus_frame_probe = floating_ring_frame_probe
+	defer mac.feedback_stop(&state)
+	testing.expect_value(t, mac.flush(&state.manager, state.manager.spaces[0]), "")
+	w := state.manager.windows[1]; w.floating = true
+	mac.focus_ring_tick(&state)
+	r.last = {100, 200, 330, 284}
+	mac.focus_ring_tick(&state)
+	testing.expect_value(t, r.applied, 0)
+	state.focus_probe_at -= 2 * mac.FOCUS_PROBE_INTERVAL
+	mac.focus_ring_tick(&state)
+	testing.expect_value(t, r.applied, 1)
+	testing.expect_value(t, w.frame, mac.Rect{100, 200, 330, 284})
+	testing.expect_value(t, state.focus_ring.bars[0].plan.frame.x, f64(110))
+	mac.focus_ring_tick(&state)
+	testing.expect_value(t, r.applied, 1)
+	w.floating = false
+	state.focus_probe_at -= 2 * mac.FOCUS_PROBE_INTERVAL
+	mac.focus_ring_tick(&state)
+	testing.expect_value(t, r.applied, 1)
+}

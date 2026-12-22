@@ -288,6 +288,8 @@ State :: struct {
 	frame_owned_count: int,
 	feedback_batch_origin: bool,
 	focus_geometry_dirty: bool,
+	focus_probe_at: f64,
+	focus_probe_window: u32,
 	focus_frame_probe: proc(state: ^State, window: u32) -> (Rect, bool),
 	focus_scroll_pending: u32,
 	focus_scroll_deadline: f64,

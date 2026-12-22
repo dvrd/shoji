@@ -1206,6 +1206,12 @@ opening_observe :: proc(
 			w.opening = {phase = .Pending, focus_origin = state.manager.focused}
 		}
 	}
+	if tracking && w.opening.phase == .Excluded && managed(w) {
+		if s := space_by_id(&state.manager, w.space);
+		   s != nil && !s.fullscreen && s.view.layout != .Float {
+			w.opening = {phase = .Pending, focus_origin = state.manager.focused}
+		}
+	}
 	if w.opening.phase == .Pending {
 		if state.opening_windows == nil {
 			state.opening_windows = make(map[u32]bool)
@@ -1539,6 +1545,10 @@ attribute_capability :: proc(element: Ref, name: string) -> Maybe(bool) {
 	return value
 }
 
+provisional_role :: proc(w: ^Window) -> bool {
+	return w.opening.phase == .Excluded && (w.role != "AXWindow" || w.subrole != "AXStandardWindow")
+}
+
 collect_window :: proc(
 	state: ^State,
 	app: Application,
@@ -1547,6 +1557,7 @@ collect_window :: proc(
 	pid: i32,
 	policy: int,
 	hidden: bool,
+	announced: bool = false,
 ) -> Window {
 	result: Window
 	sid := window_space(state, id)
@@ -1578,7 +1589,8 @@ collect_window :: proc(
 		layer                 = "normal",
 	}
 	if old := state.manager.windows[id];
-	   old == nil || old.pid != pid || old.role == "" || old.subrole == "" {
+	   old == nil || old.pid != pid || old.role == "" || old.subrole == "" ||
+	   (announced && provisional_role(old)) {
 		w.role = attribute_text(element, "AXRole")
 		w.subrole = attribute_text(element, "AXSubrole")
 	} else if old.subrole == "AXDialog" && !w.minimized &&
@@ -1629,10 +1641,11 @@ reconcile_window_model :: proc(m: ^Manager, value: Window) -> (^Window, bool) {
 			fmt.eprintf("shoji: window %d rule deferred: %s\n", w.id, w.rule_error)
 		}
 	} else {
-		if w.role == "" {
-			w.role = strings.clone(value.role)
+		if value.role != "" && w.role != value.role && (w.role == "" || w.opening.phase == .Excluded) {
+			delete(w.role); w.role = strings.clone(value.role)
 		}
-		if value.subrole != "" && value.subrole != w.subrole {
+		settled_standard := w.subrole == "AXStandardWindow" && w.opening.phase != .Excluded
+		if value.subrole != "" && value.subrole != w.subrole && !settled_standard {
 			delete(w.subrole)
 			w.subrole = strings.clone(value.subrole)
 		}
