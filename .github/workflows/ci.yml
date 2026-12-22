@@ -47,7 +47,12 @@ jobs:
           ./bin/harness check-asm --compiler bin/odin-arm64e --library-root .toolchain/Odin --target darwin_arm64e
       - name: Verify loader and assemble release
         run: |
-          task test:loader
+          if sysctl -n kern.bootargs | grep -q -- -arm64e_preview_abi; then
+            task test:loader
+          else
+            task loader
+            echo "::notice::Loader self-test skipped: this runner cannot start third-party arm64e programs"
+          fi
           task test:bootstrap
           task build:universal
           ./bin/dev package --version ci
