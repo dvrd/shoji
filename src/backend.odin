@@ -282,6 +282,9 @@ State :: struct {
 	// placement left the ring at its creation origin for a frame (flicker).
 	feedback_batch_origin: bool,
 	focus_geometry_dirty:  bool,
+	// Last native read of an unmanaged focused window's bounds.
+	focus_probe_at:        f64,
+	focus_probe_window:    u32,
 	focus_frame_probe:     proc(state: ^State, window: u32) -> (Rect, bool),
 	focus_scroll_pending:  u32,
 	focus_scroll_deadline: f64,

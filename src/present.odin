@@ -392,6 +392,10 @@ feedback_owned_fallback :: proc(state: ^State) {
 	}
 }
 
+// One WindowServer bounds read per interval, only while the focused window
+// is outside the layout.
+FOCUS_PROBE_INTERVAL :: 0.1
+
 focus_ring_tick :: proc(state: ^State) {
 	feedback_release_origin(state)
 	w := state.manager.windows[state.manager.focused]
@@ -404,10 +408,19 @@ focus_ring_tick :: proc(state: ^State) {
 	   (state.connection == 0 && state.feedback_backend.create == nil) {
 		focus_ring_stop(state); tab_indicator_stop(state); return
 	}
+	// Some panels resize without AXResized (a command palette changing its
+	// list), so an unmanaged focused window is also read at a slow interval.
+	now := CACurrentMediaTime()
+	if state.focus_probe_window != w.id {
+		state.focus_probe_window, state.focus_probe_at = w.id, now
+	}
 	if !managed(w) &&
-	   (state.focus_geometry_dirty || state.mouse.buttons != 0) &&
+	   (state.focus_geometry_dirty ||
+			   state.mouse.buttons != 0 ||
+			   now - state.focus_probe_at >= FOCUS_PROBE_INTERVAL) &&
 	   w.id not_in state.animations {
 		state.focus_geometry_dirty = false
+		state.focus_probe_at = now
 		probe := state.focus_frame_probe
 		if probe == nil && state.connection != 0 {
 			probe = mouse_native_resize_frame
