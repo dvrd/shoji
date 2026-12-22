@@ -382,6 +382,8 @@ macos27_static_profile_keeps_runtime_gate_explicit :: proc(t: ^testing.T) {
  testing.expect(t,scan_profile_available(version))
  testing.expect_value(t,dock.supported(version),dock.MACOS27_CANDIDATE)
  testing.expect(t,dock.supported(dock.MACOS27_2))
+ testing.expect(t,dock.supported(dock.MACOS27_3_1))
+ testing.expect(t,dock.move_space_by_index(dock.MACOS27_3_1))
  testing.expect(t,!dock.supported({27,3,0}))
  testing.expect(t,!scan_profile_available({27,3,0}))
  testing.expect_value(t,choose_profile(Bundle{manifest=Manifest{os_version="27.0.1"}},""),"27.0.1")

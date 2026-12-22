@@ -11,8 +11,10 @@ focus_target_blocked :: proc(v: Version) -> bool {
 }
 MACOS27_CANDIDATE :: #config(SHOJI_MACOS27_CANDIDATE, false)
 MACOS27_2 :: Version{27, 2, 0}
+MACOS27_3_1 :: Version{27, 3, 1}
+macos27_2_layout :: proc(v: Version) -> bool {return v == MACOS27_2 || v == MACOS27_3_1}
 move_space_by_index :: proc(v: Version) -> bool {
-	when ODIN_ARCH == .arm64 {return v == MACOS27_2}
+	when ODIN_ARCH == .arm64 {return macos27_2_layout(v)}
 	return false
 }
 Pattern :: struct {
@@ -59,7 +61,7 @@ supported :: proc(v: Version) -> bool {
 		return ODIN_ARCH == .amd64
 	case 27:
 		when ODIN_ARCH != .arm64 {return false}
-		return v == MACOS27_2 || (MACOS27_CANDIDATE && v == (Version{27, 0, 1}))
+		return macos27_2_layout(v) || (MACOS27_CANDIDATE && v == (Version{27, 0, 1}))
 	}
 	return false
 }

@@ -12,6 +12,8 @@ txn_profile :: proc(build: string) -> (profile: Txn_Profile, ok: bool) {
 		return {build, 40002, TXN_SHAPES_26A434[:]}, true
 	case "26B123":
 		return {build, 40002, TXN_SHAPES_26B123[:]}, true
+	case "26C91":
+		return {build, 40002, TXN_SHAPES_26C91[:]}, true
 	}
 	return
 }

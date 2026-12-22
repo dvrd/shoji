@@ -447,6 +447,7 @@ window_resize_handles_work_in_float_layout :: proc(t: ^testing.T) {
 stack_touch_runs_only_on_builds_with_a_validated_contact_layout :: proc(t: ^testing.T) {
 	testing.expect(t, mac.touch_build_validated("24G84"))
 	testing.expect(t, mac.touch_build_validated("26B123"))
+	testing.expect(t, mac.touch_build_validated("26C91"))
 	testing.expect(t, !mac.touch_build_validated("26B124"))
 	testing.expect(t, !mac.touch_build_validated(""))
 }

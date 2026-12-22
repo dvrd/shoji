@@ -1613,7 +1613,7 @@ stack_touch_callback :: proc "c" (
 	}
 }
 
-TOUCH_VALIDATED_BUILDS :: [?]string{"24G84", "26B123"}
+TOUCH_VALIDATED_BUILDS :: [?]string{"24G84", "26B123", "26C91"}
 
 touch_build_validated :: proc(build: string) -> bool {
 	for validated in TOUCH_VALIDATED_BUILDS {
