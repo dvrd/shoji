@@ -24,7 +24,7 @@ tasks:
     run: once
     silent: true
     desc: Build the step runner that formats build output
-    sources: ['tools/step/*.odin']
+    sources: [Taskfile.yml, '{{.ODIN}}', 'tools/step/*.odin']
     generates: [bin/step]
     cmds:
       - mkdir -p bin
@@ -33,7 +33,7 @@ tasks:
     deps: [build:step]
     desc: Build the native dev CLI
     silent: true
-    sources: [tools/dev/main.odin, 'tools/dev/dev/*.odin', 'tools/common/*.odin', 'src/*.odin', 'src/**/*.odin']
+    sources: [Taskfile.yml, '{{.ODIN}}', tools/dev/main.odin, 'tools/dev/dev/*.odin', 'tools/common/*.odin', 'src/*.odin', 'src/**/*.odin']
     generates: [bin/dev]
     cmds:
       - mkdir -p bin
@@ -51,7 +51,7 @@ tasks:
     run: once
     desc: Build the native inspector CLI
     silent: true
-    sources: [tools/inspector/main.odin, 'tools/inspector/inspect/*.odin', 'tools/common/*.odin', 'src/*.odin', 'src/**/*.odin']
+    sources: [Taskfile.yml, '{{.ODIN}}', tools/inspector/main.odin, 'tools/inspector/inspect/*.odin', 'tools/common/*.odin', 'src/*.odin', 'src/**/*.odin']
     generates: [bin/inspector]
     cmds:
       - mkdir -p bin
@@ -67,7 +67,7 @@ tasks:
   build:harness:
     run: once
     desc: Build the native harness CLI
-    sources: [tools/harness/main.odin, 'tools/harness/harness/*.odin', 'tools/inspector/inspect/*.odin', 'tools/common/*.odin', 'src/*.odin', 'src/**/*.odin']
+    sources: [Taskfile.yml, '{{.ODIN}}', tools/harness/main.odin, 'tools/harness/harness/*.odin', 'tools/inspector/inspect/*.odin', 'tools/common/*.odin', 'src/*.odin', 'src/**/*.odin']
     generates: [bin/harness]
     cmds:
       - mkdir -p bin
